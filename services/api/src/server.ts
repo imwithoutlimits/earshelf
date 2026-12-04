@@ -25,6 +25,7 @@ import { logStartupReport, probeKokoro, setupReport, testKokoroVoice } from './d
 import { tapestryRoutes } from './tapestry/routes.ts';
 import { earshelfActivityRoutes } from './earshelf/activity.ts';
 import { earshelfPushRoutes, startPushScheduler } from './earshelf/push.ts';
+import { adminRoutes, startAdminTracking, trackRequest } from './admin/wire.ts';
 
 type Json = Record<string, unknown>;
 interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSearchParams; origin: string; base: string; plan: () => Promise<Plan> }
@@ -316,6 +317,7 @@ const routes: Record<string, Route> = {
 Object.assign(routes, tapestryRoutes({ limit, bad }));
 Object.assign(routes, earshelfActivityRoutes({ limit, bad }));
 Object.assign(routes, earshelfPushRoutes({ limit, bad }));
+Object.assign(routes, adminRoutes({ limit }));
 
 const tokenCache = new Map<string, { id: string; email?: string; exp: number }>();
 async function authenticate(req: IncomingMessage): Promise<{ id: string; email?: string }> {
@@ -391,6 +393,7 @@ createServer(async (req, res) => {
     if (req.method === 'POST') { try { body = JSON.parse((await readBody(req)) || '{}') as Json; } catch (e) { if (e instanceof HttpError) throw e; throw bad('Body must be JSON.'); } }
     let planP: Promise<Plan> | null = null;
     const out = await route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), plan: () => (planP ??= getPlan(user.id, url.pathname.startsWith('/v1/tapestry/') ? 'tapestry' : 'earshelf')) });
+    trackRequest({ userId: user.id, method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body, headers: req.headers }); // counts what people use for the admin dashboard; never slows or breaks the request
     if (out && typeof out === 'object' && '__binary' in out) {
       const b = out as { __binary: Buffer; type: string };
       res.writeHead(200, { 'Content-Type': b.type, 'Content-Length': b.__binary.length }).end(b.__binary);
@@ -405,6 +408,7 @@ createServer(async (req, res) => {
 logStartupReport();
 startPodcastSweeper();
 startPushScheduler();
+startAdminTracking();
 
 process.on('uncaughtException', (e) => { console.error('uncaught', e); report(e, 'uncaughtException'); });
 process.on('unhandledRejection', (e) => { console.error('unhandled', e); report(e, 'unhandledRejection'); });
