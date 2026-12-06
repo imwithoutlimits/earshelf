@@ -4,6 +4,9 @@ import { AudioChunkEngine, SpeechEngine, type PlaybackEngine, type EngineEvent }
 import type { AudioChunk } from './tts.ts';
 import { Hum } from './lockscreen.ts';
 
+/** The slowest and fastest listening speed. The person's choice is kept exactly, up to the top speed. */
+export const MIN_RATE = 0.5, MAX_RATE = 3;
+
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
 export interface PlayerState {
@@ -216,7 +219,7 @@ export class PlayerController {
   seekTo(index: number) { this.moveTo(index); }
 
   setRate(r: number) {
-    const rate = Math.min(3, Math.max(0.5, r));
+    const rate = Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(r * 100) / 100));
     this.engine.setRate(rate);
     this.set({ rate });
     if (this.snap.status === 'playing' && this.engine.kind === 'speech') void this.play(); // apply to next sentence immediately

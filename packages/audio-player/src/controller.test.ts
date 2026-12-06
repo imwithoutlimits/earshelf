@@ -33,3 +33,36 @@ test('seeking moves the snapshot, and a settings change keeps the place', async 
   const s = p.getSnapshot();
   assert.equal(s.rate, 1.5); assert.equal(s.index, 3); assert.equal(s.documentId, 'doc-2');
 });
+
+import { AudioChunkEngine } from './engines.ts';
+
+/** A stand-in for an <audio> element that behaves like a real one in the way that matters: loading a new source puts the speed back to 1x. */
+function fakeAudio() {
+  const handlers: Record<string, Array<() => void>> = {};
+  const el: Record<string, unknown> = {
+    playbackRate: 1, defaultPlaybackRate: 1, currentTime: 0, paused: true, preload: '', preservesPitch: false, volume: 1, src: '',
+    addEventListener(n: string, f: () => void, o?: { once?: boolean }) { (handlers[n] ??= []).push(o?.once ? () => { handlers[n] = handlers[n].filter((x) => x !== wrapped); f(); } : f); const wrapped = handlers[n][handlers[n].length - 1]; },
+    load() { el.playbackRate = el.defaultPlaybackRate; setTimeout(() => (handlers.loadedmetadata ?? []).slice().forEach((h) => h()), 0); },
+    play() { el.paused = false; return Promise.resolve(); }, pause() { el.paused = true; },
+  };
+  return { el: el as unknown as HTMLAudioElement, raw: el, fire: (n: string) => (handlers[n] ?? []).slice().forEach((h) => h()) };
+}
+
+test('the chosen speed survives the start of every new audio part (it used to fall back to 1x)', async () => {
+  const f = fakeAudio();
+  const eng = new AudioChunkEngine(f.el);
+  const items = [0, 1, 2, 3].map((i) => ({ blockId: `b${i}`, sectionId: 's', text: 't', spoken: 't', pauseAfterMs: 0, role: 'narrator' })) as never;
+  eng.load(items);
+  eng.setChunks([
+    { url: 'a.mp3', items: [{ index: 0, startMs: 0 }, { index: 1, startMs: 1000 }], durationMs: 2000 },
+    { url: 'b.mp3', items: [{ index: 2, startMs: 0 }, { index: 3, startMs: 1000 }], durationMs: 2000 },
+  ]);
+  eng.setRate(2);
+  eng.play(0);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(f.raw.playbackRate, 2, 'first part plays at 2x');
+  f.fire('ended'); // the next part begins
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(f.raw.src, 'b.mp3');
+  assert.equal(f.raw.playbackRate, 2, 'second part still plays at 2x');
+});
