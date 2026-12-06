@@ -7,6 +7,7 @@ import { Sheet } from './Sheet';
 import { NaturalVoice } from './NaturalVoice';
 import { LiveWave } from './LiveWave';
 import { DocCover } from './DocCover';
+import { FitText } from './FitText';
 import { SoundscapeControls } from './Soundscape';
 
 const SLEEP: Array<{ label: string; value: SleepSetting | null }> = [
@@ -85,7 +86,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <span className="fp-engine" title={s.engine === 'speech' ? 'Your device voice' : 'Natural voice'}>{s.engine === 'speech' ? 'Device voice' : 'Natural voice'}</span>
           </header>
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
-          <h2 className="fp-title">{s.title}</h2>
+          <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
           <p className="fp-section">{s.sectionTitle}</p>
           <LiveWave items={player.getItems()} className="fp-wave" />
           <p className="fp-line reading">{s.utterance?.text}</p>
