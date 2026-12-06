@@ -85,3 +85,45 @@ export function ChooseWellSheet({ docIds, onClose, onDone }: { docIds: string[];
     </Sheet>
   );
 }
+
+const plainName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Deletes wells and the list of books in them. The books themselves stay in the library. */
+export async function deleteWells(ids: string[]): Promise<void> {
+  await db.transaction('rw', db.wells, db.wellItems, async () => {
+    for (const id of ids) { await db.wellItems.where('wellId').equals(id).delete(); await db.wells.delete(id); }
+  });
+}
+
+/** Wells that share a name (Research, Research, Research ...), in groups. Smart wells are left out: they fill themselves. */
+export function duplicateGroups(wells: WellRecord[]): WellRecord[][] {
+  const by = new Map<string, WellRecord[]>();
+  for (const w of wells.filter((x) => x.kind !== 'smart')) { const k = plainName(w.name); by.set(k, [...(by.get(k) ?? []), w]); }
+  return [...by.values()].filter((g) => g.length > 1);
+}
+
+/** Joins wells with the same name into the fullest one, without repeating a book, and removes the extra copies. Returns how many wells went. */
+export async function mergeDuplicateWells(): Promise<number> {
+  const wells = await db.wells.toArray();
+  const items = await db.wellItems.toArray();
+  let removed = 0;
+  for (const group of duplicateGroups(wells)) {
+    const count = (w: WellRecord) => items.filter((i) => i.wellId === w.id).length;
+    const [keep, ...extra] = [...group].sort((a, b) => count(b) - count(a) || (a.kind === 'default' ? -1 : 0) - (b.kind === 'default' ? -1 : 0) || a.createdAt - b.createdAt);
+    for (const w of extra) await addDocsToWell(keep.id, items.filter((i) => i.wellId === w.id).map((i) => i.docId));
+    await deleteWells(extra.map((w) => w.id));
+    removed += extra.length;
+  }
+  return removed;
+}
+
+/** A plain yes or no before something is deleted. */
+export function ConfirmSheet({ title, body, action, onYes, onClose }: { title: string; body: string; action: string; onYes: () => void; onClose: () => void }) {
+  return (
+    <Sheet onClose={onClose} label={title}>
+      <header className="sheet-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={22} /></button></header>
+      <p>{body}</p>
+      <div className="row-end"><button className="btn" onClick={onClose}>Keep</button><button className="btn danger" onClick={onYes}>{action}</button></div>
+    </Sheet>
+  );
+}
