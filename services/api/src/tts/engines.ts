@@ -2,6 +2,7 @@ import { config } from '../config.ts';
 import { decodeToPcm } from './ffmpeg.ts';
 import { bufferToPcm } from './pcm.ts';
 import type { Pcm, TtsContext, TtsEngine, Voice } from './types.ts';
+import { makePoolEngine, type PoolMember } from './pool.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -130,6 +131,18 @@ const ALL: TtsEngine[] = [
   makeOpenAiLike({ id: 'openai-compatible', label: 'Natural voice (server)', base: t.openaiBase, key: t.openaiKey, model: t.openaiModel, format: t.openaiFormat, voices: t.openaiVoices, sampleRate: t.sampleRate, commercialUseAllowed: true }),
   edge,
 ];
+
+// Extra open-source engines (Qwen3-TTS, Chatterbox, Pocket TTS ... behind an OpenAI-style server), each its own choice in the Engine list.
+const poolEngines: TtsEngine[] = t.pool.map((p) => ({ ...makeOpenAiLike({ id: p.id, label: p.label, base: p.base, key: p.key, model: p.model, format: p.format, voices: p.voices, discoverVoices: p.voices.length === 0, sampleRate: p.sampleRate, commercialUseAllowed: true }), concurrency: p.concurrency }));
+const kokoroEngine = ALL[0];
+const poolMembers: PoolMember[] = [
+  { id: 'kokoro', label: 'Kokoro', engine: kokoroEngine, female: 'af_heart', male: 'am_michael' },
+  ...t.pool.map((p, i) => ({ id: p.id, label: p.label, engine: poolEngines[i], female: p.female || p.voices[0] || '', male: p.male || p.voices[1] || p.voices[0] || '' })),
+].filter((m) => m.female);
+/** "Auto" only appears when there are at least two engines to choose between. */
+export const autoEngine = makePoolEngine(poolMembers);
+ALL.push(...poolEngines);
+if (t.autoEnabled && poolMembers.filter((m) => m.engine.available()).length >= 2) ALL.push(autoEngine);
 
 export function enginesFor(userId: string): TtsEngine[] {
   return ALL.filter((e) => e.available() && (e.id !== 'edge' || config.tts.edgeUsers.has(userId)));

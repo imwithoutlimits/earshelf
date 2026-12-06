@@ -1,4 +1,4 @@
-import { audioCacheKey, buildUtterances, estimateSeconds, planChunks, scaledNarration } from '../../../../packages/core/src/index.ts';
+import { audioCacheKey, buildUtterances, estimateSeconds, planChunks, planStreamingChunks, scaledNarration, STREAM_PLAN } from '../../../../packages/core/src/index.ts';
 import type { NarrationOverrides, ParsedDocument, PronunciationEntry, ReadingMode } from '../../../../packages/core/src/index.ts';
 import { HttpError } from '../entitlements.ts';
 import { rest, signedUrl, storageDownload, storageUpload } from '../supa.ts';
@@ -12,6 +12,8 @@ export interface ChunkRequest {
   userId: string; docId: string; docUpdatedAt: number; chunkIndex: number;
   engine: TtsEngine; voice: string; mode: ReadingMode; pauseScale: number; prons: PronunciationEntry[];
   overrides?: NarrationOverrides; dialogueVoice?: string;
+  /** STREAM_PLAN: short first parts so the first sound starts quickly. Left out by older apps and by exports, which keep the old plan. */
+  planVersion?: string;
   /** Free preview: never read or write the stored audio cache (nothing may pile up on a free plan). The audio comes back inline. */
   ephemeral?: boolean;
   /** Where this person waits when the voice engine is busy. Pro listeners go first. */
@@ -35,11 +37,12 @@ export const renderGate = makeGate(config.tts.renderSlots);
 export async function generateChunk(r: ChunkRequest): Promise<ChunkResult> {
   const parsed = await loadDocument(r.userId, r.docId);
   const utts = buildUtterances(parsed, scaledNarration(r.mode, r.pauseScale, r.overrides), r.prons);
-  const plan = planChunks(utts);
+  const streaming = r.planVersion === STREAM_PLAN;
+  const plan = streaming ? planStreamingChunks(utts) : planChunks(utts);
   const range = plan[r.chunkIndex];
   if (!range) throw new HttpError(404, 'no_such_chunk', 'That part of the document does not exist.');
 
-  const cacheKey = audioCacheKey({ docId: r.docId, docUpdatedAt: r.docUpdatedAt, provider: r.engine.id, voice: r.voice, mode: r.mode, pauseScale: r.pauseScale, pronunciations: r.prons, overrides: r.overrides, dialogueVoice: r.dialogueVoice });
+  const cacheKey = audioCacheKey({ docId: r.docId, docUpdatedAt: r.docUpdatedAt, provider: r.engine.id, voice: r.voice, mode: r.mode, pauseScale: r.pauseScale, pronunciations: r.prons, overrides: r.overrides, dialogueVoice: r.dialogueVoice, plan: streaming ? STREAM_PLAN : undefined });
   const base = `${r.userId}/${r.docId}/${cacheKey}/${range.index}`;
   const side = r.ephemeral ? null : await storageDownload('audio', `${base}.json`);
   if (side) {
