@@ -4,7 +4,7 @@ import { Lock, Trash2 } from 'lucide-react';
 import type { ReadingMode } from '@wells/core';
 import { minimumPlanFor } from '@wells/billing/src/plans.ts';
 import { db, deleteAllUserContent, uid } from '../db';
-import { MODE_LABELS, VOICE_PROFILES, chooseRate, player, useHasFeature, usePlan, useSetting, THEMES, type ThemeSetting } from '../hooks';
+import { MODE_LABELS, VOICE_PROFILES, chooseRate, player, useVoices, useHasFeature, usePlan, useSetting, THEMES, type ThemeSetting } from '../hooks';
 import { Reminders } from '../components/Reminders';
 import { NaturalVoice } from '../components/NaturalVoice';
 import { SoundscapeControls } from '../components/Soundscape';
@@ -33,6 +33,8 @@ export function Settings() {
   const [pause, setPause] = useSetting('pauseScale', 1);
   const [mode, setMode] = useSetting<ReadingMode>('defaultMode', 'clean');
   const [ahead, setAhead] = useSetting('prepareAhead', true);
+  const voices = useVoices();
+  const [voiceURI, setVoiceURI] = useSetting<string | null>('voiceURI', null);
   const [nCitations, setNCitations] = useSetting('narrCitations', '');
   const [nEquations, setNEquations] = useSetting('narrEquations', '');
   const [nTables, setNTables] = useSetting('narrTables', '');
@@ -121,10 +123,16 @@ export function Settings() {
           <span className="hint">A style sets pace, pauses and reading mode. Choose the voice itself in Natural voices below.</span>
         </label>
         <label className="field">Speed: {rate}×
-          <input type="range" min={0.5} max={3} step={0.05} value={rate} onChange={(e) => chooseRate(Number(e.target.value))} />
+          <input type="range" min={0.5} max={2} step={0.05} value={rate} onChange={(e) => chooseRate(Number(e.target.value))} />
         </label>
         <label className="check-row"><input type="checkbox" checked={ahead} onChange={(e) => setAhead(e.target.checked)} /> Get the next parts ready while I listen</label>
         <p className="hint">With a natural voice, the next few minutes are prepared and kept on this device while you listen, so playback does not stop to wait. Only a few parts of the book you are listening to are kept, and they are cleared as you move on (never more than about 120 MB). Turn this off to save mobile data.</p>
+        <label className="field">Device voice (used when a natural voice is off)
+          <select value={voiceURI ?? ''} onChange={(e) => { const v = e.target.value || null; setVoiceURI(v); player.setVoice(v); }}>
+            <option value="">Device default</option>
+            {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
+          </select>
+        </label>
         <label className="field">Pause length: {Math.round(pause * 100)}%
           <input type="range" min={0.5} max={2} step={0.1} value={pause} onChange={(e) => setPause(Number(e.target.value))} />
         </label>
