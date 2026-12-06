@@ -17,12 +17,13 @@ export default defineConfig({
         description: 'Import anything you need to read, and listen to it.',
         ...shareTarget,
         theme_color: '#315f72',
-        background_color: '#fbfaf7',
+        background_color: '#0b38b5', // the icon's own colour, so a launcher never shows a white frame around it
         display: 'standalone',
         start_url: '/',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
