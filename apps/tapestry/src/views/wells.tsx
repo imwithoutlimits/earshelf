@@ -1,11 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Sheet, openPlans } from '@wells/ui';
+import { Sheet, openPlans, useBackLayer } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
 import { api, supabase } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, loadPassage, moveItem, removeItem, wellView, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, removeItem, removeItems, wellView, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -22,6 +22,7 @@ function MiniStars({ n, done }: { n: number; done: number }) {
 }
 export function Wells() {
   const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
+  const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const row = (id: string, name: string, n: number, mins: number, done: number, now: boolean) => (
     <div key={id} className="item" style={{ alignItems: 'center' }}>
@@ -33,11 +34,17 @@ export function Wells() {
   const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
   return (
     <div className="screen">
-      <div className="row between"><h1 className="h1">Wells</h1><button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></div>
+      {sel ? (
+        <div className="row between" role="toolbar" aria-label="Selected wells"><button className="btn" onClick={() => setSel(null)}>Cancel</button><span className="b" role="status">{sel.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setSel(sel.size === mine.length ? new Set() : new Set(mine.map((w) => w.id)))}>{sel.size === mine.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={sel.size === 0} onClick={() => { if (confirm(`Delete ${sel.size} ${sel.size === 1 ? 'well' : 'wells'}? The passages stay in your other wells.`)) void deleteWells([...sel]).then(() => { nav.toast(`Deleted ${sel.size}`); setSel(null); }); }}>Delete</button></span></div>
+      ) : (
+        <div className="row between"><h1 className="h1">Wells</h1><span className="row" style={{ gap: 8 }}>{mine.length > 0 && <button className="btn" onClick={() => setSel(new Set())}>Select</button>}<button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></span></div>
+      )}
+      {!sel && duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
       {pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div>{pinnedRows}</>}
       <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>
       {mine.length === 0 && <p className="mut sec">No wells of your own yet. Save a passage from search, copy a starter well, or make one from a feeling.</p>}
-      {mine.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, Math.max(1, Math.round((its.length * 24) / 60)), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
+      {sel && mine.map((w) => { const on = sel.has(w.id); const n = items.filter((i) => i.wellId === w.id).length; return <button key={w.id} className="item" aria-pressed={on} style={{ width: '100%', textAlign: 'left', alignItems: 'center', outline: on ? '2px solid var(--acc)' : 'none' }} onClick={() => setSel((c) => { const x = new Set(c); if (x.has(w.id)) x.delete(w.id); else x.add(w.id); return x; })}><input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden style={{ width: 22, height: 22 }} /><div className="grow"><div className="well-name">{w.name}</div><div className="sm mut">{n} passages</div></div></button>; })}
+      {!sel && mine.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, Math.max(1, Math.round((its.length * 24) / 60)), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
       <div className="sec row"><div className="grow"><div className="sm tx b">Suggested by AI</div><div className="well-name">Make a well from a feeling</div><div className="sm mut">Describe what you need. You review every passage.</div></div><button className="btn primary" onClick={() => setDraft(true)}>Start</button></div>
       <div className="label" style={{ margin: '18px 0 4px' }}>Starter wells</div>
       {STARTER_WELLS.map((w) => row(w.id, w.name, w.items.length, estimateMinutes(w), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id))}
@@ -68,6 +75,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
 }
 export function WellDetail({ id }: { id: string }) {
   const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
+  const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
@@ -83,13 +91,15 @@ export function WellDetail({ id }: { id: string }) {
         {w.items.length > 0 && <button className="btn big" onClick={() => setShare(true)}>Share to a vault</button>}
         {w.starter && <button className="btn big" onClick={async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } }}>Save as my well</button>}
       </div>
-      {!w.starter && <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
+      {!w.starter && !pick && <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}><button className="btn" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button>{w.items.length > 1 && <button className="btn" onClick={() => setPick(new Set())}>Select</button>}</div>}
+      {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={() => { if (confirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
       {!w.starter && w.items.length === 0 && <p className="mut" style={{ marginTop: 12 }}>This well is empty. Add your first passage, or save one from search.</p>}
       {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap “Save as my well” to make your own copy, where you can add, remove and reorder passages.</p>}
       <div style={{ marginTop: 16 }}>{w.items.map((it, i) => { const r = parseRefKey(it.key); return (
-        <div key={it.key} className="item" style={{ alignItems: 'flex-start' }}>
-          <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', gap: 14 }} onClick={() => nav.go({ t: 'passage', key: it.key, wellId: id })}><span className="no" style={{ fontWeight: 700, color: 'var(--mut)', width: 28 }}>{String(i + 1).padStart(2, '0')}</span><span><span className="t">{r ? formatReference(r) : it.key}</span>{it.link && <span className="sm tx" style={{ display: 'block' }}>{LINK_LABEL[it.link as keyof typeof LINK_LABEL]}</span>}{it.note && <span className="sm mut" style={{ display: 'block' }}>{it.note}</span>}</span></button>
-          {!w.starter && it.id && <span className="row" style={{ gap: 0 }}><button className="icon-btn plain" aria-label="Move up" disabled={i === 0} onClick={() => void moveItem(id, it.id!, -1)}><Icon n="up" s={20} /></button><button className="icon-btn plain" aria-label="Move down" disabled={i === w.items.length - 1} onClick={() => void moveItem(id, it.id!, 1)}><Icon n="down" s={20} /></button><button className="icon-btn plain" aria-label={`Remove ${r ? formatReference(r) : ''}`} onClick={() => void removeItem(it.id!)}><Icon n="x" s={20} /></button></span>}
+        <div key={it.key} className="item" style={{ alignItems: 'flex-start', outline: pick && it.id && pick.has(it.id) ? '2px solid var(--acc)' : 'none' }}>
+          {pick && it.id && <input type="checkbox" aria-label={`Select ${r ? formatReference(r) : it.key}`} checked={pick.has(it.id)} onChange={() => setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; })} style={{ width: 22, height: 22, marginTop: 2 }} />}
+          <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', gap: 14 }} onClick={() => { if (pick && it.id) setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; }); else nav.go({ t: 'passage', key: it.key, wellId: id }); }}><span className="no" style={{ fontWeight: 700, color: 'var(--mut)', width: 28 }}>{String(i + 1).padStart(2, '0')}</span><span><span className="t">{r ? formatReference(r) : it.key}</span>{it.link && <span className="sm tx" style={{ display: 'block' }}>{LINK_LABEL[it.link as keyof typeof LINK_LABEL]}</span>}{it.note && <span className="sm mut" style={{ display: 'block' }}>{it.note}</span>}</span></button>
+          {!w.starter && it.id && !pick && <span className="row" style={{ gap: 0 }}><button className="icon-btn plain" aria-label="Move up" disabled={i === 0} onClick={() => void moveItem(id, it.id!, -1)}><Icon n="up" s={20} /></button><button className="icon-btn plain" aria-label="Move down" disabled={i === w.items.length - 1} onClick={() => void moveItem(id, it.id!, 1)}><Icon n="down" s={20} /></button><button className="icon-btn plain" aria-label={`Remove ${r ? formatReference(r) : ''}`} onClick={() => void removeItem(it.id!)}><Icon n="x" s={20} /></button></span>}
         </div>); })}</div>
       {add && <AddPassageSheet wellId={id} wellName={w.name} have={w.items.map((i) => i.key)} onClose={() => setAdd(false)} />}
       {guide && <GuideSheet well={w} onClose={() => setGuide(false)} />}
