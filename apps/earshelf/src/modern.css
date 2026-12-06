@@ -189,3 +189,12 @@ h1 { letter-spacing: -.01em; }
 .pop-item { width: 100%; text-align: left; min-height: 46px; padding: 0 14px; border-radius: 12px; font-weight: 550; display: flex; align-items: center; }
 .pop-item:hover { background: var(--surface-2); }
 .pop-item.on { background: color-mix(in srgb, var(--color-accent) 18%, transparent); color: var(--color-text); font-weight: 700; }
+
+/* choosing wells or books to delete */
+.sel-box.inline { position: static; flex: 0 0 26px; }
+.well-li.selected .well-row { outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.doc-row-wrap { -webkit-touch-callout: none; user-select: none; }
+.doc-row-wrap.selected .doc-card { outline: 3px solid var(--color-accent); outline-offset: -3px; }
+.doc-row-wrap .sel-box.inline { margin-right: 8px; }
+.row-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.row-card .hint { margin: 2px 0 0; }
