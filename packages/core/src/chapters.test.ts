@@ -38,3 +38,22 @@ test('chapter starts map the first block of each chapter to its number', () => {
   const m = chapterStarts(sections);
   assert.equal(m.get('b1'), 1); assert.equal(m.get('b4'), 2); assert.equal(m.get('b6'), 3); assert.equal(m.has('b3'), false);
 });
+
+test('a book with one title heading and its chapters one level down is not "Chapter 1 of 1"', () => {
+  const secs: DocSection[] = [
+    { id: 't', title: 'The Book', level: 1, blockIds: ['b1'] },
+    { id: 'c1', title: 'One', level: 2, blockIds: ['b2', 'b3'] },
+    { id: 'c2', title: 'Two', level: 2, blockIds: ['b4'] },
+    { id: 'c3', title: 'Three', level: 2, blockIds: ['b5', 'b6'] },
+  ];
+  assert.equal(chaptersOf(secs).length, 3);
+  assert.deepEqual(chapterFor(secs, 'c3'), { index: 3, total: 3, title: 'Three' });
+  assert.deepEqual(chapterFor(secs, 't'), { index: 1, total: 3, title: 'One' }, 'the title page counts with the first chapter');
+  const bl: DocBlock[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map((id) => ({ id, type: 'paragraph', text: id }));
+  assert.equal(chapterAtFraction({ blocks: bl, sections: secs }, 1)?.index, 3, 'it moves on as the reading goes on');
+  assert.equal(chapterAtFraction({ blocks: bl, sections: secs }, 0.6)?.index, 2);
+});
+
+test('one section only stays 1 of 1', () => {
+  assert.deepEqual(chapterFor([{ id: 'a', title: 'A', level: 1, blockIds: ['x'] }], 'a'), { index: 1, total: 1, title: 'A' });
+});
