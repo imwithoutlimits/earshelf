@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, Volume2, FileText, Rewind, FastForward, SkipForward as Skip } from 'lucide-react';
-import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, useSetting, usePlayer, useVoices } from '../hooks';
-import type { CSSProperties } from 'react';
+import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward, SkipForward as Skip } from 'lucide-react';
+import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
+import { useState, type CSSProperties } from 'react';
 import type { SleepSetting } from '@wells/audio-player';
 import { db, queueSync, uid } from '../db';
 import { Sheet } from './Sheet';
@@ -9,6 +9,8 @@ import { LiveWave } from './LiveWave';
 import { DocCover } from './DocCover';
 import { FitText } from './FitText';
 import { SoundscapeControls } from './Soundscape';
+import { useBackLayer } from '@wells/ui';
+import { useLongPress } from './longPress';
 
 const SLEEP: Array<{ label: string; value: SleepSetting | null }> = [
   { label: 'Off', value: null },
@@ -19,12 +21,39 @@ const SLEEP: Array<{ label: string; value: SleepSetting | null }> = [
 ];
 const sleepLabel = (s: SleepSetting | null) => SLEEP.find((o) => JSON.stringify(o.value) === JSON.stringify(s))?.label ?? 'Off';
 
+/**
+ * The sleep timer: just a moon. Press and hold (or tap) it and the choices pop up right under it, in the same style as the rest of the app.
+ * While a timer is running the moon is lit and says how it will stop.
+ */
+function SleepMenu({ sleep }: { sleep: SleepSetting | null }) {
+  const [open, setOpen] = useState(false);
+  const press = useLongPress(() => setOpen(true));
+  useBackLayer(open, () => setOpen(false));
+  const on = sleep !== null;
+  const short = !sleep ? '' : sleep.kind === 'minutes' ? `${sleep.minutes}m` : 'End';
+  return (
+    <div className="sleep-wrap">
+      <button className={on ? 'icon-btn sleep-btn on' : 'icon-btn sleep-btn'} aria-label={on ? `Sleep timer: ${sleepLabel(sleep)}. Press and hold to change` : 'Sleep timer. Press and hold to choose'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} {...press}>
+        <Moon size={22} />{on && <span className="sleep-badge">{short}</span>}
+      </button>
+      {open && (
+        <>
+          <button className="pop-scrim" aria-label="Close sleep timer menu" onClick={() => setOpen(false)} />
+          <ul className="pop-menu" role="menu" aria-label="Sleep timer">
+            {SLEEP.map((o) => (
+              <li key={o.label} role="none"><button role="menuitemradio" aria-checked={JSON.stringify(o.value) === JSON.stringify(sleep)} className={JSON.stringify(o.value) === JSON.stringify(sleep) ? 'pop-item on' : 'pop-item'} onClick={() => { player.setSleep(o.value); setOpen(false); }}>{o.label === 'Off' ? 'Sleep timer off' : o.label}</button></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The mini player sits above the tabs on library screens. Inside the reader it becomes the full transport dock. The full player sheet is opened from either. */
 export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpenReader: (docId: string) => void; reading: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
   const s = usePlayer();
   const setOpen = onOpenChange;
-  const voices = useVoices();
-  const [voiceURI, setVoiceURI] = useSetting<string | null>('voiceURI', null);
   if (!s.documentId || !s.length) return null;
   const playing = s.status === 'playing' || s.status === 'loading';
 
@@ -83,7 +112,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           <header className="fp-top">
             <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close player"><ChevronDown size={26} /></button>
             <p className="eyebrow">Now playing</p>
-            <span className="fp-engine" title={s.engine === 'speech' ? 'Your device voice' : 'Natural voice'}>{s.engine === 'speech' ? 'Device voice' : 'Natural voice'}</span>
+            <SleepMenu sleep={s.sleep} />
           </header>
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
           <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
@@ -108,46 +137,26 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <button className="icon-btn" onClick={() => player.nextSection()} aria-label="Next section"><SkipForward size={24} /></button>
           </div>
 
-          <div className="chip-row">
-            <button className="chip" onClick={() => player.replaySentence()}><RotateCcw size={16} /> Replay sentence</button>
-            <button className="chip" onClick={() => player.replayParagraph()}><RotateCcw size={16} /> Replay paragraph</button>
-            <button className="chip" onClick={() => player.skipHeading()}><Skip size={16} /> Skip heading</button>
-            <button className="chip" onClick={() => void addBookmark()}><Bookmark size={16} /> Bookmark</button>
-            <button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={16} /> Transcript</button>
+          <div className="fp-actions">
+            <button className="chip" aria-label="Replay sentence" onClick={() => player.replaySentence()}><RotateCcw size={15} /> Sentence</button>
+            <button className="chip" aria-label="Replay paragraph" onClick={() => player.replayParagraph()}><RotateCcw size={15} /> Paragraph</button>
+            <button className="chip" onClick={() => player.skipHeading()}><Skip size={15} /> Skip heading</button>
+            <button className="chip" onClick={() => void addBookmark()}><Bookmark size={15} /> Bookmark</button>
+            <button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Transcript</button>
           </div>
 
-          <h3 className="sub left">Speed</h3>
-          <div className="chip-row" role="group" aria-label="Speed">
+          <p className="fp-label">Speed</p>
+          <div className="seg-row" role="group" aria-label="Speed">
             {SPEEDS.map((r) => <button key={r} className="chip-pill" aria-pressed={Math.abs(r - s.rate) < 0.01} onClick={() => chooseRate(r)}>{r}×</button>)}
           </div>
 
-          <div className="fp-grid">
-            <label><Moon size={14} /> Sleep timer
-              <select value={sleepLabel(s.sleep)} onChange={(e) => player.setSleep(SLEEP.find((o) => o.label === e.target.value)?.value ?? null)}>
-                {SLEEP.map((o) => <option key={o.label}>{o.label}</option>)}
-              </select>
-            </label>
-            <label><Volume2 size={14} /> Volume
-              <input type="range" min={0} max={1} step={0.05} value={s.volume} onChange={(e) => player.setVolume(Number(e.target.value))} />
-            </label>
-            {s.engine === 'speech' && (
-              <label>Device voice
-                <select value={voiceURI ?? ''} onChange={(e) => { const v = e.target.value || null; setVoiceURI(v); player.setVoice(v); }}>
-                  <option value="">Device default</option>
-                  {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
-                </select>
-              </label>
-            )}
-          </div>
-
-          <h3 className="sub left">Soundscape</h3>
+          <p className="fp-label">Soundscape</p>
           <SoundscapeControls compact />
 
           <details className="fp-more">
             <summary>Offline audio and audiobook file</summary>
             <NaturalVoice docId={s.documentId} bookOnly />
           </details>
-          <p className="hint">The voice itself is chosen in the You tab, so it is the same for every book.</p>
         </Sheet>
       )}
     </>

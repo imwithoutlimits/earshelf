@@ -24,13 +24,14 @@ export function SoundscapeHost() {
 export function SoundscapeControls({ compact = false }: { compact?: boolean }) {
   const plan = usePlan(); const mode = useMode(); const vol = useVolume();
   if (!hasFeature(plan, 'soundscapes')) return <UpgradeNote>Soft rain and a calm pad under the reading are included with Plus.</UpgradeNote>;
+  const label = (id: string) => (id === 'off' ? 'Off' : id === 'rain' ? 'Rain' : id === 'pad' ? 'Pad' : 'Both');
   return (
     <div className="stack">
-      <div className="chip-row" role="group" aria-label="Soundscape">
-        {SOUNDSCAPES.map((s) => <button key={s.id} type="button" className="chip-pill" aria-pressed={mode === s.id} onClick={() => void setSetting('ambient', s.id)}>{s.id === 'pad' ? 'Calm pad' : s.id === 'both' ? 'Rain and pad' : s.label}</button>)}
+      <div className="seg-row" role="group" aria-label="Soundscape">
+        {SOUNDSCAPES.map((s) => <button key={s.id} type="button" className="chip-pill" aria-pressed={mode === s.id} aria-label={s.label} onClick={() => void setSetting('ambient', s.id)}>{label(s.id)}</button>)}
       </div>
       {mode !== 'off' && (
-        <label className="field">Soundscape volume
+        <label className="field centered">Soundscape volume
           <input type="range" min={0} max={100} value={Math.round(vol * 100)} onChange={(e) => void setSetting('ambientVol', Number(e.target.value) / 100)} aria-label="Soundscape volume" />
         </label>
       )}
