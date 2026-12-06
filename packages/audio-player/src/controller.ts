@@ -123,6 +123,7 @@ export class PlayerController {
       } else if (ev.type === 'ended') {
         this.set({ status: 'idle' });
         this.stopKeepAlive();
+        if (this.progressTimer) { clearTimeout(this.progressTimer); this.progressTimer = null; } // a pending "still reading" report must not arrive after "finished"
         if (this.meta) this.onProgress(this.meta.documentId, this.queue.index, true);
       } else {
         this.set({ status: 'error', error: ev.message });
