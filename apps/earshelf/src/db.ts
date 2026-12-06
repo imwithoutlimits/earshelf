@@ -42,7 +42,7 @@ export interface SettingRecord { key: string; value: unknown; /** When it was la
 /** A flashcard scheduled for spaced review. */
 export interface CardRecord { id: string; docId?: string; front: string; back: string; blockId?: string; ease: number; intervalDays: number; reps: number; lapses: number; dueAt: number; createdAt: number; updatedAt: number; deletedAt?: number }
 /** A generated audio chunk kept on the device for offline listening. */
-export interface AudioRecord { key: string; docId: string; chunkIndex: number; cacheKey: string; blob: Blob; items: Array<{ index: number; startMs: number }>; durationMs: number; bytes: number }
+export interface AudioRecord { key: string; docId: string; chunkIndex: number; cacheKey: string; blob: Blob; items: Array<{ index: number; startMs: number }>; durationMs: number; bytes: number; /** Saved automatically while listening, so the next parts play without waiting. These are cleared as the book moves on; a part the person chose to download is never auto. */ auto?: boolean; savedAt?: number }
 
 class EarshelfDb extends Dexie {
   docs!: Table<DocRecord, string>;
@@ -100,9 +100,13 @@ export const DEFAULT_WELLS: Array<{ name: string; rule?: SmartRule }> = [
 
 export async function ensureDefaultWells() {
   if (await db.wells.count()) return;
-  await db.wells.bulkAdd(DEFAULT_WELLS.map((w) => ({
+  const made = DEFAULT_WELLS.map((w) => ({
     id: uid(), name: w.name, kind: w.rule ? ('smart' as const) : ('default' as const), rule: w.rule, createdAt: Date.now(),
-  })));
+  }));
+  await db.wells.bulkAdd(made);
+  // Queued here as well as by the automatic watcher: that watcher is switched off while data from the server is being applied, and
+  // these wells are often made at exactly that moment on a new phone. Without this they were never sent, and books put in them failed to sync.
+  await db.outbox.bulkAdd(made.map((w) => ({ table: 'wells', recordId: w.id, op: 'put' as const, createdAt: Date.now() })));
 }
 
 export const SMART_WELL_TEMPLATES: Array<{ name: string; rule: SmartRule }> = [

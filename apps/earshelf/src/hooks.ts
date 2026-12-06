@@ -62,7 +62,7 @@ export const MODE_LABELS: Record<ReadingMode, { name: string; blurb: string }> =
   accessibility: { name: 'Accessibility', blurb: 'Longer pauses, captions read, minimal clutter' },
 };
 
-/** Pace and pauses for a document: its well's voice style if it has one, otherwise the person's own settings. */
+/** Pauses for a document: its well's voice style if it has one, otherwise the person's own settings. Speed is always the person's own. */
 export function useDocStyle(docId: string | undefined): { rate: number; pause: number; fromWell: boolean } {
   const [rate] = useSetting('rate', 1);
   const [pause] = useSetting('pauseScale', 1);
@@ -70,7 +70,9 @@ export function useDocStyle(docId: string | undefined): { rate: number; pause: n
   const memberOf = useLiveQuery(async () => (docId ? (await db.wellItems.where('docId').equals(docId).toArray()).map((i) => i.wellId) : []), [docId], [] as string[]);
   return useMemo(() => {
     const s = pickWellStyle(wells, memberOf, VOICE_PROFILES);
-    return { rate: s?.rate ?? rate, pause: s?.pause ?? pause, fromWell: !!s };
+    // Speed is always the person's own choice. A well's voice style sets the pauses only: it used to set the speed too, and that
+    // quietly put a chosen 1.5x back to the well's pace every time a book was opened.
+    return { rate, pause: s?.pause ?? pause, fromWell: !!s };
   }, [wells, memberOf, rate, pause]);
 }
 
@@ -208,4 +210,26 @@ export function startListeningMeter(): () => void {
 export function useStartListening() {
   const [docId, setDocId] = useState<string | null>(null);
   return { docId, start: (id: string) => setDocId(id), done: () => setDocId(null) };
+}
+
+/**
+ * Keeps the player's speed equal to the saved speed, including when it is changed on another device. It waits until the saved value
+ * has really been read, so the default of 1x is never applied over a speed that has not loaded yet.
+ */
+export function useRateSync() {
+  const rec = useLiveQuery(() => db.settings.get('rate'), []);
+  const value = typeof rec?.value === 'number' ? rec.value : undefined;
+  useEffect(() => { if (value !== undefined && Math.abs(player.getSnapshot().rate - value) > 0.001) player.setRate(value); }, [value]);
+}
+
+/** Changes the speed now and remembers it, so it stays until the person changes it again. */
+export function chooseRate(r: number) { player.setRate(r); void setSetting('rate', player.getSnapshot().rate); }
+
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/** Wells the person pinned to the top, in the order they were pinned. Synced with the other settings. */
+export function usePinnedWells(): { pinned: string[]; isPinned: (id: string) => boolean; toggle: (id: string) => void } {
+  const [pinned, setPinned] = useSetting<string[]>('pinnedWells', []);
+  const list = Array.isArray(pinned) ? pinned : [];
+  return { pinned: list, isPinned: (id) => list.includes(id), toggle: (id) => setPinned(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]) };
 }

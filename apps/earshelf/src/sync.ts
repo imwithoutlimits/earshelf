@@ -10,7 +10,7 @@ import { coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, pref
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 const PRODUCT = 'earshelf';
-export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice'];
+export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol'];
 const iso = (ms: number | undefined) => (ms ? new Date(ms).toISOString() : null);
 const ms = (s: string | null | undefined) => (s ? Date.parse(s) : undefined);
 
@@ -95,11 +95,25 @@ async function pushBatch(table: string, items: Array<{ recordId: string; op: 'pu
     const rows = (await db.wells.bulkGet(ids)).map((w, i) => (w && !del.has(ids[i]) ? { id: w.id, user_id: uid, product: PRODUCT, name: w.name, kind: w.kind, smart_rule: w.rule ? { rule: w.rule } : null, voice_id: w.voiceProfile ?? null, created_at: iso(w.createdAt), deleted_at: null } : { id: ids[i], user_id: uid, product: PRODUCT, name: '(deleted)', deleted_at: now }));
     must(await supabase.from('wells').upsert(rows));
   } else if (table === 'well_items') {
+    // A book can only be put in a well that the server already has. Normally the wells were sent a moment ago, but a well that was made
+    // while the app was still pulling from the server, or on a bad connection, may never have been queued. So before sending the books
+    // the wells they point to are sent again (harmless if they are already there). A book that points to a well that no longer exists
+    // on this device is dropped instead of blocking everything behind it.
+    const rows = (await db.wellItems.bulkGet(ids)).map((w, i) => (del.has(ids[i]) ? undefined : w));
+    const wellIds = [...new Set(rows.filter((w): w is NonNullable<typeof w> => !!w).map((w) => w.wellId))];
+    const have = new Map((await db.wells.bulkGet(wellIds)).filter((w): w is NonNullable<typeof w> => !!w).map((w) => [w.id, w]));
+    if (have.size) must(await supabase.from('wells').upsert([...have.values()].map((w) => ({ id: w.id, user_id: uid!, product: PRODUCT, name: w.name, kind: w.kind, smart_rule: w.rule ? { rule: w.rule } : null, voice_id: w.voiceProfile ?? null, created_at: iso(w.createdAt), deleted_at: null }))));
     for (let i = 0; i < ids.length; i++) {
-      const w = del.has(ids[i]) ? undefined : await db.wellItems.get(ids[i]);
+      const w = rows[i];
+      if (w && !have.has(w.wellId)) { await db.wellItems.delete(ids[i]).catch(() => {}); continue; }
       const r = w ? await supabase.from('well_items').upsert({ id: w.id, well_id: w.wellId, user_id: uid, item_type: 'document', item_id: w.docId, position: w.position, deleted_at: null })
         : await supabase.from('well_items').update({ deleted_at: now }).eq('id', ids[i]).eq('user_id', uid);
-      if (r.error) { if ((r.error as { code?: string }).code === '23505') { await db.wellItems.delete(ids[i]).catch(() => {}); continue; } throw r.error; }
+      if (r.error) {
+        const code = (r.error as { code?: string }).code;
+        if (code === '23505') { await db.wellItems.delete(ids[i]).catch(() => {}); continue; }
+        if (code === '23503') continue; // the server still refuses this one: leave it for the next round rather than blocking the rest
+        throw r.error;
+      }
     }
   } else if (table === 'playback_progress') {
     const rows = (await db.progress.bulkGet(ids)).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ user_id: uid, product: PRODUCT, item_type: 'document', item_id: p.docId, utterance_index: p.index, total: p.total, completed: p.completed, device_id: deviceId() }));
