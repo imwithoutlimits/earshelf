@@ -133,3 +133,43 @@ export async function verseOfWell(w: WellView, seed = LAUNCH_SEED): Promise<{ it
   }
   return null;
 }
+
+/** Deletes several wells at once. Passages saved in other wells are not touched. */
+export async function deleteWells(ids: string[]): Promise<void> { for (const id of ids) await deleteWell(id); }
+
+/** Takes several passages out of one well in one go, then closes the gaps in the order. */
+export async function removeItems(wellId: string, itemIds: string[]): Promise<void> {
+  const gone = new Set(itemIds);
+  await db.items.bulkDelete(itemIds);
+  const rest = (await db.items.where('wellId').equals(wellId).toArray()).filter((i) => !gone.has(i.id)).sort((a, b) => a.position - b.position);
+  await Promise.all(rest.map((r, i) => db.items.update(r.id, { position: i })));
+  await db.wells.update(wellId, { updatedAt: Date.now() });
+}
+
+const sameName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Wells that share a name (Research, Research, Research ...). */
+export function duplicateWellGroups<W extends { id: string; name: string }>(wells: readonly W[]): W[][] {
+  const by = new Map<string, W[]>();
+  for (const w of wells) { const k = sameName(w.name); by.set(k, [...(by.get(k) ?? []), w]); }
+  return [...by.values()].filter((g) => g.length > 1);
+}
+/** Joins wells with the same name into the fullest one (passages already there are not repeated), and removes the extra copies. Returns how many wells were removed. */
+export async function mergeDuplicateWells(): Promise<number> {
+  const wells = await db.wells.filter((w) => !w.deleted).toArray();
+  const items = await db.items.toArray();
+  let removed = 0;
+  for (const group of duplicateWellGroups(wells)) {
+    const counts = (w: WellRow) => items.filter((i) => i.wellId === w.id).length;
+    const [keep, ...extra] = [...group].sort((a, b) => counts(b) - counts(a) || a.createdAt - b.createdAt);
+    const have = new Set(items.filter((i) => i.wellId === keep.id).map((i) => i.ref));
+    let pos = counts(keep);
+    for (const w of extra) {
+      for (const it of items.filter((i) => i.wellId === w.id).sort((a, b) => a.position - b.position)) {
+        if (!have.has(it.ref)) { have.add(it.ref); await db.items.add({ id: uid(), wellId: keep.id, ref: it.ref, position: pos++, link: it.link, note: it.note, updatedAt: Date.now() }); }
+      }
+      await deleteWell(w.id); removed++;
+    }
+    await db.wells.update(keep.id, { updatedAt: Date.now() });
+  }
+  return removed;
+}
