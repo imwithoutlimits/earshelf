@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useBackLayer } from './back.ts';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -7,6 +8,7 @@ export function Sheet({ onClose, label, className = '', children }: { onClose: (
   const ref = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  useBackLayer(true, onClose); // the phone's Back button closes the sheet
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

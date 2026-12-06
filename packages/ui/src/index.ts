@@ -1,4 +1,5 @@
 export { Sheet } from './Sheet.tsx';
+export { useBackLayer, openLayers } from './back.ts';
 export { ErrorBoundary } from './ErrorBoundary.tsx';
 export { PlanSheet, PlanSummary, TrialBanner, TrialPrompts, type Choose } from './plans.tsx';
 export { PlanHost, openPlans } from './planHost.tsx';
