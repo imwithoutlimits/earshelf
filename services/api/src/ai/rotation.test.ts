@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeRotation, parseRetryAfter, ProviderError, restFor, type PoolMember } from './rotation.ts';
+
+const member = (id: string, fn: () => Promise<string>): PoolMember & { calls: number } => { const m = { id, label: id, model: `${id}-m`, calls: 0, complete: async () => { m.calls++; return fn(); } }; return m; };
+const clock = () => { let t = 1_000_000; return { now: () => t, advance: (ms: number) => { t += ms; } }; };
+
+test('round-robin starts each request with the next provider', async () => {
+  const a = member('a', async () => 'A'), b = member('b', async () => 'B'), c = member('c', async () => 'C');
+  const r = makeRotation([a, b, c]);
+  const seen = []; for (let i = 0; i < 6; i++) seen.push(await r.complete('s', 'u'));
+  assert.deepEqual(seen, ['A', 'B', 'C', 'A', 'B', 'C']);
+});
+
+test('failover always starts with the first provider', async () => {
+  const a = member('a', async () => 'A'), b = member('b', async () => 'B');
+  const r = makeRotation([a, b], { mode: 'failover' });
+  for (let i = 0; i < 4; i++) assert.equal(await r.complete('s', 'u'), 'A');
+  assert.equal(b.calls, 0);
+});
+
+test('a rate-limited provider is skipped for a while, then tried again', async () => {
+  const k = clock();
+  let limited = true;
+  const a = member('a', async () => { if (limited) throw new ProviderError('slow down', 429, 20_000); return 'A'; });
+  const b = member('b', async () => 'B');
+  const r = makeRotation([a, b], { mode: 'failover', now: k.now });
+  assert.equal(await r.complete('s', 'u'), 'B'); // a fails with 429, b answers
+  assert.equal(a.calls, 1);
+  assert.equal(await r.complete('s', 'u'), 'B'); // a is resting: not called again
+  assert.equal(a.calls, 1);
+  limited = false; k.advance(30_000);
+  assert.equal(await r.complete('s', 'u'), 'A'); // rest is over
+  const st = r.stats().find((s) => s.id === 'a')!;
+  assert.equal(st.failed, 1); assert.equal(st.ok, 1); assert.equal(st.restingMs, 0);
+});
+
+test('when every provider is resting, the one that returns soonest is still tried', async () => {
+  const k = clock();
+  const a = member('a', async () => { throw new ProviderError('x', 500); });
+  const b = member('b', async () => { throw new ProviderError('y', 500); });
+  const r = makeRotation([a, b], { mode: 'failover', now: k.now });
+  await assert.rejects(() => r.complete('s', 'u'));
+  assert.equal(a.calls + b.calls, 2);
+  await assert.rejects(() => r.complete('s', 'u')); // both resting, but one is still tried
+  assert.equal(a.calls + b.calls, 3);
+});
+
+test('an empty answer counts as a failure and the next provider answers', async () => {
+  const a = member('a', async () => '  '), b = member('b', async () => 'B');
+  const r = makeRotation([a, b], { mode: 'failover' });
+  assert.equal(await r.complete('s', 'u'), 'B');
+});
+
+test('a bad request (400) is not rested, a wrong key (401) is rested for long', () => {
+  assert.equal(restFor(new ProviderError('bad', 400)), 0);
+  assert.ok(restFor(new ProviderError('key', 401)) >= 600_000);
+  assert.equal(restFor(new ProviderError('limit', 429, 5_000)), 15_000); // never shorter than 15 s
+  assert.equal(restFor(new Error('fetch failed')), 30_000);
+});
+
+test('Retry-After reads seconds and dates', () => {
+  assert.equal(parseRetryAfter('12'), 12_000);
+  assert.equal(parseRetryAfter(null), 0);
+  assert.equal(parseRetryAfter(new Date(1_005_000).toUTCString(), 1_000_000) > 0, true);
+});

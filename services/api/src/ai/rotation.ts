@@ -1,0 +1,75 @@
+/**
+ * Spreads AI requests over several providers (Groq, Google AI Studio, OpenRouter, a local Ollama, or a paid key you set yourself),
+ * so one provider's free-tier limit never stops a feature. Pure logic: the HTTP calls live in provider.ts, so this is easy to test.
+ *
+ * - `round-robin` (default): each request starts with the next provider in the list, spreading the load.
+ * - `failover`: always starts at the first provider and only moves on when it fails.
+ * - A provider that answers 429 (slow down) or fails is rested for a while and skipped. If everyone is resting, the one that
+ *   comes back soonest is tried anyway, so a request is never refused only because of the rest timers.
+ */
+export interface Completion { (system: string, user: string, opts?: { maxTokens?: number }): Promise<string> }
+export interface PoolMember { id: string; label: string; model: string; complete: Completion }
+export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[] }
+export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string }
+
+/** Thrown by a member so the rotation knows why it failed. */
+export class ProviderError extends Error {
+  status: number; retryAfterMs: number;
+  constructor(message: string, status = 0, retryAfterMs = 0) { super(message); this.name = 'ProviderError'; this.status = status; this.retryAfterMs = retryAfterMs; }
+}
+
+/** How long to leave a provider alone after a failure. A bad request (400) is our fault, not the provider's, so it is not rested. */
+export function restFor(e: unknown): number {
+  if (!(e instanceof ProviderError)) return 30_000; // network error or timeout
+  if (e.status === 400 || e.status === 404 || e.status === 422) return 0;
+  if (e.status === 401 || e.status === 403) return 10 * 60_000; // wrong or expired key: stop hammering it
+  if (e.status === 429) return Math.min(10 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000));
+  return 30_000;
+}
+
+export function parseRetryAfter(h: string | null | undefined, now = Date.now()): number {
+  if (!h) return 0;
+  const s = Number(h);
+  if (Number.isFinite(s)) return Math.max(0, s * 1000);
+  const t = Date.parse(h);
+  return Number.isFinite(t) ? Math.max(0, t - now) : 0;
+}
+
+export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 'failover'; now?: () => number } = {}): PoolProvider {
+  const now = o.now ?? Date.now;
+  const mode = o.mode ?? 'round-robin';
+  const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '' }));
+  let cursor = 0;
+
+  const complete: Completion = async (system, user, opts) => {
+    if (!members.length) throw new Error('No AI provider is set up.');
+    const start = mode === 'round-robin' ? cursor++ % members.length : 0;
+    const order = members.map((_, i) => (start + i) % members.length);
+    const t = now();
+    const ready = order.filter((i) => state[i].until <= t);
+    // Everyone is resting: try the one that is back soonest rather than refusing.
+    const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => state[a].until - state[b].until)[0]];
+    let last: unknown = null;
+    for (const i of tryOrder) {
+      try {
+        const out = await members[i].complete(system, user, opts);
+        if (!out || !out.trim()) throw new ProviderError(`${members[i].label} sent an empty answer.`, 502);
+        state[i].ok++;
+        return out;
+      } catch (e) {
+        last = e;
+        state[i].failed++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
+        const rest = restFor(e);
+        if (rest > 0) state[i].until = now() + rest;
+      }
+    }
+    throw last instanceof Error ? last : new Error('The AI providers did not answer.');
+  };
+
+  return {
+    id: 'rotation',
+    get model() { return members.map((m) => m.model).join(' | '); },
+    complete,
+    stats: () => members.map((m, i) => ({ id: m.id, label: m.label, model: m.model, ok: state[i].ok, failed: state[i].failed, restingMs: Math.max(0, state[i].until - now()), lastError: state[i].lastError })),
+  };
+}
