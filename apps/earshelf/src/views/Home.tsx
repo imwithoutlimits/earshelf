@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
-import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts } from '@wells/core';
+import { BookOpen, Check, FolderPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
+import { useBackLayer } from '@wells/ui';
+import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
 import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
 import { formatDuration, player, usePlan, useSetting, type HomeLayout } from '../hooks';
@@ -9,6 +10,8 @@ import { Sheet } from '../components/Sheet';
 import { DocCover } from '../components/DocCover';
 import { DueCard } from './Review';
 import { UpgradeNote } from '../components/UpgradeNote';
+import { useLongPress } from '../components/longPress';
+import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 
 export function useLibrary() {
   return useLiveQuery(async () => {
@@ -44,10 +47,18 @@ export function DocCard({ doc, progress, onOpen, onMenu }: { doc: DocRecord; pro
 /** Plus: a few short labels on a document, used to filter the library and in search (tag:history). */
 function TagEditor({ docId, tags, suggestions }: { docId: string; tags: string[]; suggestions: string[] }) {
   const [text, setText] = useState('');
+  const [note, setNote] = useState('');
   const save = async (next: string[]) => {
     // Tags are not part of the document's text, so the index and the audio are left alone (updatedAt is not touched).
     await db.docs.update(docId, { tags: next });
     await queueSync('documents', docId);
+    // A new tag also puts the book in any well named after it: the tag "kenyon" fills a well called "E. W. Kenyon".
+    const fresh = next.filter((t) => !tags.includes(t));
+    if (!fresh.length) return;
+    const wells = await db.wells.filter((w) => w.kind !== 'smart').toArray();
+    const added: string[] = [];
+    for (const t of fresh) for (const w of wellsForTag(t, wells)) if ((await addDocsToWell(w.id, [docId])) > 0 && !added.includes(w.name)) added.push(w.name);
+    setNote(added.length ? `Also added to ${added.join(', ')}.` : '');
   };
   const add = async () => { const next = addTag(tags, text); setText(''); if (next.length !== tags.length) await save(next); };
   const options = suggestions.filter((s) => !tags.includes(s) && s.startsWith(text.trim().toLowerCase().replace(/^#/, ''))).slice(0, 6);
@@ -55,9 +66,10 @@ function TagEditor({ docId, tags, suggestions }: { docId: string; tags: string[]
     <div className="stack">
       {tags.length > 0 && <ul className="tag-list" aria-label="Tags on this document">{tags.map((t) => <li key={t} className="tag-chip"><span>{t}</span><button type="button" aria-label={`Remove tag ${t}`} onClick={() => void save(removeTag(tags, t))}><X size={14} aria-hidden /></button></li>)}</ul>}
       <div className="row-end">
-        <input className="text-input grow" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} placeholder="Add a tag, like history" aria-label="New tag" maxLength={30} />
+        <input className="text-input grow" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} placeholder="Add a tag, like history or an author’s name" aria-label="New tag" maxLength={30} />
         <button type="button" className="btn" disabled={!text.trim() || tags.length >= 12} onClick={() => void add()}>Add</button>
       </div>
+      {note && <p className="hint" role="status">{note}</p>}
       {tags.length >= 12 && <p className="hint">A document can have up to 12 tags.</p>}
       {options.length > 0 && <ul className="tag-list" aria-label="Tags you already use">{options.map((t) => <li key={t}><button type="button" className="tag-chip suggest" onClick={() => void save(addTag(tags, t))}>+ {t}</button></li>)}</ul>}
     </div>
@@ -177,25 +189,32 @@ function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; 
   const segments = Math.min(14, Math.max(4, chapter?.total ?? 10));
   return (
     <section className="hero" aria-label="Continue listening">
-      <p className="eyebrow">{chapter ? `Chapter ${chapter.index} of ${chapter.total}` : typeLabel(doc.sourceType)}</p>
-      <h2 className="hero-title">{doc.title}</h2>
-      <span className="segs" aria-hidden>{Array.from({ length: segments }, (_, i) => { const fill = Math.min(1, Math.max(0, f * segments - i)); return <span key={i}><span style={{ width: `${fill * 100}%` }} /></span>; })}</span>
-      <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
-      <span className="hero-actions">
-        {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
-        <button className="resume-pill" disabled={starting} onClick={() => { player.prime(); onResume(); }}><Play size={18} fill="currentColor" aria-hidden /> {starting ? 'Starting…' : 'Resume'}</button>
-      </span>
+      <span className="hero-cover" aria-hidden><DocCover doc={doc} /></span>
+      <div className="hero-body">
+        <p className="eyebrow">{chapter ? `Chapter ${chapter.index} of ${chapter.total}` : typeLabel(doc.sourceType)}</p>
+        <h2 className="hero-title">{doc.title}</h2>
+        <span className="segs" aria-hidden>{Array.from({ length: segments }, (_, i) => { const fill = Math.min(1, Math.max(0, f * segments - i)); return <span key={i}><span style={{ width: `${fill * 100}%` }} /></span>; })}</span>
+        <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
+        <span className="hero-actions">
+          {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
+          <button className="resume-pill" disabled={starting} onClick={() => { player.prime(); onResume(); }}><Play size={18} fill="currentColor" aria-hidden /> {starting ? 'Starting…' : 'Resume'}</button>
+        </span>
+      </div>
     </section>
   );
 }
 
-function Row({ item, onOpen, onMenu }: { item: LibItem; onOpen: () => void; onMenu: () => void }) {
+interface Pick { selecting: boolean; selected: boolean; onLong: () => void }
+
+function Row({ item, onOpen, onMenu, pick }: { item: LibItem; onOpen: () => void; onMenu: () => void; pick: Pick }) {
   const { doc, progress } = item;
   const f = progressFraction(doc, progress);
   const sub = progress?.completed ? 'Finished' : f > 0 ? `${Math.round(f * 100)}% listened` : doc.author;
+  const press = useLongPress(pick.onLong);
   return (
-    <li className={`list-row type-${typeKey(doc.sourceType)}`}>
-      <button className="list-open" onClick={onOpen}>
+    <li className={`list-row type-${typeKey(doc.sourceType)}${pick.selected ? ' selected' : ''}`}>
+      <button className="list-open" onClick={onOpen} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
+        {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
         <span className="list-bar" aria-hidden />
         <span className="list-text">
           <span className="list-title">{doc.title}</span>
@@ -203,23 +222,25 @@ function Row({ item, onOpen, onMenu }: { item: LibItem; onOpen: () => void; onMe
         </span>
         <span className="list-end">{progress?.completed ? 'Done' : formatDuration(doc.durationMin * 60 * (1 - f))}</span>
       </button>
-      <button className="icon-btn" onClick={onMenu} aria-label={`Options for ${doc.title}`}><MoreHorizontal size={20} /></button>
+      {!pick.selecting && <button className="icon-btn" onClick={onMenu} aria-label={`Options for ${doc.title}`}><MoreHorizontal size={20} /></button>}
     </li>
   );
 }
 
-function Tile({ item, layout, onOpen, onMenu }: { item: LibItem; layout: 'shelf' | 'grid'; onOpen: () => void; onMenu: () => void }) {
+function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: 'shelf' | 'grid'; onOpen: () => void; onMenu: () => void; pick: Pick }) {
   const { doc, progress } = item;
   const f = progressFraction(doc, progress);
+  const press = useLongPress(pick.onLong);
   return (
-    <li className={`tile tile-${layout}`}>
-      <button className="tile-open" onClick={onOpen}>
+    <li className={`tile tile-${layout}${pick.selected ? ' selected' : ''}`}>
+      <button className="tile-open" onClick={onOpen} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
         <DocCover doc={doc} />
+        {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
         <span className="tile-bar" aria-hidden><span style={{ width: `${f * 100}%` }} /></span>
         {layout === 'grid' && <span className="tile-title">{doc.title}</span>}
         <span className="tile-meta">{layout === 'shelf' && <span className="sr-only">{doc.title}. </span>}{layout === 'grid' && doc.author ? `${doc.author} · ` : ''}{status(doc, progress)}</span>
       </button>
-      <button className="tile-menu" onClick={onMenu} aria-label={`Options for ${doc.title}`}><MoreHorizontal size={16} aria-hidden /></button>
+      {!pick.selecting && <button className="tile-menu" onClick={onMenu} aria-label={`Options for ${doc.title}`}><MoreHorizontal size={16} aria-hidden /></button>}
     </li>
   );
 }
@@ -230,6 +251,16 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  // Press and hold a book to start choosing several; then tap more, and add them all to a well in one go.
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [note, setNote] = useState('');
+  const selecting = selected !== null;
+  useBackLayer(selecting, () => setSelected(null));
+  const toggleSel = (id: string) => setSelected((cur) => { const n = new Set(cur ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickFor = (id: string): Pick => ({ selecting, selected: !!selected?.has(id), onLong: () => { if (!selecting) setSelected(new Set([id])); else toggleSel(id); } });
+  const open = (id: string) => { if (selecting) toggleSel(id); else onOpen(id); };
+  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 3500); return () => clearTimeout(t); }, [note]);
   const canTags = hasFeature(plan, 'tags_search');
   const tags = useMemo(() => tagCounts(lib.map((l) => l.doc)), [lib]);
   const activeTag = canTags && tagFilter && tags.some((t) => t.tag === tagFilter) ? tagFilter : null; // a tag nobody uses any more clears itself
@@ -239,12 +270,21 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const limited = usage.limit >= 0; // a negative limit means unlimited
   return (
     <section className="page home">
-      <header className="home-head">
-        <h1 className="sr-only">Library</h1>
-        <span className="wordmark" aria-hidden>earshelf</span>
-        <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
-        <button className="icon-btn" onClick={onImport} aria-label="Add a document"><Plus size={26} /></button>
-      </header>
+      {selecting ? (
+        <header className="home-head select-head" role="toolbar" aria-label="Selected books">
+          <button className="icon-btn" onClick={() => setSelected(null)} aria-label="Cancel selection"><X size={22} /></button>
+          <span className="select-count" role="status">{selected!.size} selected</span>
+          <button className="link-btn" onClick={() => setSelected(selected!.size === shown.length ? new Set() : new Set(shown.map((l) => l.doc.id)))}>{selected!.size === shown.length ? 'Clear' : 'Select all'}</button>
+          <button className="btn primary" disabled={selected!.size === 0} onClick={() => setChoosing(true)}><FolderPlus size={18} aria-hidden /> Add to well</button>
+        </header>
+      ) : (
+        <header className="home-head">
+          <h1 className="sr-only">Library</h1>
+          <span className="wordmark" aria-hidden>earshelf</span>
+          <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
+          <button className="icon-btn" onClick={onImport} aria-label="Add a document"><Plus size={26} /></button>
+        </header>
+      )}
 
       {lib.length === 0 ? (
         <div className="empty">
@@ -273,14 +313,16 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
             </div>
           )}
           {layout === 'list' ? (
-            <ul className="list-rows">{shown.map((it) => <Row key={it.doc.id} item={it} onOpen={() => onOpen(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} />)}</ul>
+            <ul className="list-rows">{shown.map((it) => <Row key={it.doc.id} item={it} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}</ul>
           ) : (
             <ul className={layout === 'grid' ? 'tiles grid' : 'tiles shelf'}>
-              {shown.map((it) => <Tile key={it.doc.id} item={it} layout={layout} onOpen={() => onOpen(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} />)}
+              {shown.map((it) => <Tile key={it.doc.id} item={it} layout={layout} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}
             </ul>
           )}
         </>
       )}
+      {choosing && selected && <ChooseWellSheet docIds={[...selected]} onClose={() => setChoosing(false)} onDone={(m) => { setChoosing(false); setSelected(null); setNote(m); }} />}
+      {note && <p className="toast" role="status">{note}</p>}
       {menuFor && <WellPicker docId={menuFor} onClose={() => setMenuFor(null)} tagSuggestions={tags.map((t) => t.tag)} />}
     </section>
   );

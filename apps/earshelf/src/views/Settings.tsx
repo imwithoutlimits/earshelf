@@ -4,9 +4,10 @@ import { Lock, Trash2 } from 'lucide-react';
 import type { ReadingMode } from '@wells/core';
 import { minimumPlanFor } from '@wells/billing/src/plans.ts';
 import { db, deleteAllUserContent, uid } from '../db';
-import { MODE_LABELS, VOICE_PROFILES, player, useHasFeature, usePlan, useSetting, THEMES, type ThemeSetting } from '../hooks';
+import { MODE_LABELS, VOICE_PROFILES, chooseRate, player, useHasFeature, usePlan, useSetting, THEMES, type ThemeSetting } from '../hooks';
 import { Reminders } from '../components/Reminders';
 import { NaturalVoice } from '../components/NaturalVoice';
+import { SoundscapeControls } from '../components/Soundscape';
 import { PodcastCard } from '../components/PodcastCard';
 import { VaultsCard } from '../components/VaultsCard';
 import { useUser } from '../auth';
@@ -31,6 +32,7 @@ export function Settings() {
   const [rate, setRate] = useSetting('rate', 1);
   const [pause, setPause] = useSetting('pauseScale', 1);
   const [mode, setMode] = useSetting<ReadingMode>('defaultMode', 'clean');
+  const [ahead, setAhead] = useSetting('prepareAhead', true);
   const [nCitations, setNCitations] = useSetting('narrCitations', '');
   const [nEquations, setNEquations] = useSetting('narrEquations', '');
   const [nTables, setNTables] = useSetting('narrTables', '');
@@ -48,7 +50,7 @@ export function Settings() {
   const chooseProfile = (id: string) => {
     const p = VOICE_PROFILES.find((x) => x.id === id);
     if (!p) return;
-    setProfile(id); setRate(p.rate); setPause(p.pause); setMode(p.mode); player.setRate(p.rate);
+    setProfile(id); setRate(p.rate); setPause(p.pause); setMode(p.mode); chooseRate(p.rate);
   };
 
   const signOut = async () => {
@@ -116,11 +118,13 @@ export function Settings() {
           <select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
             {VOICE_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.blurb}</option>)}
           </select>
-          <span className="hint">A style sets pace, pauses and reading mode. Choose the voice itself below or in the player.</span>
+          <span className="hint">A style sets pace, pauses and reading mode. Choose the voice itself in Natural voices below.</span>
         </label>
         <label className="field">Speed: {rate}×
-          <input type="range" min={0.5} max={2} step={0.05} value={rate} onChange={(e) => { const r = Number(e.target.value); setRate(r); player.setRate(r); }} />
+          <input type="range" min={0.5} max={3} step={0.05} value={rate} onChange={(e) => chooseRate(Number(e.target.value))} />
         </label>
+        <label className="check-row"><input type="checkbox" checked={ahead} onChange={(e) => setAhead(e.target.checked)} /> Get the next parts ready while I listen</label>
+        <p className="hint">With a natural voice, the next few minutes are prepared and kept on this device while you listen, so playback does not stop to wait. Only a few parts of the book you are listening to are kept, and they are cleared as you move on (never more than about 120 MB). Turn this off to save mobile data.</p>
         <label className="field">Pause length: {Math.round(pause * 100)}%
           <input type="range" min={0.5} max={2} step={0.1} value={pause} onChange={(e) => setPause(Number(e.target.value))} />
         </label>
@@ -157,6 +161,11 @@ export function Settings() {
       <div className="card stack">
         <h2 className="sub">Natural voices</h2>
         <NaturalVoice />
+      </div>
+
+      <div className="card stack">
+        <h2 className="sub">Soundscape</h2>
+        <SoundscapeControls />
       </div>
 
       <div className="card stack">
