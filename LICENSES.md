@@ -76,3 +76,18 @@ The sample verses inside the preview page (`apps/tapestry/preview/preview.tsx`) 
 | Google Sign-In (OAuth via Supabase) | "Continue with Google" | Governed by Google's API terms. Only the person's email and basic profile are requested. The Google "G" logo follows Google's branding guidelines. |
 | OpenBible.info cross-references | Related passages in Tapestry Pro | Creative Commons Attribution 4.0 (CC BY 4.0). Mostly from the public domain Treasury of Scripture Knowledge. The app shows this credit next to the list: "Cross-references from OpenBible.info, used under CC BY 4.0." Data is loaded by scripts/load-cross-references.mjs. |
 | STEPBible-Data (TAHOT, TAGNT) | Hebrew and Greek word study in Tapestry Pro | Creative Commons Attribution 4.0 (CC BY 4.0), by STEPBible.org, from Tyndale House Cambridge. May be included in software without asking. The app shows this credit next to the words: "Hebrew and Greek word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Reformatted from the original files: some columns were left out and separator marks removed; no wording was changed." The files are downloaded from STEPBible's own repository by scripts/load-original-languages.mjs and are not copied into this repo. Do NOT add STEPBible's TTESV text: it is CC BY-NC (non-commercial). |
+
+## Open-source voices considered for the voice pool (checked December 2026)
+
+These are for the optional extra voices (TTS_POOL_*). Nothing here is bundled: you run the server yourself, so confirm the exact weights and the server's own license for the version you deploy.
+
+| Model | License reported | Notes |
+| --- | --- | --- |
+| Kokoro-82M (already used) | Apache-2.0 code and weights | Runs on a plain CPU. Still the best fit for a small free server. |
+| Qwen3-TTS 0.6B and 1.7B (Alibaba Qwen) | Apache-2.0 code and weights | The strongest permissive model found for natural, expressive speech and 10 languages. Heavier than Kokoro: the 0.6B can run on CPU but slower; the 1.7B wants a GPU. Several community servers expose it in the OpenAI /audio/speech format; those servers are separate projects with their own licenses. |
+| Phonon 31M (Gradium, Oct 2026) | Apache-2.0 (the 40M models are CC BY-NC, not usable) | Tiny and fast on CPU, English only. Not wired to a ready-made OpenAI-style server here. |
+| Pocket TTS (Kyutai) | MIT code, CC BY 4.0 weights (attribution needed) | 100M, CPU friendly. Not wired to a ready-made server here. |
+| MOSS-TTS family | Apache-2.0 | Newer, many languages; not tested here. |
+| Chatterbox (Resemble AI) | MIT | Its maker has retired it (Nov 2026), so no updates. Not recommended for new work. |
+| Breeze TTS 2, F5-TTS weights, Fish Speech S2-Pro, XTTS v2, IndexTTS | Non-commercial or custom licenses | Not used: this app is a paid product, so non-commercial voices are not allowed. |
+
