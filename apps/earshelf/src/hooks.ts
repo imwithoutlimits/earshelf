@@ -8,14 +8,19 @@ import { hasFeature, higherPlan, type Feature, type Plan } from '@wells/billing/
 import { usePlanInfo } from '@wells/billing/src/react.tsx';
 import { planStore } from './billing';
 import { localDay } from '@wells/activity';
+import { nextProgress } from '@wells/core';
 import { syncListeningSoon } from './activitySync';
 import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
 
 export const player = new PlayerController();
+player.setVolume(1); // the phone's own volume buttons are the volume control
 player.onProgress = (docId, index, completed) => {
   const total = player.getSnapshot().length;
-  void db.progress.put({ docId, index, total, completed, updatedAt: Date.now() });
+  void db.progress.get(docId).then((prev) => {
+    const next = nextProgress(prev, { index, total, completed });
+    return next ? db.progress.put({ docId, ...next, updatedAt: Date.now() }) : undefined;
+  });
   void db.docs.update(docId, { lastPlayedAt: Date.now() });
   void queueSync('playback_progress', docId);
 };
@@ -225,7 +230,7 @@ export function useRateSync() {
 /** Changes the speed now and remembers it, so it stays until the person changes it again. */
 export function chooseRate(r: number) { player.setRate(r); void setSetting('rate', player.getSnapshot().rate); }
 
-export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 /** Wells the person pinned to the top, in the order they were pinned. Synced with the other settings. */
 export function usePinnedWells(): { pinned: string[]; isPinned: (id: string) => boolean; toggle: (id: string) => void } {

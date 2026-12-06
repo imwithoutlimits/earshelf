@@ -81,7 +81,7 @@ async function ensureChunk(ci: number, mode: Mode = 'play'): Promise<AudioChunk>
   const save = mode === 'keep' || (mode === 'ahead' && (await getSetting('prepareAhead', true)) && (await roomToSave()));
   const p = (async () => {
     await ensureDocumentSynced(a.doc.id);
-    const r = await apiPost<ChunkResponse>('/v1/chunks', { documentId: a.doc.id, updatedAt: a.doc.updatedAt, chunkIndex: ci, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, narration: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice, plan: STREAM_PLAN });
+    const r = await apiPost<ChunkResponse>('/v1/chunks', { documentId: a.doc.id, updatedAt: a.doc.updatedAt, chunkIndex: ci, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, narration: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice, plan: STREAM_PLAN, ahead: mode === 'ahead' });
     let url = r.url;
     if (save) {
       const res = await fetch(r.url);
