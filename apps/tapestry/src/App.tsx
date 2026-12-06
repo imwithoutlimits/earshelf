@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Sheet, PlanHost } from '@wells/ui';
+import { Sheet, PlanHost, useBackLayer } from '@wells/ui';
 import { AuthContext, useSession } from '@wells/auth';
 import { supabase } from './api';
 import { openBillingPortal, planStore, startCheckout } from './billing';
@@ -35,6 +35,9 @@ function Onboarding({ onDone }: { onDone: () => void }) {
     </Sheet>
   );
 }
+/** One browser-history entry per open overlay, so Back closes them one at a time. */
+function BackLayer({ onClose }: { onClose: () => void }) { useBackLayer(true, onClose); return null; }
+
 export function App() {
   const { session } = useSession(supabase); const [tab, setTab] = useState<Tab>('home'); const [stack, setStack] = useState<Overlay[]>([]); const [saving, setSaving] = useState<string[] | null>(null); const [newWell, setNewWell] = useState(false); const [toast, setToastMsg] = useState('');
   const theme = useLiveQuery(() => getSetting('theme', 'dark'), [], 'dark'); const onboarded = useLiveQuery(() => getSetting<boolean | null>('onboarded', null), [], undefined); const pl = usePlayer();
@@ -43,6 +46,8 @@ export function App() {
   useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#e8dce0' : t === 'field' ? '#6b1e3f' : '#160d13'); }, [theme]);
   const nav: Nav = { go: (o) => setStack((s) => [...s, o]), back: () => setStack((s) => s.slice(0, -1)), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => { setStack([]); setTab(t); } };
   const top = stack[stack.length - 1];
+  // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
+  useBackLayer(tab !== 'home', () => setTab('home'));
   return (
     <AuthContext.Provider value={session}><NavCtx.Provider value={nav}>
       <div className="app">
@@ -53,6 +58,7 @@ export function App() {
           {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}
           {pl.queue.length > 0 && top?.t !== 'player' && <MiniPlayer onOpen={() => nav.go({ t: 'player' })} />}
         </div>
+        {stack.map((_, i) => <BackLayer key={i} onClose={() => setStack((s) => s.slice(0, -1))} />)}
         {top && <div className="overlay" role="region" aria-label={top.t}>
           {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}
         </div>}

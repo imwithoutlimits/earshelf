@@ -101,3 +101,35 @@ export const progressOf = async (wellId: string) => (await db.progress.get(wellI
 export const setProgress = (wellId: string, index: number) => db.progress.put({ wellId, index, updatedAt: Date.now() });
 export const minutesLabel = (m: number) => `${m} min`;
 export { refKey, refOf, formatReference, parseRefKey };
+
+/** The well the person listened to most recently: from the listening log (by name) or from the last passage finished, whichever is newer. */
+export async function lastListenedWellId(): Promise<string | null> {
+  const recent = await db.listens.orderBy('day').reverse().limit(300).toArray();
+  const heard = recent.filter((l) => !!l.wellName).sort((a, b) => b.at - a.at)[0];
+  const prog = (await db.progress.toArray()).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  let byName: { id: string; at: number } | null = null;
+  if (heard?.wellName) {
+    const mine = (await db.wells.filter((w) => !w.deleted && w.name === heard.wellName).toArray())[0];
+    const id = mine?.id ?? STARTER_WELLS.find((w) => w.name === heard.wellName)?.id;
+    if (id) byName = { id, at: heard.at };
+  }
+  const best = byName && (!prog || byName.at >= prog.updatedAt) ? byName.id : prog?.wellId ?? byName?.id ?? null;
+  return best && (await wellView(best)) ? best : null;
+}
+
+/** Changes every time the app is opened, and stays the same while it is open (switching tabs does not change the verse). */
+export const LAUNCH_SEED = Math.random();
+
+/** One verse from a well: which passage and which verse in it comes from the seed, so the same open of the app shows the same verse. */
+export async function verseOfWell(w: WellView, seed = LAUNCH_SEED): Promise<{ itemIndex: number; passage: Passage; verse: { n: number; text: string }; key: string } | null> {
+  if (!w.items.length) return null;
+  const start = Math.floor(seed * w.items.length);
+  for (let k = 0; k < w.items.length; k++) { // a passage not on this device yet is skipped, so the next one is used
+    const itemIndex = (start + k) % w.items.length;
+    const passage = await loadPassage(w.items[itemIndex].key);
+    if (!passage?.verses.length) continue;
+    const verse = passage.verses[Math.floor(((seed * 9973) % 1) * passage.verses.length)] ?? passage.verses[0];
+    return { itemIndex, passage, verse, key: refKey({ ...passage.ref, verseStart: verse.n, verseEnd: verse.n }) };
+  }
+  return null;
+}

@@ -1,0 +1,44 @@
+/* Tapestry, modern layer. Loaded after styles.css. Rounded, calm surfaces; one clear action per block; a floating mini player.
+   The three themes (dark, light, field) keep working because everything still reads the same colour variables. */
+:root { --r: 16px; --soft: color-mix(in srgb, var(--surf) 92%, var(--ink) 8%); --glass: color-mix(in srgb, var(--surf) 90%, transparent); --lift: 0 10px 30px rgba(0, 0, 0, .28); }
+.screen { padding: max(18px, env(safe-area-inset-top)) 20px 28px; }
+.screen > * + * { margin-top: 2px; }
+.h1 { font-size: 34px; }
+.label { letter-spacing: .02em; }
+
+/* rows become soft cards instead of ruled lines */
+.item { border-top: 0; background: var(--surf); border-radius: var(--r); padding: 14px 14px; margin-top: 8px; width: 100%; }
+.item .no { width: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--tx); }
+.item .t { font-size: 16px; }
+.sec { border-radius: var(--r); background: var(--surf); padding: 14px 16px; margin-top: 12px; border: 0 !important; }
+.sec.row { gap: 14px; }
+
+/* buttons, pills */
+.btn { border: 0; background: var(--soft); }
+.btn.primary { background: var(--acc); box-shadow: 0 8px 22px color-mix(in srgb, var(--acc) 30%, transparent); }
+.pill { border: 0; background: var(--soft); min-height: 40px; padding: 0 16px; }
+.pill[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.input, .ta { border: 0; background: var(--soft); }
+.input { border-radius: 99px; }
+.icon-btn.plain { color: var(--ink); }
+
+/* home: the verse is the hero */
+.verse { font-size: clamp(26px, 7.4vw, 34px); line-height: 1.18; }
+.screen .btn.primary.big { width: 100%; min-height: 56px; margin-top: 20px !important; }
+
+/* tabs and the floating mini player */
+.tabs { background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 0; padding: 8px 8px max(12px, env(safe-area-inset-bottom)); }
+.tabs button { gap: 4px; color: var(--mut); }
+.tabs button[aria-current=page] { color: var(--ink); }
+.tabs button[aria-current=page] svg { background: var(--soft); box-sizing: content-box; padding: 4px 18px; margin: -4px 0; border-radius: 99px; color: var(--tx); }
+.mini { width: auto; margin: 0 12px 8px; border: 0; border-radius: var(--r); background: var(--soft); box-shadow: var(--lift); padding: 10px 12px; }
+.mini .play { width: 42px; height: 42px; }
+
+/* sheets and overlays */
+.sheet { border-radius: 26px 26px 0 0; background: var(--surf); position: relative; padding-top: 22px; }
+.sheet::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--line); }
+.sheet-backdrop { backdrop-filter: blur(2px); }
+.toast { bottom: calc(150px + env(safe-area-inset-bottom)); box-shadow: var(--lift); }
+.opt { border-radius: 14px; }
+.play.lg { box-shadow: 0 10px 26px color-mix(in srgb, var(--acc) 38%, transparent); }
+.bar, .bar > i { height: 6px; }
