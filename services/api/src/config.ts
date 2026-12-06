@@ -13,6 +13,21 @@ const aiProvider = e('AI_PROVIDER') || (aiBase ? 'openai-compatible' : aiKey ? '
 const aiOllama = aiProvider === 'openai-compatible' && !aiKey && !aiBase && !!ollama;
 const embedOllama = !e('EMBED_API_KEY') && !e('EMBED_BASE_URL') && !!ollama;
 
+// Free AI providers that share the work (see ai/rotation.ts). A provider with no key is left out. Model names change often: set the *_MODEL values to whatever the provider's free tier currently offers.
+const aiPool = [
+  { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: e('GROQ_API_KEY'), model: e('GROQ_MODEL', 'llama-3.3-70b-versatile') },
+  { id: 'google-ai-studio', label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: e('GOOGLE_AI_API_KEY'), model: e('GOOGLE_AI_MODEL', 'gemini-2.5-flash') },
+  { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: e('OPENROUTER_API_KEY'), model: e('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free') },
+  { id: 'ollama', label: 'Ollama (on your server)', base: ollama, key: '', model: e('OLLAMA_CHAT_MODEL', 'qwen2.5:3b') },
+].filter((p) => !!p.base && (p.id === 'ollama' || !!p.key));
+
+/** Extra open-source voice engines (any server that speaks the OpenAI /audio/speech format), numbered TTS_POOL_1_* to TTS_POOL_4_*. */
+const ttsPool = [1, 2, 3, 4].map((n) => {
+  const k = (x: string) => e(`TTS_POOL_${n}_${x}`);
+  return { n, id: `pool${n}`, label: k('LABEL') || `Open voice ${n}`, base: k('BASE_URL').replace(/\/+$/, ''), key: k('API_KEY'), model: k('MODEL') || 'tts-1',
+    format: (k('FORMAT') || 'mp3') as 'pcm' | 'mp3' | 'wav', voices: list(k('VOICES')), female: k('VOICE_FEMALE'), male: k('VOICE_MALE'), sampleRate: Number(k('SAMPLE_RATE') || '24000'), concurrency: Number(k('CONCURRENCY') || '2') };
+}).filter((p) => !!p.base);
+
 export const config = {
   port: Number(e('PORT', '10000')),
   /** Optional: the public address of this API, if it cannot be worked out from the request. Used in podcast feed links. */
@@ -35,6 +50,9 @@ export const config = {
     kokoroHostPort: hostPort(e('TTS_KOKORO_HOSTPORT')),
     eleven: { key: e('ELEVENLABS_API_KEY'), base: 'https://api.elevenlabs.io', model: e('ELEVENLABS_MODEL', 'eleven_multilingual_v2'), voiceIds: list(e('ELEVENLABS_VOICE_IDS')), concurrency: Number(e('ELEVENLABS_CONCURRENCY', '2')), stability: 0.5 },
     renderSlots: Number(e('TTS_RENDER_SLOTS', '2')),
+    pool: ttsPool,
+    /** Turn off the "Auto" voice that switches between engines. */
+    autoEnabled: e('TTS_AUTO') !== 'off',
     openaiBase: e('TTS_OPENAI_BASE_URL').replace(/\/$/, ''),
     openaiKey: e('TTS_OPENAI_API_KEY'),
     openaiModel: e('TTS_OPENAI_MODEL', 'kokoro'),
@@ -43,5 +61,11 @@ export const config = {
     edgeEnabled: e('EDGE_TTS_ENABLED') === 'true',
     edgeUsers: new Set(list(e('EDGE_TTS_ALLOWED_USER_IDS'))),
   },
-  ai: { provider: aiProvider, key: aiKey, model: e('AI_MODEL') || (aiOllama ? 'qwen2.5:3b' : 'claude-haiku-4-5-20251001'), base: aiBase || (aiOllama ? ollama : '') },
+  ai: {
+    provider: aiProvider, key: aiKey, model: e('AI_MODEL') || (aiOllama ? 'qwen2.5:3b' : 'claude-haiku-4-5-20251001'), base: aiBase || (aiOllama ? ollama : ''),
+    /** True when the only reason AI is on is the bundled Ollama: then Ollama is just one member of the pool below. */
+    usesOllamaDefault: aiOllama,
+    pool: aiPool,
+    rotation: (e('AI_ROTATION') === 'failover' ? 'failover' : 'round-robin') as 'round-robin' | 'failover',
+  },
 };
