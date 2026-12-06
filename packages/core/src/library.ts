@@ -138,3 +138,17 @@ export function wellsForTag<W extends { name: string }>(tag: string, wells: read
     return t.every((x) => set.has(x));
   });
 }
+
+/**
+ * What to save when the player reports where the listener is. A finished book stays finished: the player sends a position a moment
+ * AFTER it reports "ended" (a timer still waiting to fire), which used to turn "Done" back into "under a minute left" again and again.
+ * Only a real restart (the listener is well before the end) makes a finished book unfinished. Returns null for "save nothing".
+ */
+export function nextProgress(prev: { index: number; total: number; completed: boolean } | undefined, now: { index: number; total: number; completed: boolean }): { index: number; total: number; completed: boolean } | null {
+  if (now.completed) return now;
+  if (prev?.completed) {
+    const nearEnd = now.index >= Math.max(0, (now.total || prev.total) - 3);
+    if (nearEnd) return null;
+  }
+  return now;
+}

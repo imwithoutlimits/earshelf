@@ -157,3 +157,12 @@ test('a tag finds the wells named after it, by whole words only', async () => {
   assert.deepEqual(wellsForTag('the', wells), []);
   assert.deepEqual(wellsForTag('héllo', [{ name: 'Hello' }]).length, 1, 'accents are ignored');
 });
+
+test('a finished book stays finished when a late position arrives, and restarts when really restarted', async () => {
+  const { nextProgress } = await import('./library.ts');
+  const done = { index: 99, total: 100, completed: true };
+  assert.equal(nextProgress(done, { index: 99, total: 100, completed: false }), null, 'the late timer must not undo Done');
+  assert.deepEqual(nextProgress(done, { index: 2, total: 100, completed: false }), { index: 2, total: 100, completed: false }, 'starting again is real');
+  assert.deepEqual(nextProgress(undefined, { index: 5, total: 100, completed: false }), { index: 5, total: 100, completed: false });
+  assert.deepEqual(nextProgress({ index: 5, total: 100, completed: false }, { index: 99, total: 100, completed: true }), { index: 99, total: 100, completed: true });
+});
