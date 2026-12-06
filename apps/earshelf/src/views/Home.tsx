@@ -11,6 +11,7 @@ import { DocCover } from '../components/DocCover';
 import { DueCard } from './Review';
 import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
+import { FitText } from '../components/FitText';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 
 export function useLibrary() {
@@ -191,8 +192,8 @@ function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; 
     <section className="hero" aria-label="Continue listening">
       <span className="hero-cover" aria-hidden><DocCover doc={doc} /></span>
       <div className="hero-body">
-        <p className="eyebrow">{chapter ? `Chapter ${chapter.index} of ${chapter.total}` : typeLabel(doc.sourceType)}</p>
-        <h2 className="hero-title">{doc.title}</h2>
+        <p className="eyebrow">{chapter && chapter.total > 1 ? `Chapter ${chapter.index} of ${chapter.total}` : typeLabel(doc.sourceType)}</p>
+        <FitText as="h2" className="hero-title" text={doc.title} max={26} min={14} lines={3} />
         <span className="segs" aria-hidden>{Array.from({ length: segments }, (_, i) => { const fill = Math.min(1, Math.max(0, f * segments - i)); return <span key={i}><span style={{ width: `${fill * 100}%` }} /></span>; })}</span>
         <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
         <span className="hero-actions">
