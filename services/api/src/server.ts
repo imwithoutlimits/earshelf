@@ -161,7 +161,8 @@ const routes: Record<string, Route> = {
       prons: plan === 'free' ? [] : prons(c.body),
       planVersion: c.body.plan === STREAM_PLAN ? STREAM_PLAN : undefined,
       ephemeral: preview,
-      priority: preview ? 'low' : hasFeature(plan, 'priority_queue') ? 'high' : 'normal',
+      // Parts being made ahead of time wait behind the one a listener is waiting for right now.
+      priority: preview || c.body.ahead === true ? 'low' : hasFeature(plan, 'priority_queue') ? 'high' : 'normal',
       beforeSynthesis: async (minutes) => { await consume(c.user.id, plan, preview ? 'kokoro_preview_minutes' : 'server_tts_minutes', minutes); },
     });
   } },
