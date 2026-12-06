@@ -4,14 +4,13 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { openPlans } from '@wells/ui';
 import { useUser } from '@wells/auth';
 import { api } from '../api';
-import { player, saveVoicePrefs, sharedAudio, unlockAudio, usePlayer, usePrefs } from '../audio';
+import { SPEEDS, player, saveVoicePrefs, sharedAudio, unlockAudio, usePlayer, usePrefs } from '../audio';
 import { getTranslation } from '../data';
 import { usePlan } from '../billing';
 import { Seg } from '../ui';
 import { AmbientControls } from './ambient';
 
 interface VoiceInfo { id: string; name: string; lang?: string }
-const SPEEDS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3];
 
 /**
  * How Tapestry sounds, everywhere: in passages, in wells and in the player. The voice, the way it reads, its speed and the soundscape are set once here.
@@ -70,7 +69,7 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         {sampleErr && <p role="alert" className="up-error sm" style={{ marginTop: 8 }}>{sampleErr}</p>}
       </>}
       <div className="label" style={{ margin: '16px 0 6px' }}>Speed</div>
-      <div className="pills" role="group" aria-label="Speed">{SPEEDS.map((r) => <button key={r} type="button" className="pill" aria-pressed={Math.abs(pl.rate - r) < 0.05} onClick={() => player.setRate(r)}>{r.toFixed(1)}×</button>)}</div>
+      <div className="pills" role="group" aria-label="Speed">{SPEEDS.map((r) => <button key={r} type="button" className="pill" aria-pressed={Math.abs(pl.rate - r) < 0.05} onClick={() => player.setRate(r)}>{r}×</button>)}</div>
       <div style={{ marginTop: 6 }}><AmbientControls /></div>
     </div>
   );
