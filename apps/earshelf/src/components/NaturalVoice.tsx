@@ -10,7 +10,11 @@ import { db } from '../db';
 import { usePlan, useSetting } from '../hooks';
 import { downloadDocumentAudio, downloadStats, exportStatus, removeDownloads, startAudioExport, useCapabilities, useVoices as useServerVoices, type ExportStatus } from '../serverVoice';
 
-export function NaturalVoice({ docId }: { docId?: string }) {
+/**
+ * The natural voice settings. In You it shows everything. Inside a book (`bookOnly`) the voice itself is NOT shown again, because it is the
+ * same for every book and is chosen once in You: only what belongs to this one book (offline audio, the audiobook file) is.
+ */
+export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; bookOnly?: boolean }) {
   const user = useUser();
   const plan = usePlan();
   const caps = useCapabilities(!!user);
@@ -64,6 +68,7 @@ export function NaturalVoice({ docId }: { docId?: string }) {
 
   return (
     <div className="stack">
+      {!bookOnly && <>
       {!full && <UpgradeNote>{canVoice ? 'Free plan: 20 minutes a day of the natural Kokoro voice. Plus has no daily limit.' : 'Natural voices are included with Plus.'}</UpgradeNote>}
       <label className="check-row"><input type="checkbox" checked={on && canVoice} disabled={!canVoice} onChange={(e) => setOn(e.target.checked)} /> Use a natural voice when listening</label>
       <div className="inline-form">
@@ -86,6 +91,8 @@ export function NaturalVoice({ docId }: { docId?: string }) {
       <div className="row-end">
         <button className="btn" disabled={!voice || busy !== null} onClick={() => void preview()}><Play size={16} /> {busy === 'preview' ? 'Loading…' : 'Hear a sample'}</button>
       </div>
+      </>}
+      {bookOnly && !on && <p className="hint">Turn on a natural voice in the You tab to download this book for offline listening or make an audiobook file.</p>}
       {docId && (
         <div className="stack">
           {!canOffline ? <UpgradeNote>Offline audio is included with Plus.</UpgradeNote> : progress ? (

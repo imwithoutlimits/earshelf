@@ -1,7 +1,7 @@
 export interface Voice { id: string; name: string; lang: string }
 export interface Pcm { samples: Int16Array; sampleRate: number }
 /** Neighbouring sentences, so engines that support it can keep tone and pacing continuous. */
-export interface TtsContext { previous?: string; next?: string }
+export interface TtsContext { previous?: string; next?: string; /** The same for every sentence of one audio part, so a pool of voice engines keeps one voice for the whole part. */ part?: string }
 export interface TtsEngine {
   id: string;
   label: string;

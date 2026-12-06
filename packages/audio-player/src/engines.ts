@@ -115,10 +115,12 @@ export class AudioChunkEngine implements PlaybackEngine {
   private cb: (e: EngineEvent) => void = () => {};
   private currentUrl = '';
   private lastIndex = -1;
+  private rate = 1;
 
   constructor(el?: HTMLAudioElement) {
     this.el = el ?? new Audio();
     this.el.preload = 'auto';
+    this.el.preservesPitch = true;
     this.el.addEventListener('timeupdate', () => this.track());
     this.el.addEventListener('ended', () => this.nextChunk());
     this.el.addEventListener('error', () => this.cb({ type: 'error', message: 'This audio could not be loaded. Check your connection, or switch to the device voice.' }));
@@ -127,7 +129,13 @@ export class AudioChunkEngine implements PlaybackEngine {
   load(items: Utterance[]) { this.items = items; }
   /** Chunks may arrive in any order; they are kept sorted by the first utterance they cover. */
   setChunks(chunks: AudioChunk[]) { this.chunks = [...chunks].sort((a, b) => (a.items[0]?.index ?? 0) - (b.items[0]?.index ?? 0)); }
-  setRate(r: number) { this.el.playbackRate = r; }
+  /**
+   * A browser sets playbackRate back to defaultPlaybackRate (1x) every time a new source is loaded, which is every audio part.
+   * That is why a chosen speed used to drop to 1x each time the next part began. So the speed is remembered here, written to both
+   * properties, and written again once each part is ready.
+   */
+  setRate(r: number) { this.rate = r; this.applyRate(); }
+  private applyRate() { try { this.el.defaultPlaybackRate = this.rate; this.el.playbackRate = this.rate; } catch { /* a very old browser */ } }
   setVolume(v: number) { this.el.volume = v; }
   setVoice() {}
 
@@ -144,10 +152,12 @@ export class AudioChunkEngine implements PlaybackEngine {
     const c = this.chunkFor(from);
     if (!c) { this.cb({ type: 'gap', index: from }); return; }
     const startMs = c.items.find((it) => it.index === from)?.startMs ?? 0;
-    const start = () => { this.el.currentTime = startMs / 1000; void this.el.play().catch(() => this.cb({ type: 'error', message: 'Playback was blocked. Tap play again.' })); };
+    const start = () => { this.applyRate(); this.el.currentTime = startMs / 1000; void this.el.play().catch(() => this.cb({ type: 'error', message: 'Playback was blocked. Tap play again.' })); };
     if (this.currentUrl !== c.url) {
       this.currentUrl = c.url;
+      this.applyRate();
       this.el.src = c.url;
+      this.applyRate();
       this.el.addEventListener('loadedmetadata', start, { once: true });
       this.el.load();
     } else start();

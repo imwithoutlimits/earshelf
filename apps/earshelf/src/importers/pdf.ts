@@ -9,6 +9,37 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 
 interface Item { str: string; x: number; y: number; h: number }
 
+const ascii = (b: Uint8Array, from: number, to: number) => { let t = ''; for (let i = Math.max(0, from); i < Math.min(b.length, to); i++) t += String.fromCharCode(b[i]); return t; };
+
+/**
+ * Some PDFs have junk in front of the "%PDF-" mark or after the last "%%EOF" (email and download tools do this), and the reader then
+ * says "Invalid Root reference". Cutting those off often makes the very same file open. Returns null when there is nothing to cut.
+ */
+export function tidyPdfBytes(b: Uint8Array): Uint8Array | null {
+  const head = ascii(b, 0, 4096).indexOf('%PDF-');
+  const tailText = ascii(b, b.length - 4096, b.length);
+  const eof = tailText.lastIndexOf('%%EOF');
+  const end = eof >= 0 ? b.length - tailText.length + eof + 5 : b.length;
+  const start = head > 0 ? head : 0;
+  return start === 0 && end === b.length ? null : b.slice(start, end);
+}
+
+/** Opens a PDF, and when it cannot be opened says why in plain words instead of a technical message. */
+async function openPdf(data: Uint8Array) {
+  try { return await pdfjs.getDocument({ data: data.slice() }).promise; }
+  catch (first) {
+    const name = (first as { name?: string })?.name ?? '';
+    const text = first instanceof Error ? first.message : '';
+    if ((name === 'PasswordException') || /password/i.test(text)) throw new ImportError('This PDF is locked with a password. Remove the password, then add it again.');
+    const tidy = tidyPdfBytes(data);
+    if (tidy) { try { return await pdfjs.getDocument({ data: tidy }).promise; } catch { /* fall through to the message below */ } }
+    if (ascii(data, 0, 4096).indexOf('%PDF-') < 0) throw new ImportError('This file is not a real PDF (it may be a web page or a broken download saved with a .pdf name). Download it again.');
+    if (ascii(data, data.length - 4096, data.length).indexOf('%%EOF') < 0) throw new ImportError('This PDF looks incomplete: the end of the file is missing, usually because the download stopped early. Download it again.');
+    if (name === 'InvalidPDFException' || /Invalid (Root|PDF)|XRef|Missing PDF|trailer/i.test(text)) throw new ImportError('The inside of this PDF is damaged, so it cannot be read here. Open it in Chrome (or any PDF viewer), choose Print, then Save as PDF, and add that new copy. If you can download the PDF again from where you got it, that works too.');
+    throw first;
+  }
+}
+
 function pageToText(items: Item[]): string {
   if (!items.length) return '';
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
@@ -37,7 +68,7 @@ function pageToText(items: Item[]): string {
 
 export async function importPdf(file: File, onProgress?: (done: number, total: number) => void): Promise<Imported> {
   const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjs.getDocument({ data }).promise;
+  const pdf = await openPdf(data);
   const pages: string[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
@@ -62,7 +93,7 @@ export async function importPdf(file: File, onProgress?: (done: number, total: n
 
 /** Reads a scanned PDF by rendering each page and recognizing the text in the browser. */
 export async function ocrPdf(file: File, onProgress: (done: number, total: number) => void, pagesLeft: number): Promise<Imported> {
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const pdf = await openPdf(new Uint8Array(await file.arrayBuffer()));
   if (pdf.numPages > pagesLeft) throw new ImportError(`This PDF has ${pdf.numPages} pages but you have ${pagesLeft} scanned pages left this month.`);
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker('eng');

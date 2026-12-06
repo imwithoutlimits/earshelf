@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity as ActivityIcon, Library as LibraryIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { PlanHost } from '@wells/ui';
+import { PlanHost, useBackLayer } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
@@ -10,7 +10,8 @@ import { AuthContext, SignIn, useSession } from './auth';
 import { supabase } from './supabase';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
-import { THEME_COLOR, player, startListeningMeter, useLook, usePlan, useSetting, type ThemeSetting } from './hooks';
+import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
+import { SoundscapeHost } from './components/Soundscape';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
@@ -61,6 +62,7 @@ export default function App() {
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
+  useRateSync(); // the saved listening speed is the player's speed, from the first moment and across devices
   // Counts the time spent listening, for the streak on the Activity screen.
   useEffect(() => startListeningMeter(), []);
 
@@ -72,7 +74,6 @@ export default function App() {
 
   useEffect(() => {
     void ensureDefaultWells();
-    void getSetting('rate', 1).then((r) => player.setRate(r));
     void getSetting<string | null>('voiceURI', null).then((v) => player.setVoice(v));
   }, []);
 
@@ -98,8 +99,8 @@ export default function App() {
       else if (e.key === 'l') player.forward(30);
       else if (e.key === 'ArrowLeft' && t.tagName !== 'INPUT') player.previous();
       else if (e.key === 'ArrowRight' && t.tagName !== 'INPUT') player.next();
-      else if (e.key === '[') player.setRate(player.getSnapshot().rate - 0.25);
-      else if (e.key === ']') player.setRate(player.getSnapshot().rate + 0.25);
+      else if (e.key === '[') chooseRate(player.getSnapshot().rate - 0.25);
+      else if (e.key === ']') chooseRate(player.getSnapshot().rate + 0.25);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -132,6 +133,12 @@ export default function App() {
     startListening(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The phone's Back button: closes what is on top (a book, search, review), then returns to Library from any other tab. Only from the
+  // Library with nothing open does Back leave the app. (Sheets and the full player close themselves the same way.)
+  useBackLayer(view !== 'home', () => setView('home'));
+  useBackLayer(!!reader, () => setReader(null));
+  useBackLayer(reviewing, () => setReviewing(false));
+  useBackLayer(searching, () => setSearching(false));
   const goTo = (id: View) => { setReader(null); setReviewing(false); setSearching(false); setView(id); };
 
   if (!ready) return <div className="splash" role="status">Loading…</div>;
@@ -164,6 +171,7 @@ export default function App() {
         )}
       </main>
 
+      <SoundscapeHost />
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
 

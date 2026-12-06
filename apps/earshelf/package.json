@@ -23,6 +23,7 @@
     "@wells/core": "*",
     "@wells/design-tokens": "*",
     "@wells/offline": "*",
+    "@wells/scripture": "*",
     "@wells/ui": "*",
     "dexie": "^4.0.10",
     "dexie-react-hooks": "^1.1.7",

@@ -19,7 +19,8 @@ export function setupReport(c: Cfg = config): SetupReport {
   if (c.allowedOrigins.length === 0) problems.push('ALLOWED_ORIGINS is empty: the websites will be blocked by the browser. Put your Netlify addresses there.');
   if (c.allowedOrigins.some((o) => o.endsWith('/'))) warnings.push('ALLOWED_ORIGINS has an address that ends with a slash. Remove the slash.');
   if (!c.tts.kokoroHostPort) warnings.push('TTS_KOKORO_HOSTPORT is empty: the free Kokoro voice is switched off.');
-  const aiOn = c.ai.provider === 'anthropic' ? !!c.ai.key : !!(c.ai.key || c.ai.base);
+  const poolSize = c.ai.pool?.length ?? 0;
+  const aiOn = (c.ai.provider === 'anthropic' ? !!c.ai.key : !!(c.ai.key || c.ai.base)) || poolSize > 0;
   const embedOn = !!(c.embed.key || c.embed.base);
   if (!aiOn) warnings.push('AI is switched off: set AI_API_KEY (Anthropic or OpenAI), or run the bundled Ollama service and set OLLAMA_BASE_URL=http://ollama:11434/v1. Summaries, quizzes, Ask your library, Tapestry recommendations and study guide questions will not work.');
   if (!embedOn) warnings.push('Search by meaning is switched off: set EMBED_API_KEY, or run the bundled Ollama service and set OLLAMA_BASE_URL. Meaning search and Ask your library will not work.');
@@ -39,6 +40,7 @@ export function setupReport(c: Cfg = config): SetupReport {
       creemMode: c.creem.testMode ? 'test' : 'live',
       aiKey: !!c.ai.key,
       aiEnabled: aiOn,
+      aiProviders: poolSize,
       embeddingsEnabled: embedOn,
     },
   };

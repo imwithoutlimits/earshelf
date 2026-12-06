@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEEP_DAYS, MAX_BYTES, MAX_EPISODES, TOKEN_RE, addEpisode, buildFeedXml, ensureFeed, escapeXml, expiryFor, newToken, publicBase, roomFor, type Episode, type PodcastStore } from './podcast.ts';
+import { KEEP_DAYS, MAX_BYTES, MAX_EPISODES, TOKEN_RE, addEpisode, buildFeedXml, ensureFeed, escapeXml, deleteFeed, expiryFor, newToken, publicBase, roomFor, type Episode, type PodcastStore } from './podcast.ts';
 
 const MB = 1024 * 1024;
 const ep = (n: number, over: Partial<Episode> = {}): Episode => ({ id: `00000000-0000-4000-8000-00000000000${n}`, jobId: `job-${n}`, title: `Book ${n}`, author: 'A. Writer', storagePath: `u/d${n}/exports/${n}.mp3`, ext: 'mp3', bytes: 50 * MB, durationMs: 3_600_000, publishedAt: `2026-11-0${n}T10:00:00.000Z`, expiresAt: '2027-01-01T00:00:00.000Z', ...over });
@@ -10,13 +10,13 @@ function fakeStore(o: { episodes?: Episode[]; job?: Parameters<PodcastStore['job
   let token: string | null = null;
   let jobInfo: Awaited<ReturnType<PodcastStore['job']>> = { state: 'ready', docId: 'd9', result: { path: 'u/d9/exports/9.m4b', ext: 'm4b', bytes: 40 * MB, durationMs: 7_200_000 } };
   const store: PodcastStore = {
-    getToken: async () => token, setToken: async (_u, t) => { token = t; }, userByToken: async (t) => (t === token ? 'u' : null),
+    getToken: async () => token, setToken: async (_u, t) => { token = t; }, deleteToken: async () => { token = null; }, userByToken: async (t) => (t === token ? 'u' : null),
     list: async () => [...eps], byId: async (id) => { const e = eps.find((x) => x.id === id); return e ? { ...e, userId: 'u' } : null; },
     insert: async (_u, e) => { const row = { ...e, id: `00000000-0000-4000-8000-0000000000${String(eps.length + 10)}` }; eps.push(row); return row; },
     remove: async (_u, id) => { const i = eps.findIndex((x) => x.id === id); if (i >= 0) eps.splice(i, 1); },
     job: async () => jobInfo, doc: async () => ({ title: 'The Long Book', author: 'Ann Author' }),
   };
-  return { store, eps, setJob: (j: typeof jobInfo) => { jobInfo = j; } };
+  return { store, eps, getToken: () => token, setJob: (j: typeof jobInfo) => { jobInfo = j; } };
 }
 
 test('the secret address is long, random and url-safe', () => {
@@ -87,4 +87,15 @@ test('a full feed says why, in plain words', async () => {
   await assert.rejects(addEpisode(full.store, 'u', 'job-9'), /up to 5 episodes/);
   const big = fakeStore({ episodes: [ep(1, { bytes: 290 * MB })] });
   await assert.rejects(addEpisode(big.store, 'u', 'job-9'), /300 MB/);
+});
+
+test('deleting the feed removes every episode and the secret address', async () => {
+  const f = fakeStore({ episodes: [ep(1), ep(2), ep(3)] });
+  await ensureFeed(f.store, 'u');
+  assert.ok(f.getToken());
+  assert.equal(await deleteFeed(f.store, 'u'), 3);
+  assert.equal(f.eps.length, 0);
+  assert.equal(f.getToken(), null);
+  assert.equal(await f.store.userByToken('anything'), null, 'the old address no longer finds a feed');
+  assert.equal(await deleteFeed(f.store, 'u'), 0, 'deleting again is harmless');
 });

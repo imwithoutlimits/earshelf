@@ -6,6 +6,7 @@ import '@fontsource/barlow-condensed/700.css';
 import '@wells/design-tokens/tokens.css';
 import './styles.css';
 import './look.css';
+import './modern.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';

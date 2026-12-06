@@ -5,7 +5,7 @@ import { analyze, cleanPages, stripCitations, DEFAULT_CLEANUP } from './cleanup.
 import { splitSentences, wrapLong } from './sentences.ts';
 import { MODE_PRESETS, applyPronunciations, buildUtterances } from './narration.ts';
 import { searchDocument } from './search.ts';
-import { audioCacheKey, chunkIndexFor, planChunks } from './chunks.ts';
+import { audioCacheKey, chunkIndexFor, estimateSeconds, planChunks, planStreamingChunks, STREAM_PLAN } from './chunks.ts';
 
 test('headings: real headings detected, sentences are not', () => {
   assert.equal(guessHeading('Chapter 3: The Return')?.level, 1);
@@ -126,4 +126,34 @@ test('audioCacheKey changes when anything audible changes', () => {
   for (const change of [{ docUpdatedAt: 2 }, { voice: 'x' }, { mode: 'study' }, { pauseScale: 1.2 }, { pronunciations: [{ term: 'a', say: 'b' }] }, { provider: 'edge' }]) {
     assert.notEqual(k, audioCacheKey({ ...base, ...change }));
   }
+});
+
+test('planStreamingChunks: short first parts, then full size; covers every utterance once', () => {
+  const utts = Array.from({ length: 400 }, (_, i) => ({ blockId: `b${i}`, sectionId: `s${Math.floor(i / 50)}`, spoken: 'one two three four five six seven eight nine ten', text: 'x', pauseAfterMs: 300, role: 'narrator' } as never));
+  const plan = planStreamingChunks(utts as never);
+  assert.equal(plan[0].start, 0); assert.equal(plan[plan.length - 1].end, utts.length - 1);
+  for (let i = 1; i < plan.length; i++) assert.equal(plan[i].start, plan[i - 1].end + 1);
+  const secs = (r: { start: number; end: number }) => (utts as never[]).slice(r.start, r.end + 1).reduce((n: number, u) => n + estimateSeconds(u), 0);
+  assert.ok(secs(plan[0]) <= 45, 'the first part is short');
+  assert.ok(plan.length > planChunks(utts as never).length, 'more, smaller parts at the start');
+  assert.deepEqual(planStreamingChunks([] as never), []);
+});
+
+test('the audio key changes with the plan and stays the same when no plan is given', () => {
+  const base = { docId: 'd', docUpdatedAt: 1, provider: 'kokoro', voice: 'v', mode: 'clean', pauseScale: 1, pronunciations: [] };
+  assert.equal(audioCacheKey(base), audioCacheKey({ ...base, plan: undefined }));
+  assert.notEqual(audioCacheKey(base), audioCacheKey({ ...base, plan: STREAM_PLAN }));
+});
+
+test('a tag finds the wells named after it, by whole words only', async () => {
+  const { wellsForTag } = await import('./library.ts');
+  const wells = [{ name: 'E. W. Kenyon' }, { name: 'Kenneth E. Hagin' }, { name: 'Prayer & Fasting' }, { name: 'Faith' }];
+  assert.deepEqual(wellsForTag('kenyon', wells).map((w) => w.name), ['E. W. Kenyon']);
+  assert.deepEqual(wellsForTag('Hagin', wells).map((w) => w.name), ['Kenneth E. Hagin']);
+  assert.deepEqual(wellsForTag('ew kenyon', wells).map((w) => w.name), ['E. W. Kenyon']);
+  assert.deepEqual(wellsForTag('prayer', wells).map((w) => w.name), ['Prayer & Fasting']);
+  assert.deepEqual(wellsForTag('ken', wells), [], 'part of a word is not a match');
+  assert.deepEqual(wellsForTag('e', wells), [], 'one letter never matches');
+  assert.deepEqual(wellsForTag('the', wells), []);
+  assert.deepEqual(wellsForTag('héllo', [{ name: 'Hello' }]).length, 1, 'accents are ignored');
 });

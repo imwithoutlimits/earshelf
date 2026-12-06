@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { audioCacheKey, chunkIndexFor, planChunks } from '@wells/core';
+import { audioCacheKey, chunkIndexFor, planStreamingChunks, STREAM_PLAN } from '@wells/core';
 import type { ChunkRange, NarrationOverrides, Utterance } from '@wells/core';
 import type { AudioChunk } from '@wells/audio-player';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -28,16 +28,40 @@ async function voiceSettings() {
 export async function registerDocument(doc: DocRecord, utterances: Utterance[], scale: number, narr: { overrides: NarrationOverrides; dialogueVoice: string }) {
   const plan = await currentPlan();
   const prons = hasFeature(plan, 'pronunciation') ? (await db.pron.toArray()).filter((p) => !p.docId || p.docId === doc.id).map((p) => ({ term: p.term, say: p.say })) : [];
-  active = { doc, utterances, plan: planChunks(utterances), scale, prons, narr };
-  loaded.clear(); loadedKey = '';
+  active = { doc, utterances, plan: planStreamingChunks(utterances), scale, prons, narr };
+  loaded.clear(); loadedKey = ''; lastPrefetch = -1; aheadToken++;
 }
 
 function keyFor(provider: string, voice: string): string {
   const a = active!;
-  return audioCacheKey({ docId: a.doc.id, docUpdatedAt: a.doc.updatedAt, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, overrides: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice || undefined });
+  return audioCacheKey({ docId: a.doc.id, docUpdatedAt: a.doc.updatedAt, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, overrides: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice || undefined, plan: STREAM_PLAN });
 }
 
-async function ensureChunk(ci: number, persist = false): Promise<AudioChunk> {
+/** 'play' = needed now (start from the web address at once). 'ahead' = get ready for later (kept on the device while listening). 'keep' = the person chose to download it. */
+type Mode = 'play' | 'ahead' | 'keep';
+const flights = new Map<string, { p: Promise<AudioChunk>; keep: boolean }>();
+
+/** Auto-saved parts never take more than this on the device, and only for the book being listened to. */
+const AUTO_CAP_BYTES = 120 * 1024 * 1024;
+
+async function roomToSave(): Promise<boolean> {
+  try { const e = await navigator.storage?.estimate?.(); if (e?.quota && e.usage !== undefined) return e.quota - e.usage > 300 * 1024 * 1024; } catch { /* unknown: allow */ }
+  return true;
+}
+
+/** Keeps only a few parts either side of where the listener is, and nothing from other books, so listening ahead can never pile up. */
+export async function trimAuto(docId: string, ci: number, ahead: number) {
+  const rows = await db.audio.filter((r) => !!r.auto).toArray();
+  let kept = 0;
+  const drop: string[] = [];
+  for (const r of rows.sort((x, y) => Math.abs(x.chunkIndex - ci) - Math.abs(y.chunkIndex - ci))) {
+    const near = r.docId === docId && r.chunkIndex >= ci - 1 && r.chunkIndex <= ci + ahead + 1;
+    if (!near || kept + r.bytes > AUTO_CAP_BYTES) drop.push(r.key); else kept += r.bytes;
+  }
+  if (drop.length) await db.audio.bulkDelete(drop);
+}
+
+async function ensureChunk(ci: number, mode: Mode = 'play'): Promise<AudioChunk> {
   const a = active;
   if (!a) throw new Error('No document is loaded.');
   const { provider, voice } = await voiceSettings();
@@ -45,29 +69,56 @@ async function ensureChunk(ci: number, persist = false): Promise<AudioChunk> {
   if (key !== loadedKey) { loaded.clear(); loadedKey = key; }
   const have = loaded.get(ci);
   const local = await db.audio.get(`${key}:${ci}`);
-  if (local) { const c = { url: blobUrl(local.key, local.blob), items: local.items, durationMs: local.durationMs }; loaded.set(ci, c); return c; }
-  if (have && !persist) return have;
-  const flight = `${key}:${ci}:${persist}`;
-  const running = inflight.get(flight);
-  if (running) return running;
+  if (local) {
+    if (mode === 'keep' && local.auto) await db.audio.put({ ...local, auto: false });
+    const c = { url: blobUrl(local.key, local.blob), items: local.items, durationMs: local.durationMs }; loaded.set(ci, c); return c;
+  }
+  if (have && mode !== 'keep') return have;
+  // One request per part, whoever asks: the listener who needs it now joins the one already started while listening ahead.
+  const flight = `${key}:${ci}`;
+  const running = flights.get(flight);
+  if (running && (mode !== 'keep' || running.keep)) return running.p;
+  const save = mode === 'keep' || (mode === 'ahead' && (await getSetting('prepareAhead', true)) && (await roomToSave()));
   const p = (async () => {
     await ensureDocumentSynced(a.doc.id);
-    const r = await apiPost<ChunkResponse>('/v1/chunks', { documentId: a.doc.id, updatedAt: a.doc.updatedAt, chunkIndex: ci, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, narration: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice });
+    const r = await apiPost<ChunkResponse>('/v1/chunks', { documentId: a.doc.id, updatedAt: a.doc.updatedAt, chunkIndex: ci, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, narration: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice, plan: STREAM_PLAN });
     let url = r.url;
-    if (persist) {
+    if (save) {
       const res = await fetch(r.url);
       if (!res.ok) throw new Error('The audio could not be downloaded. Try again.');
       const blob = await res.blob();
-      const rec = { key: `${key}:${ci}`, docId: a.doc.id, chunkIndex: ci, cacheKey: key, blob, items: r.items, durationMs: r.durationMs, bytes: blob.size };
-      await db.audio.put(rec);
-      url = blobUrl(rec.key, blob);
+      const rec = { key: `${key}:${ci}`, docId: a.doc.id, chunkIndex: ci, cacheKey: key, blob, items: r.items, durationMs: r.durationMs, bytes: blob.size, auto: mode !== 'keep', savedAt: Date.now() };
+      try { await db.audio.put(rec); url = blobUrl(rec.key, blob); }
+      catch { if (mode === 'keep') throw new Error('There is not enough space on this device to save the audio.'); /* listening ahead just skips saving */ }
     }
     const chunk = { url, items: r.items, durationMs: r.durationMs };
     loaded.set(ci, chunk);
     return chunk;
-  })().finally(() => inflight.delete(flight));
-  inflight.set(flight, p);
+  })().finally(() => { flights.delete(flight); });
+  flights.set(flight, { p, keep: mode === 'keep' });
   return p;
+}
+
+/**
+ * Gets the next few parts ready while this one plays, one at a time. How many depends on the speed (a faster listener uses parts up sooner)
+ * and on the plan (the free daily allowance is small, so it only looks one part ahead). A failed part is not retried in a loop.
+ */
+let aheadToken = 0;
+let aheadBlockedUntil = 0;
+async function lookAhead(from: number) {
+  const a = active;
+  if (!a || !navigator.onLine || Date.now() < aheadBlockedUntil) return;
+  const my = ++aheadToken;
+  const full = hasFeature(await currentPlan(), 'natural_tts');
+  const saveData = !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  const rate = player.getSnapshot().rate;
+  const n = !full || saveData ? 1 : rate >= 1.5 ? 3 : 2;
+  for (let k = 1; k <= n && from + k < a.plan.length; k++) {
+    if (my !== aheadToken || active !== a) return; // the listener moved on: stop, a newer call takes over
+    try { await ensureChunk(from + k, 'ahead'); publish(); }
+    catch { aheadBlockedUntil = Date.now() + 15_000; return; }
+  }
+  void trimAuto(a.doc.id, from, n).catch(() => {});
 }
 
 const publish = () => player.setChunks([...loaded.values()]);
@@ -86,7 +137,7 @@ export function installServerVoice() {
     if (ci < 0) return;
     await ensureChunk(ci);
     publish();
-    if (ci + 1 < a.plan.length) void ensureChunk(ci + 1).then(publish).catch(() => {});
+    void lookAhead(ci);
   };
   player.subscribe(() => {
     const st = player.getSnapshot();
@@ -95,7 +146,7 @@ export function installServerVoice() {
     const ci = chunkIndexFor(a.plan, st.index);
     if (ci < 0 || ci === lastPrefetch || ci + 1 >= a.plan.length) return;
     lastPrefetch = ci;
-    void ensureChunk(ci + 1).then(publish).catch(() => {});
+    void lookAhead(ci);
   });
 }
 
@@ -108,14 +159,14 @@ export async function downloadDocumentAudio(onProgress: (done: number, total: nu
   for (let ci = 0; ci < a.plan.length; ci++) {
     if (signal?.cancelled) return;
     onProgress(ci, a.plan.length);
-    await ensureChunk(ci, true);
+    await ensureChunk(ci, 'keep');
   }
   onProgress(a.plan.length, a.plan.length);
   publish();
 }
 export async function removeDownloads(docId: string) { await db.audio.where('docId').equals(docId).delete(); }
 export async function downloadStats(docId: string) {
-  const rows = await db.audio.where('docId').equals(docId).toArray();
+  const rows = (await db.audio.where('docId').equals(docId).toArray()).filter((r) => !r.auto);
   return { chunks: rows.length, bytes: rows.reduce((n, r) => n + r.bytes, 0) };
 }
 

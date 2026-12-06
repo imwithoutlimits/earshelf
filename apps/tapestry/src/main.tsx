@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/newsreader/index.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './styles.css';
+import './modern.css';
 import { ErrorBoundary } from '@wells/ui';
 import { App } from './App';
 import { reportError } from './monitor';

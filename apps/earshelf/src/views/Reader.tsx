@@ -73,7 +73,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const chapter = useMemo(() => {
     if (!doc) return null;
     const sid = (mine ? ps.utterance?.sectionId : undefined) ?? utterances[0]?.sectionId ?? doc.parsed.sections[0]?.id;
-    return sid ? chapterFor(doc.parsed.sections, sid) : null;
+    return sid ? (() => { const c = chapterFor(doc.parsed.sections, sid); return c && c.total > 1 ? c : null; })() : null;
   }, [doc?.parsed, mine, ps.utterance?.sectionId, utterances]); // eslint-disable-line react-hooks/exhaustive-deps
   const chapterNo = useMemo(() => chapterStarts(doc?.parsed.sections ?? []), [doc?.parsed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Time at which each paragraph starts, shown in the margin of the dark look.

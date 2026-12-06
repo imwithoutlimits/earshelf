@@ -29,7 +29,7 @@ export const usePrefs = (): VoicePrefs => useSyncExternalStore((f) => { prefSubs
 export async function loadVoicePrefs(): Promise<void> {
   const [mode, style, voice, rate] = await Promise.all([getSetting<string>('voiceMode', 'natural'), getSetting<string>('voiceStyle', 'single'), getSetting<string>('voice', ''), getSetting<number>('rate', 0.9)]);
   prefs = { mode: mode === 'device' ? 'device' : 'natural', style: style === 'dramatized' ? 'dramatized' : 'single', voice: typeof voice === 'string' ? voice : '' };
-  if (typeof rate === 'number' && rate >= 0.5 && rate <= 2) player.initRate(rate);
+  if (typeof rate === 'number' && rate >= MIN_RATE && rate <= MAX_RATE) player.initRate(rate);
   prefSubs.forEach((f) => f());
 }
 export async function saveVoicePrefs(p: Partial<VoicePrefs>): Promise<void> {
@@ -61,7 +61,7 @@ export function unlockAudio() {
 }
 
 interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url: string; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -80,6 +80,10 @@ function whyNot(e: unknown): string {
   return 'The natural voice could not be reached. Reading with this phone’s voice.';
 }
 const fail = (code: string, message = code) => Object.assign(new Error(message), { code });
+
+/** The slowest and fastest listening speed. A chosen speed is kept exactly (it used to be limited to 1.3x). */
+export const MIN_RATE = 0.5, MAX_RATE = 3;
+export const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
@@ -147,7 +151,7 @@ class Player {
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
-      while (prepared.size > PREPARED_MAX) prepared.delete(prepared.keys().next().value as string);
+      while (prepared.size > PREPARED_MAX) { const old = prepared.keys().next().value as string; void prepared.get(old)?.then((n) => n.blobUrls?.forEach((u) => URL.revokeObjectURL(u))).catch(() => {}); prepared.delete(old); }
     }
     return p;
   }
@@ -164,6 +168,8 @@ class Player {
       const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined });
       p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
       n.parts.set(i, p); p.catch(() => n.parts.delete(i));
+      // Keep the audio itself ready in memory, so starting a part never waits on the network. If this fails the web address still works.
+      void p.then(async (part) => { try { const res = await fetch(part.url); if (!res.ok) return; const url = URL.createObjectURL(await res.blob()); (n.blobUrls ??= []).push(url); part.url = url; } catch { /* keep the web address */ } }).catch(() => {});
     }
     return p;
   }
@@ -174,7 +180,7 @@ class Player {
   private lookahead(my: number) {
     const { queue, index, repeat, shuffle } = this.s;
     if (shuffle || repeat === 'one' || queue.length < 2) return;
-    const upcoming = [1, 2].map((d) => (index + d < queue.length ? queue[index + d] : repeat === 'all' ? queue[(index + d) % queue.length] : undefined)).filter((x): x is QItem => !!x && x !== queue[index]);
+    const upcoming = [1, 2, 3].map((d) => (index + d < queue.length ? queue[index + d] : repeat === 'all' ? queue[(index + d) % queue.length] : undefined)).filter((x): x is QItem => !!x && x !== queue[index]);
     this.ahead = this.ahead.then(async () => {
       for (const it of upcoming) {
         if (my !== this.token || !this.s.playing) return;
@@ -189,7 +195,11 @@ class Player {
     if (my !== this.token || this.nat !== n) return;
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
-    a.src = part.url; a.playbackRate = this.s.rate;
+    // A browser puts the speed back to its default every time a new source loads, so the chosen speed is written as the default too,
+    // and again once the part is ready. Without this a speed above 1x fell back to 1x at the start of each part.
+    const rate = this.s.rate;
+    a.defaultPlaybackRate = rate; a.src = part.url; a.playbackRate = rate;
+    a.addEventListener('loadedmetadata', () => { a.playbackRate = this.s.rate; }, { once: true });
     (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     a.onended = () => { if (my !== this.token) return; if (i + 1 < n.count) void this.playPart(i + 1, my).catch((e) => this.natFailed(e, my)); else this.finished(); };
     a.onerror = () => this.natFailed(fail('audio'), my);
@@ -304,7 +314,9 @@ class Player {
     const upto = it.text.slice(0, this.s.charPos); const c = Math.max(0, Math.max(upto.lastIndexOf('. ', upto.length - 3), upto.lastIndexOf('? '), upto.lastIndexOf('! ')) + 2); this.token++; this.start(c);
   }
   setRate(r: number) {
+    r = Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(r * 100) / 100));
     this.set({ rate: r }); void setSetting('rate', r);
+    if (el) el.defaultPlaybackRate = r;
     if (this.s.engine === 'natural' && el && this.nat?.part) { el.playbackRate = r; return; } // the voice changes speed at once, without restarting
     if (this.s.playing) { this.token++; this.start(this.s.charPos); }
   }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet } from '@wells/ui';
-import { player, usePlayer } from '../audio';
+import { player, usePlayer, SPEEDS } from '../audio';
 import { Icon, PauseGlyph, PlayGlyph, fmt } from '../ui';
 import { LiveWave } from '../livewave';
 import { useNav } from '../nav';
@@ -52,7 +52,7 @@ export function PlayerView() {
   const toggleMark = async () => { if (marked) await db.bookmarks.where('ref').equals(it.key).delete(); else { await db.bookmarks.add({ id: uid(), ref: it.key, createdAt: Date.now() }); await award('save_passage', it.key); } };
   const repeatLabel = p.repeat === 'off' ? 'Repeat' : p.repeat === 'all' ? 'Repeat all' : 'Repeat one';
   const controls: Array<{ key: string; glyph: ReactNode; label: string; aria: string; on: boolean; f: () => void }> = [
-    { key: 'speed', glyph: `${p.rate.toFixed(1)}×`, label: 'Speed', aria: `Speed ${p.rate.toFixed(1)} times. Change`, on: false, f: () => player.setRate(p.rate >= 1.3 ? 0.7 : Math.round((p.rate + 0.2) * 10) / 10) },
+    { key: 'speed', glyph: `${+p.rate.toFixed(2)}×`, label: 'Speed', aria: `Speed ${+p.rate.toFixed(2)} times. Change`, on: false, f: () => { const next = SPEEDS.find((r) => r > p.rate + 0.001); player.setRate(next ?? SPEEDS[0]); } },
     { key: 'sleep', glyph: <Icon n="moon" fill={!!p.sleepAt} />, label: sleepLeft ? `${sleepLeft} min` : 'Sleep', aria: p.sleepAt ? `Sleep timer on, about ${sleepLeft} minutes left` : 'Sleep timer', on: !!p.sleepAt, f: () => setSleepOpen(true) },
     { key: 'repeat', glyph: <Icon n={p.repeat === 'one' ? 'repeat1' : 'repeat'} />, label: repeatLabel, aria: p.repeat === 'off' ? 'Repeat is off' : p.repeat === 'all' ? 'Repeating the whole well' : 'Repeating this passage', on: p.repeat !== 'off', f: () => player.setMode({ repeat: p.repeat === 'off' ? 'all' : p.repeat === 'all' ? 'one' : 'off' }) },
     { key: 'mark', glyph: <Icon n="mark" fill={!!marked} />, label: 'Bookmark', aria: marked ? 'Remove bookmark' : 'Bookmark this passage', on: !!marked, f: () => void toggleMark() },

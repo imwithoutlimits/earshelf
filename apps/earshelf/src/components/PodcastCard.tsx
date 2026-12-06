@@ -21,6 +21,7 @@ const say = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.mes
 export function PodcastCard() {
   const plan = usePlan(); const user = useUser(); const pro = hasFeature(plan, 'podcast_feed');
   const [st, setSt] = useState<PodcastState | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [err, setErr] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { if (pro && user) getPodcast().then(setSt).catch((e) => setErr(say(e))); }, [pro, user?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -46,7 +47,7 @@ export function PodcastCard() {
             <div className="row-end"><button className="btn" onClick={() => void copy()}><Copy size={16} aria-hidden /> Copy address</button></div>
             <p className="hint">Add it in your podcast app: <strong>Apple Podcasts</strong>, Library, the three dots, Follow a Show by URL. <strong>Overcast</strong>, the plus button, Add URL. Pocket Casts and most other apps accept it too. Spotify does not accept private feed addresses. Anyone who has this address can listen, so keep it to yourself.</p>
             <h3 className="sub left">Episodes ({st.usage.count} of {st.usage.maxCount}, {mb(st.usage.bytes)} of {st.usage.maxBytes / 1048576} MB)</h3>
-            {st.episodes.length === 0 && <p className="hint">Nothing here yet. Create an audiobook file in a book's Natural voice settings, then choose Add to my podcast feed.</p>}
+            {st.episodes.length === 0 && <p className="hint">Nothing here yet. Open a book's player, create an audiobook file under Offline audio and audiobook file, then choose Add to my podcast feed.</p>}
             <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
               {st.episodes.map((e) => (
                 <li key={e.id} className="row-end" style={{ justifyContent: 'space-between' }}>
@@ -57,6 +58,17 @@ export function PodcastCard() {
             </ul>
             <p className="hint">Each episode and its audio file are removed {st.usage.keepDays} days after you add it. Add it again from a new audiobook file any time.</p>
             <button className="btn" disabled={busy} onClick={() => { if (confirm('Make a new feed address? The old one stops working, so you will need to follow the new one in your podcast app.')) void run(() => apiPost<PodcastState>('/v1/podcast/rotate', {})); }}>Make a new address</button>
+            {!confirmDelete ? (
+              <button className="btn danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={16} aria-hidden /> Delete this feed</button>
+            ) : (
+              <div className="error-box">
+                <p>Delete your private feed? Every episode and its audio file is removed, and the feed address stops working in your podcast app. The audiobook files you made in earshelf are not touched, and you can create a new feed any time.</p>
+                <div className="row-end">
+                  <button className="btn" onClick={() => setConfirmDelete(false)}>Keep it</button>
+                  <button className="btn danger" disabled={busy} onClick={() => { setConfirmDelete(false); void run(() => apiPost<PodcastState>('/v1/podcast/delete', {})).then(() => setNote('Your feed was deleted.')); }}>Delete feed</button>
+                </div>
+              </div>
+            )}
           </>
         )}
       {err && st && <p role="alert" className="error-text">{err}</p>}

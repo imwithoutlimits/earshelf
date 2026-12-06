@@ -71,6 +71,8 @@ export interface JobInfo { state: string; docId: string; result: { path?: string
 export interface PodcastStore {
   getToken(userId: string): Promise<string | null>;
   setToken(userId: string, token: string): Promise<void>;
+  /** Removes the feed address itself. The address stops working at once. */
+  deleteToken(userId: string): Promise<void>;
   userByToken(token: string): Promise<string | null>;
   list(userId: string): Promise<Episode[]>;
   byId(id: string): Promise<(Episode & { userId: string }) | null>;
@@ -86,6 +88,17 @@ export async function ensureFeed(store: PodcastStore, userId: string): Promise<s
   const t = newToken();
   await store.setToken(userId, t);
   return t;
+}
+
+/**
+ * Deletes the person's whole private feed: every episode (and its audio file), then the secret address. Always allowed, even after a downgrade.
+ * The finished audiobook files made in the app are not touched; only what was published to the feed goes.
+ */
+export async function deleteFeed(store: PodcastStore, userId: string): Promise<number> {
+  const episodes = await store.list(userId);
+  for (const e of episodes) await store.remove(userId, e.id);
+  await store.deleteToken(userId);
+  return episodes.length;
 }
 
 /** Adds a finished audiobook export to the person's feed, if there is room. Adding the same export twice changes nothing. */
@@ -111,6 +124,7 @@ const COLS = 'id,user_id,job_id,title,author,storage_path,ext,bytes,duration_ms,
 export const supaPodcastStore: PodcastStore = {
   async getToken(userId) { return (await rest<Array<{ token: string }>>(`podcast_feeds?user_id=eq.${userId}&select=token`))[0]?.token ?? null; },
   async setToken(userId, token) { await rest('podcast_feeds?on_conflict=user_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { user_id: userId, token } }); },
+  async deleteToken(userId) { await rest(`podcast_feeds?user_id=eq.${userId}`, { method: 'DELETE', prefer: 'return=minimal' }); },
   async userByToken(token) { return TOKEN_RE.test(token) ? ((await rest<Array<{ user_id: string }>>(`podcast_feeds?token=eq.${token}&select=user_id`))[0]?.user_id ?? null) : null; },
   async list(userId) { return (await rest<Row[]>(`podcast_episodes?user_id=eq.${userId}&select=${COLS}&order=published_at.desc`)).map(toEpisode); },
   async byId(id) { const r = (await rest<Row[]>(`podcast_episodes?id=eq.${encodeURIComponent(id)}&select=${COLS}`))[0]; return r ? { ...toEpisode(r), userId: r.user_id } : null; },

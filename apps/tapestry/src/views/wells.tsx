@@ -14,20 +14,27 @@ import { Icon, PlayGlyph } from '../ui';
 import { useNav } from '../nav';
 import { queueFor } from './home';
 import { AddPassageSheet } from './addPassage';
+import { usePinned } from '../pins';
 
 function MiniStars({ n, done }: { n: number; done: number }) {
   const k = Math.max(2, Math.min(n, 9)); const pts = Array.from({ length: k }, (_, i) => [4 + (i * 56) / (k - 1), 8 + ((i * 17 + 7) % 5) * 5]);
   return <svg width="64" height="36" viewBox="0 0 64 36" aria-hidden="true" style={{ flex: 'none' }}>{pts.slice(0, -1).map((p, i) => <line key={i} x1={p[0]} y1={p[1]} x2={pts[i + 1][0]} y2={pts[i + 1][1]} stroke="var(--dot)" strokeWidth=".75" opacity=".6" />)}{pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="2.6" fill={i < done ? 'var(--dot)' : 'var(--bg)'} stroke="var(--dot)" />)}</svg>;
 }
 export function Wells() {
-  const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false);
+  const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const row = (id: string, name: string, n: number, mins: number, done: number, now: boolean) => (
-    <button key={id} className="item" onClick={() => nav.go({ t: 'well', id })}><MiniStars n={n} done={done} /><div className="grow"><div className="well-name">{name}</div><div className="sm mut">{n} passages · {mins} min{done ? ` · ${Math.min(done, n)} listened` : ''}</div></div>{now && <span className="sm tx b">Playing</span>}</button>
+    <div key={id} className="item" style={{ alignItems: 'center' }}>
+      <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }} onClick={() => nav.go({ t: 'well', id })}><MiniStars n={n} done={done} /><div className="grow"><div className="well-name">{name}</div><div className="sm mut">{n} passages · {mins} min{done ? ` · ${Math.min(done, n)} listened` : ''}</div></div>{now && <span className="sm tx b">Playing</span>}</button>
+      <button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? `Unpin ${name}` : `Pin ${name}`} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.55 }}><Icon n="pin" s={20} fill={isPinned(id)} /></button>
+    </div>
   );
+  const info = (id: string) => { const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: Math.max(1, Math.round((its.length * 24) / 60)) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
+  const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
   return (
     <div className="screen">
       <div className="row between"><h1 className="h1">Wells</h1><button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></div>
+      {pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div>{pinnedRows}</>}
       <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>
       {mine.length === 0 && <p className="mut sec">No wells of your own yet. Save a passage from search, copy a starter well, or make one from a feeling.</p>}
       {mine.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, Math.max(1, Math.round((its.length * 24) / 60)), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
@@ -60,14 +67,14 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
   );
 }
 export function WellDetail({ id }: { id: string }) {
-  const nav = useNav(); const pl = usePlayer(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
+  const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
   const playing = pl.playing && pl.queue[0]?.wellId === id;
   return (
     <div className="screen">
-      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button>{!w.starter && <button className="icon-btn plain" aria-label="Delete well" onClick={async () => { if (confirm(`Delete “${w.name}”? Your saved passages stay in other wells.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" /></button>}</div>
+      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="icon-btn plain" aria-label="Delete well" onClick={async () => { if (confirm(`Delete “${w.name}”? Your saved passages stay in other wells.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" /></button>}</span></div>
       <h1 className="h1" style={{ fontSize: 34, marginTop: 6 }}>{w.name}</h1><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>

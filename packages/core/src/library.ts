@@ -117,3 +117,24 @@ export function searchLibrary(items: ReadonlyArray<{ doc: LibraryDocInfo; parsed
   }
   return out.sort((a, b) => Number(b.titleHit) - Number(a.titleHit) || b.hits.length - a.hits.length);
 }
+
+const TAG_STOP = new Set(['the', 'and', 'of', 'for', 'book', 'books', 'well', 'by', 'an', 'to', 'in', 'on', 'my', 'with']);
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const wordsOf = (s: string) => plain(s).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * The wells a tag belongs to: every word of the tag must be a word of the well's name, ignoring capitals, accents, punctuation and
+ * little words. So the tag "kenyon" fits a well named "E. W. Kenyon", "Hagin" fits "Kenneth E. Hagin", and "ew kenyon" fits "E.W. Kenyon"
+ * (initials are also read together). A tag of one letter never matches. Smart wells are filled by their own rule, so callers leave them out.
+ */
+export function wellsForTag<W extends { name: string }>(tag: string, wells: readonly W[]): W[] {
+  const t = wordsOf(tag).filter((w) => w.length >= 2 && !TAG_STOP.has(w));
+  if (!t.length) return [];
+  return wells.filter((w) => {
+    const raw = wordsOf(w.name);
+    const set = new Set(raw);
+    let run = '';
+    for (const x of [...raw, '']) { if (x.length === 1) run += x; else { if (run.length > 1) set.add(run); run = ''; } }
+    return t.every((x) => set.has(x));
+  });
+}

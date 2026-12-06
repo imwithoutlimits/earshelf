@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sanitizeOverrides } from '../../../packages/core/src/index.ts';
+import { sanitizeOverrides, STREAM_PLAN } from '../../../packages/core/src/index.ts';
 import type { NarrationOverrides, PronunciationEntry, ReadingMode } from '../../../packages/core/src/index.ts';
 import { hasFeature, type Feature, type Plan } from '../../../packages/billing/src/plans.ts';
 import { config } from './config.ts';
@@ -16,7 +16,7 @@ import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from 
 import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
-import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
+import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
 import { jobStatus, startExport } from './exportJob.ts';
@@ -96,7 +96,7 @@ const routes: Record<string, Route> = {
     const r = setupReport();
     let voiceTest: Awaited<ReturnType<typeof testKokoroVoice>> | undefined;
     if (c.query.get('voice')) { limit('status-voice', 6, 60_000); voiceTest = await testKokoroVoice(); }
-    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
+    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), aiProviders: getAiProvider()?.stats?.() ?? [], ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
   } },
 
   'GET /v1/capabilities': { auth: true, run: async (c) => ({
@@ -159,6 +159,7 @@ const routes: Record<string, Route> = {
       ...narr,
       userId: c.user.id, docId: docId(c.body), docUpdatedAt: updated, chunkIndex: idx, engine: e, voice: c.body.voice, mode, pauseScale: scale,
       prons: plan === 'free' ? [] : prons(c.body),
+      planVersion: c.body.plan === STREAM_PLAN ? STREAM_PLAN : undefined,
       ephemeral: preview,
       priority: preview ? 'low' : hasFeature(plan, 'priority_queue') ? 'high' : 'normal',
       beforeSynthesis: async (minutes) => { await consume(c.user.id, plan, preview ? 'kokoro_preview_minutes' : 'server_tts_minutes', minutes); },
@@ -247,6 +248,11 @@ const routes: Record<string, Route> = {
   'POST /v1/podcast/rotate': { auth: true, run: async (c) => {
     requireFeature(await c.plan(), 'podcast_feed');
     await supaPodcastStore.setToken(c.user.id, newToken()); // the old address stops working at once
+    return podcastState(c.user.id, c.base);
+  } },
+  'POST /v1/podcast/delete': { auth: true, run: async (c) => {
+    // Always allowed, even after a downgrade. Removes every episode and its file, then the feed address (podcast apps get a 404 from then on).
+    await deleteFeed(supaPodcastStore, c.user.id);
     return podcastState(c.user.id, c.base);
   } },
   'POST /v1/podcast/episodes': { auth: true, run: async (c) => {
