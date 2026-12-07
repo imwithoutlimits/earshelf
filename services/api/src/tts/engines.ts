@@ -99,6 +99,74 @@ export function makeElevenLabs(c: ElevenConfig, f: typeof fetch = fetch, wait?: 
   };
 }
 
+/* ---------- Deepgram (Aura) ---------- */
+export interface DeepgramConfig { key: string; base?: string; defaultModel?: string; voices?: string[]; sampleRate: number }
+
+const DEFAULT_DEEPGRAM_VOICES: string[] = [
+  'aura-2-thalia-en',
+  'aura-2-andromeda-en',
+  'aura-2-apollo-en',
+  'aura-2-arcas-en',
+  'aura-2-athena-en',
+  'aura-2-helios-en',
+  'aura-2-orion-en',
+  'aura-2-luna-en',
+];
+
+export function makeDeepgram(c: DeepgramConfig, f: typeof fetch = fetch, wait?: (ms: number) => Promise<void>): TtsEngine {
+  const base = (c.base || 'https://api.deepgram.com').replace(/\/+$/, '');
+  const fallbackModel = c.defaultModel || DEFAULT_DEEPGRAM_VOICES[0];
+  const voiceList = (c.voices && c.voices.length ? c.voices : DEFAULT_DEEPGRAM_VOICES).map((id): Voice => ({
+    id,
+    name: id,
+    lang: 'en',
+  }));
+  const rate = c.sampleRate || 24000;
+
+  return {
+    id: 'deepgram',
+    label: 'Deepgram (natural voices)',
+    commercialUseAllowed: true,
+    available: () => !!c.key,
+    async listVoices() {
+      return voiceList;
+    },
+    async synthesize(text: string, voice: string): Promise<Pcm> {
+      const model = voice || fallbackModel;
+      const url = new URL(`${base}/v1/speak`);
+      url.searchParams.set('model', model);
+      url.searchParams.set('encoding', 'linear16');
+      url.searchParams.set('sample_rate', String(rate));
+
+      let res: Response;
+      try {
+        res = await withRetry(() => f(url.toString(), {
+          method: 'POST',
+          headers: {
+            Authorization: `Token ${c.key}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ text }),
+        }), wait);
+      } catch {
+        throw new Error('The Deepgram voice service could not be reached. Check your network connection and API settings, then try again.');
+      }
+
+      if (!res.ok) {
+        const why = res.status === 401 || res.status === 403
+          ? 'Deepgram rejected the API key.'
+          : res.status === 429
+            ? 'Deepgram is busy or your credit limit was reached.'
+            : `Deepgram returned ${res.status}: ${(await res.text()).slice(0, 200)}`;
+        throw new Error(why);
+      }
+
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { samples: bufferToPcm(buf), sampleRate: rate };
+    },
+  };
+}
+
 /* ---------- Edge voices: personal use only ---------- */
 const EDGE_VOICES: Voice[] = [
   { id: 'en-US-AndrewMultilingualNeural', name: 'Andrew (US, multilingual)', lang: 'en-US' },
@@ -125,9 +193,18 @@ const edge: TtsEngine = {
 
 const t = config.tts;
 const kokoroBase = t.kokoroHostPort ? `http://${t.kokoroHostPort}/v1` : '';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const dgCfg = (t as any).deepgram ?? {};
 const ALL: TtsEngine[] = [
   makeOpenAiLike({ id: 'kokoro', label: 'Kokoro (free open voices)', base: kokoroBase, model: 'kokoro', format: 'pcm', voices: ['af_heart', 'af_bella', 'af_nicole', 'am_michael', 'am_fenrir', 'bf_emma', 'bm_george'], discoverVoices: true, sampleRate: t.sampleRate, commercialUseAllowed: true }),
   makeElevenLabs(t.eleven),
+  makeDeepgram({
+    key: dgCfg.key || process.env.DEEPGRAM_API_KEY || '',
+    base: dgCfg.base,
+    defaultModel: dgCfg.model || process.env.TTS_DEEPGRAM_MODEL,
+    voices: dgCfg.voices,
+    sampleRate: t.sampleRate,
+  }),
   makeOpenAiLike({ id: 'openai-compatible', label: 'Natural voice (server)', base: t.openaiBase, key: t.openaiKey, model: t.openaiModel, format: t.openaiFormat, voices: t.openaiVoices, sampleRate: t.sampleRate, commercialUseAllowed: true }),
   edge,
 ];
