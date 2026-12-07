@@ -37,9 +37,11 @@ export function planChunks(items: Utterance[], maxSeconds = 240): ChunkRange[] {
  * then they grow to the usual size. Everything that cares about part numbers must use this one plan and put STREAM_PLAN in the audio key,
  * so audio made with the older plan is never mixed up with it.
  */
-export const STREAM_PLAN = 'v3';
-export const STREAM_RAMP_SECONDS = [15, 40, 90, 180];
-export function planStreamingChunks(items: Utterance[], maxSeconds = 240, ramp: number[] = STREAM_RAMP_SECONDS): ChunkRange[] {
+export const STREAM_PLAN = 'v4';
+/** Short parts: each is quick to make, so one slow part holds up very little, and the first sound still starts fast. */
+export const STREAM_MAX_SECONDS = 90;
+export const STREAM_RAMP_SECONDS = [15, 35, 60, 90];
+export function planStreamingChunks(items: Utterance[], maxSeconds = STREAM_MAX_SECONDS, ramp: number[] = STREAM_RAMP_SECONDS): ChunkRange[] {
   const out: ChunkRange[] = [];
   let start = 0;
   let acc = 0;

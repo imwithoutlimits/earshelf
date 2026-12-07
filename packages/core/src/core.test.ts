@@ -166,3 +166,19 @@ test('a finished book stays finished when a late position arrives, and restarts 
   assert.deepEqual(nextProgress(undefined, { index: 5, total: 100, completed: false }), { index: 5, total: 100, completed: false });
   assert.deepEqual(nextProgress({ index: 5, total: 100, completed: false }, { index: 99, total: 100, completed: true }), { index: 99, total: 100, completed: true });
 });
+
+test('streaming parts are short: none longer than about 90 seconds (unless one sentence is), first one very short', () => {
+  const utts = Array.from({ length: 600 }, (_, i) => ({ blockId: `b${i}`, sectionId: 's', spoken: 'one two three four five six seven eight nine ten eleven twelve', text: 'x', pauseAfterMs: 300, role: 'narrator' } as never));
+  const plan = planStreamingChunks(utts as never);
+  const secs = (r: { start: number; end: number }) => (utts as never[]).slice(r.start, r.end + 1).reduce((n: number, u) => n + estimateSeconds(u), 0);
+  assert.ok(secs(plan[0]) <= 20, 'the first part is about 15 seconds');
+  for (const r of plan) assert.ok(secs(r) <= 95, `part ${r.index} is ${secs(r)} s`);
+});
+
+test('the cushion of ready audio grows as the voice gets slower compared with the listening speed', async () => {
+  const { bufferTargetSeconds } = await import('./library.ts');
+  assert.equal(bufferTargetSeconds(null, 1), 240, 'unknown speed: a sensible default');
+  assert.equal(bufferTargetSeconds(6, 1.5), 120, 'a fast voice needs little');
+  assert.equal(bufferTargetSeconds(2.5, 1.5), 240);
+  assert.equal(bufferTargetSeconds(1.2, 1.5), 420, 'a voice slower than the listener needs the deepest cushion');
+});

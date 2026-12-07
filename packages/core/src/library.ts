@@ -152,3 +152,14 @@ export function nextProgress(prev: { index: number; total: number; completed: bo
   }
   return now;
 }
+
+/**
+ * How many seconds of audio to keep ready ahead of the listener. A fast voice needs little; a slow one needs a deep cushion, because
+ * the listener uses audio up at the listening speed. "Headroom" is how many times faster the voice makes audio than it is listened to.
+ */
+export function bufferTargetSeconds(voiceX: number | null, rate: number): number {
+  if (voiceX === null) return 240;
+  const headroom = voiceX / Math.max(0.5, rate);
+  return headroom >= 3 ? 120 : headroom >= 1.5 ? 240 : 420;
+}
+
