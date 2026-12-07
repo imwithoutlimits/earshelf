@@ -10,6 +10,7 @@ import { createCheckout, openPortal, processCreemWebhook, processWebhook } from 
 import { fetchArticle } from './article.ts';
 import { engineFor, enginesFor } from './tts/engines.ts';
 import { generateChunk, loadDocument } from './tts/generate.ts';
+import { renderSummary } from './tts/stats.ts';
 import { pcmToMp3 } from './tts/ffmpeg.ts';
 import { getAiProvider } from './ai/provider.ts';
 import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from './ai/tasks.ts';
@@ -96,7 +97,7 @@ const routes: Record<string, Route> = {
     const r = setupReport();
     let voiceTest: Awaited<ReturnType<typeof testKokoroVoice>> | undefined;
     if (c.query.get('voice')) { limit('status-voice', 6, 60_000); voiceTest = await testKokoroVoice(); }
-    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), aiProviders: getAiProvider()?.stats?.() ?? [], ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
+    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), aiProviders: getAiProvider()?.stats?.() ?? [], voiceSpeed: renderSummary(), ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
   } },
 
   'GET /v1/capabilities': { auth: true, run: async (c) => ({
@@ -153,7 +154,7 @@ const routes: Record<string, Route> = {
     const mode = c.body.mode as ReadingMode;
     const idx = Number(c.body.chunkIndex), scale = Number(c.body.pauseScale ?? 1), updated = Number(c.body.updatedAt);
     if (!MODES.includes(mode) || !Number.isInteger(idx) || idx < 0 || !(scale >= 0.5 && scale <= 2) || !Number.isFinite(updated) || typeof c.body.voice !== 'string') throw bad('Invalid audio request.');
-    limit(`chunks:${c.user.id}`, 120, 3600_000);
+    limit(`chunks:${c.user.id}`, 400, 3600_000); // parts are short now (up to 90 s), so an hour of fast listening needs many
     const narr = narrationFrom(c.body, plan);
     return generateChunk({
       ...narr,
