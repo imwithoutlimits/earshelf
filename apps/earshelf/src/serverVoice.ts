@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { audioCacheKey, chunkIndexFor, planStreamingChunks, STREAM_PLAN } from '@wells/core';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { audioCacheKey, bufferTargetSeconds, chunkIndexFor, estimateSeconds, planStreamingChunks, STREAM_PLAN } from '@wells/core';
 import type { ChunkRange, NarrationOverrides, Utterance } from '@wells/core';
 import type { AudioChunk } from '@wells/audio-player';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -8,7 +8,7 @@ import { db, getSetting, type DocRecord } from './db';
 import { ensureDocumentSynced } from './sync';
 import { currentPlan, player } from './hooks';
 
-interface ChunkResponse { chunkIndex: number; chunkCount: number; durationMs: number; items: AudioChunk['items']; url: string; cacheKey: string }
+interface ChunkResponse { chunkIndex: number; chunkCount: number; durationMs: number; items: AudioChunk['items']; url: string; cacheKey: string; cached?: boolean; renderMs?: number; queuedMs?: number }
 export interface Capabilities { plan: string; engines: Array<{ id: string; label: string; commercialUseAllowed: boolean }>; ai: boolean; embeddings: boolean }
 export interface VoiceInfo { id: string; name: string; lang: string }
 
@@ -29,7 +29,7 @@ export async function registerDocument(doc: DocRecord, utterances: Utterance[], 
   const plan = await currentPlan();
   const prons = hasFeature(plan, 'pronunciation') ? (await db.pron.toArray()).filter((p) => !p.docId || p.docId === doc.id).map((p) => ({ term: p.term, say: p.say })) : [];
   active = { doc, utterances, plan: planStreamingChunks(utterances), scale, prons, narr };
-  loaded.clear(); loadedKey = ''; lastPrefetch = -1; aheadToken++;
+  loaded.clear(); loadedKey = ''; lastPrefetch = -1; aheadToken++; aheadRunning = false; aheadAgain = null;
 }
 
 function keyFor(provider: string, voice: string): string {
@@ -55,7 +55,7 @@ export async function trimAuto(docId: string, ci: number, ahead: number) {
   let kept = 0;
   const drop: string[] = [];
   for (const r of rows.sort((x, y) => Math.abs(x.chunkIndex - ci) - Math.abs(y.chunkIndex - ci))) {
-    const near = r.docId === docId && r.chunkIndex >= ci - 1 && r.chunkIndex <= ci + ahead + 1;
+    const near = r.docId === docId && r.chunkIndex >= ci - 2 && r.chunkIndex <= ci + ahead + 1;
     if (!near || kept + r.bytes > AUTO_CAP_BYTES) drop.push(r.key); else kept += r.bytes;
   }
   if (drop.length) await db.audio.bulkDelete(drop);
@@ -82,6 +82,7 @@ async function ensureChunk(ci: number, mode: Mode = 'play'): Promise<AudioChunk>
   const p = (async () => {
     await ensureDocumentSynced(a.doc.id);
     const r = await apiPost<ChunkResponse>('/v1/chunks', { documentId: a.doc.id, updatedAt: a.doc.updatedAt, chunkIndex: ci, provider, voice, mode: a.doc.readingMode, pauseScale: a.scale, pronunciations: a.prons, narration: a.narr.overrides, dialogueVoice: a.narr.dialogueVoice, plan: STREAM_PLAN, ahead: mode === 'ahead' });
+    if (!r.cached && r.renderMs) recordSpeed(r.durationMs, r.renderMs, r.queuedMs ?? 0);
     let url = r.url;
     if (save) {
       const res = await fetch(r.url);
@@ -99,26 +100,65 @@ async function ensureChunk(ci: number, mode: Mode = 'play'): Promise<AudioChunk>
   return p;
 }
 
+/* ---------- how fast the voice really is ---------- */
+/** Seconds of audio the server makes per second of work, smoothed over the last few parts. Null until a part has been made. */
+export interface VoiceSpeed { x: number | null; queuedMs: number; parts: number }
+let speed: VoiceSpeed = { x: null, queuedMs: 0, parts: 0 };
+const speedListeners = new Set<() => void>();
+function recordSpeed(audioMs: number, renderMs: number, queuedMs: number) {
+  if (!(audioMs > 0) || !(renderMs > 0)) return;
+  const now = audioMs / renderMs;
+  const w = speed.x === null ? 1 : 0.35; // newer parts count more, so a recovered server is trusted again quickly
+  speed = { x: speed.x === null ? now : speed.x * (1 - w) + now * w, queuedMs: speed.parts ? speed.queuedMs * 0.65 + queuedMs * 0.35 : queuedMs, parts: speed.parts + 1 };
+  speedListeners.forEach((f) => f());
+}
+export const useVoiceSpeed = (): VoiceSpeed => useSyncExternalStore((cb) => { speedListeners.add(cb); return () => { speedListeners.delete(cb); }; }, () => speed);
+
 /**
- * Gets the next few parts ready while this one plays, one at a time. How many depends on the speed (a faster listener uses parts up sooner)
- * and on the plan (the free daily allowance is small, so it only looks one part ahead). A failed part is not retried in a loop.
+ * Keeps enough audio ready ahead of the listener, a part or two at a time. The amount comes from the measured voice speed and the
+ * listening speed (see bufferTargetSeconds). It is called when a part starts and again every few seconds while listening, so the
+ * cushion is topped up as it is used, not only once per part. Only one top-up runs at a time; a call that arrives meanwhile just asks
+ * for another round when this one ends. Everything that finishes after the listener has moved to another book is ignored.
  */
 let aheadToken = 0;
 let aheadBlockedUntil = 0;
+let aheadRunning = false;
+let aheadAgain: number | null = null;
+const plannedSeconds = (a: NonNullable<typeof active>, ci: number) => { const r = a.plan[ci]; return r ? a.utterances.slice(r.start, r.end + 1).reduce((n, u) => n + estimateSeconds(u), 0) : 0; };
+
 async function lookAhead(from: number) {
   const a = active;
   if (!a || !navigator.onLine || Date.now() < aheadBlockedUntil) return;
-  const my = ++aheadToken;
-  const full = hasFeature(await currentPlan(), 'natural_tts');
-  const saveData = !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-  const rate = player.getSnapshot().rate;
-  const n = !full || saveData ? 1 : rate >= 1.5 ? 3 : 2;
-  for (let k = 1; k <= n && from + k < a.plan.length; k++) {
-    if (my !== aheadToken || active !== a) return; // the listener moved on: stop, a newer call takes over
-    try { await ensureChunk(from + k, 'ahead'); publish(); }
-    catch { aheadBlockedUntil = Date.now() + 15_000; return; }
+  if (aheadRunning) { aheadAgain = from; return; }
+  aheadRunning = true;
+  const my = aheadToken;
+  let wanted = 0;
+  try {
+    const full = hasFeature(await currentPlan(), 'natural_tts');
+    const saveData = !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    const rate = player.getSnapshot().rate;
+    const target = !full || saveData ? 0 : bufferTargetSeconds(speed.x, rate);
+    // How many of the next parts it takes to cover the target (parts already on the device count), at most 8, and one only on the free plan.
+    let acc = 0;
+    const todo: number[] = [];
+    for (let k = 1; from + k < a.plan.length && wanted < (full && !saveData ? 8 : 1) && (acc < target || wanted === 0); k++) {
+      wanted = k; acc += plannedSeconds(a, from + k);
+      if (!loaded.has(from + k)) todo.push(from + k);
+    }
+    // One at a time, unless the voice is clearly fast and not busy; then two together.
+    const together = speed.x !== null && speed.x / Math.max(0.5, rate) >= 3 && speed.queuedMs < 1500 ? 2 : 1;
+    for (let i = 0; i < todo.length; i += together) {
+      if (my !== aheadToken || active !== a) return;
+      await Promise.all(todo.slice(i, i + together).map((ci) => ensureChunk(ci, 'ahead')));
+      if (my === aheadToken && active === a) publish();
+    }
+    if (my === aheadToken && active === a) void trimAuto(a.doc.id, from, wanted).catch(() => {});
+  } catch { aheadBlockedUntil = Date.now() + 15_000; }
+  finally {
+    if (my === aheadToken) aheadRunning = false;
+    const again = aheadAgain; aheadAgain = null;
+    if (again !== null && my === aheadToken && active === a) void lookAhead(again);
   }
-  void trimAuto(a.doc.id, from, n).catch(() => {});
 }
 
 const publish = () => player.setChunks([...loaded.values()]);
@@ -139,6 +179,13 @@ export function installServerVoice() {
     publish();
     void lookAhead(ci);
   };
+  // Top the cushion up every few seconds while a natural voice is playing (cheap when nothing is missing).
+  setInterval(() => {
+    const st = player.getSnapshot(); const a = active;
+    if (!a || st.status !== 'playing' || st.engine !== 'audio' || st.documentId !== a.doc.id) return;
+    const ci = chunkIndexFor(a.plan, st.index);
+    if (ci >= 0) void lookAhead(ci);
+  }, 12_000);
   player.subscribe(() => {
     const st = player.getSnapshot();
     const a = active;
