@@ -1,3 +1,4 @@
+import { recordRender } from './stats.ts';
 import { audioCacheKey, buildUtterances, estimateSeconds, planChunks, planStreamingChunks, scaledNarration, STREAM_PLAN } from '../../../../packages/core/src/index.ts';
 import type { NarrationOverrides, ParsedDocument, PronunciationEntry, ReadingMode } from '../../../../packages/core/src/index.ts';
 import { HttpError } from '../entitlements.ts';
@@ -22,6 +23,8 @@ export interface ChunkRequest {
 }
 export interface ChunkResult {
   chunkIndex: number; chunkCount: number; start: number; end: number; durationMs: number;
+  /** Work time and queue time for a part that was just made (absent when it came from the cache). */
+  renderMs?: number; queuedMs?: number;
   items: Array<{ index: number; startMs: number }>; url: string; cached: boolean; cacheKey: string;
 }
 
@@ -34,8 +37,23 @@ export async function loadDocument(userId: string, docId: string): Promise<Parse
 /** One shared line for the voice engines, so Pro listeners are served first (see gate.ts). */
 export const renderGate = makeGate(config.tts.renderSlots);
 
+/**
+ * The parsed document is read from storage for every part that is asked for, and a book is often several megabytes, so the last few
+ * are kept in memory for a few minutes. The key includes updatedAt, so an edited document is never served from here.
+ */
+const docCache = new Map<string, { at: number; parsed: ParsedDocument }>();
+async function loadDocumentCached(userId: string, docId: string, updatedAt: number): Promise<ParsedDocument> {
+  const key = `${userId}/${docId}/${updatedAt}`;
+  const hit = docCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60_000) { docCache.delete(key); docCache.set(key, hit); return hit.parsed; }
+  const parsed = await loadDocument(userId, docId);
+  docCache.set(key, { at: Date.now(), parsed });
+  while (docCache.size > 6) docCache.delete(docCache.keys().next().value as string);
+  return parsed;
+}
+
 export async function generateChunk(r: ChunkRequest): Promise<ChunkResult> {
-  const parsed = await loadDocument(r.userId, r.docId);
+  const parsed = await loadDocumentCached(r.userId, r.docId, r.docUpdatedAt);
   const utts = buildUtterances(parsed, scaledNarration(r.mode, r.pauseScale, r.overrides), r.prons);
   const streaming = r.planVersion === STREAM_PLAN;
   const plan = streaming ? planStreamingChunks(utts) : planChunks(utts);
@@ -52,11 +70,15 @@ export async function generateChunk(r: ChunkRequest): Promise<ChunkResult> {
 
   const slice = utts.slice(range.start, range.end + 1);
   await r.beforeSynthesis(Math.max(1, Math.ceil(slice.reduce((n, u) => n + estimateSeconds(u), 0) / 60)));
-  const rendered = await renderGate.run(r.priority ?? 'normal', () => renderChunk(slice, range.start, r.engine, r.voice, undefined, r.dialogueVoice));
+  const asked = Date.now();
+  let began = asked;
+  const rendered = await renderGate.run(r.priority ?? 'normal', () => { began = Date.now(); return renderChunk(slice, range.start, r.engine, r.voice, undefined, r.dialogueVoice); });
   const mp3 = await pcmToMp3(rendered.samples, rendered.sampleRate);
-  if (r.ephemeral) return { chunkIndex: range.index, chunkCount: plan.length, start: range.start, end: range.end, durationMs: rendered.durationMs, items: rendered.items, url: `data:audio/mpeg;base64,${mp3.toString('base64')}`, cached: false, cacheKey };
+  const renderMs = Date.now() - began, queuedMs = began - asked;
+  recordRender({ engine: r.engine.id, audioMs: rendered.durationMs, renderMs, queuedMs, at: Date.now() });
+  if (r.ephemeral) return { chunkIndex: range.index, chunkCount: plan.length, start: range.start, end: range.end, durationMs: rendered.durationMs, items: rendered.items, url: `data:audio/mpeg;base64,${mp3.toString('base64')}`, cached: false, cacheKey, renderMs, queuedMs };
   await storageUpload('audio', `${base}.mp3`, mp3, 'audio/mpeg');
   await storageUpload('audio', `${base}.json`, JSON.stringify({ durationMs: rendered.durationMs, items: rendered.items }), 'application/json');
   void rest('audio_assets', { method: 'POST', prefer: 'return=minimal', body: { user_id: r.userId, product: 'earshelf', owner_type: 'document', owner_id: r.docId, storage_path: `${base}.mp3`, provider: r.engine.id, voice_id: r.voice, duration_ms: rendered.durationMs, bytes: mp3.length } }).catch(() => {});
-  return { chunkIndex: range.index, chunkCount: plan.length, start: range.start, end: range.end, durationMs: rendered.durationMs, items: rendered.items, url: await signedUrl('audio', `${base}.mp3`), cached: false, cacheKey };
+  return { chunkIndex: range.index, chunkCount: plan.length, start: range.start, end: range.end, durationMs: rendered.durationMs, items: rendered.items, url: await signedUrl('audio', `${base}.mp3`), cached: false, cacheKey, renderMs, queuedMs };
 }
