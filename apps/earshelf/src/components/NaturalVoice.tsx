@@ -7,13 +7,22 @@ import { UpgradeNote } from './UpgradeNote';
 import { addToPodcast } from './PodcastCard';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { usePlan, useSetting } from '../hooks';
-import { downloadDocumentAudio, downloadStats, exportStatus, removeDownloads, startAudioExport, useCapabilities, useVoices as useServerVoices, type ExportStatus } from '../serverVoice';
+import { usePlan, usePlayer, useSetting } from '../hooks';
+import { downloadDocumentAudio, downloadStats, exportStatus, removeDownloads, startAudioExport, useCapabilities, useVoiceSpeed, useVoices as useServerVoices, type ExportStatus } from '../serverVoice';
 
 /**
  * The natural voice settings. In You it shows everything. Inside a book (`bookOnly`) the voice itself is NOT shown again, because it is the
  * same for every book and is chosen once in You: only what belongs to this one book (offline audio, the audiobook file) is.
  */
+/** What the measured voice speed means for smooth listening, in plain words. */
+function VoiceSpeedNote() {
+  const sp = useVoiceSpeed(); const pl = usePlayer();
+  if (sp.x === null) return <p className="hint">Voice speed is measured the first time a natural voice makes audio for you.</p>;
+  const rate = pl.rate; const headroom = sp.x / Math.max(0.5, rate);
+  const verdict = headroom >= 3 ? 'Very smooth: the voice is far ahead of you.' : headroom >= 1.5 ? 'Smooth: the voice stays ahead of you.' : headroom >= 1 ? `Tight at ${rate}×: the app keeps a deeper cushion, but short waits can still happen. A lower speed helps.` : `Slower than you listen at ${rate}×, so waits are likely. Listen a little slower, or choose Download for offline before a long session.`;
+  return <p className="hint" role="status">Your voice makes audio about {sp.x.toFixed(1)}× faster than real time. {verdict}{sp.queuedMs > 3000 ? ` The server was busy: parts waited ${Math.round(sp.queuedMs / 1000)} s for their turn.` : ''}</p>;
+}
+
 export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; bookOnly?: boolean }) {
   const user = useUser();
   const plan = usePlan();
@@ -91,6 +100,7 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
       <div className="row-end">
         <button className="btn" disabled={!voice || busy !== null} onClick={() => void preview()}><Play size={16} /> {busy === 'preview' ? 'Loading…' : 'Hear a sample'}</button>
       </div>
+      <VoiceSpeedNote />
       </>}
       {bookOnly && !on && <p className="hint">Turn on a natural voice in the You tab to download this book for offline listening or make an audiobook file.</p>}
       {docId && (
