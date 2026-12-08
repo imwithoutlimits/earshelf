@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, Highlighter, List, MoreVertical, Play, Search, Sli
 import { chapterFor, chapterStarts, searchDocument, cleanPages, listSections } from '@wells/core';
 import { utteranceSeconds } from '@wells/audio-player';
 import type { ReadingMode, Utterance, CleanupOptions } from '@wells/core';
+import { markLearningDay } from '../activitySync';
 import { db, queueSync, uid } from '../db';
 import { LiveWave } from '../components/LiveWave';
 import { MODE_LABELS, formatClock, loadIntoPlayer, player, useDocStyle, useHasFeature, useLook, useNarration, usePlayer, useUtterances } from '../hooks';
@@ -122,6 +123,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
     const now = Date.now();
     const id = uid();
     await db.annotations.add({ id, docId, kind, blockId: u.blockId, utteranceIndex: i, text: u.text, body, createdAt: now, updatedAt: now });
+    void markLearningDay(kind === 'bookmark' ? 'bookmark' : kind === 'highlight' ? 'highlight' : 'note', now);
     await queueSync(kind === 'bookmark' ? 'bookmarks' : kind === 'highlight' ? 'highlights' : 'notes', id);
   };
   const removeAnnotation = async (id: string) => { await db.annotations.update(id, { deletedAt: Date.now(), updatedAt: Date.now() }); await queueSync('annotations', id, 'delete'); };

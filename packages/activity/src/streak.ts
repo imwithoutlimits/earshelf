@@ -3,7 +3,7 @@ import { BADGES, REST_DAYS_PER_WEEK, type Badge } from './rules.ts';
 
 export interface Streak { count: number; atRisk: boolean; todayDone: boolean; restUsedThisWeek: number; restAvailable: number }
 
-/** The thread: consecutive listening days. One missed day per week is bridged by a rest day (it keeps the thread whole but does not add to the count).
+/** The thread: consecutive meaningful activity days. One missed day per week is bridged by a rest day (it keeps the thread whole but does not add to the count).
  *  Today not yet being done never breaks anything; it only makes the thread "at risk". */
 export function streakInfo(days: Iterable<string>, today: string, restPerWeek = REST_DAYS_PER_WEEK): Streak {
   const set = days instanceof Set ? (days as Set<string>) : new Set(days);

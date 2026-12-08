@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, weekStart, localDay, isDay, xpAward, levelFor, DAILY_XP_CAP, streakInfo, longestStreak, weeklyProgress, badgeStatus, insightFacts, insightText, cleanInsight, BADGES } from './index.ts';
+import { addDays, weekStart, localDay, isDay, xpAward, levelFor, DAILY_XP_CAP, streakInfo, longestStreak, weeklyProgress, badgeStatus, insightFacts, insightText, cleanInsight, BADGES, buildSummary } from './index.ts';
 
 test('day maths and time zones', () => {
   assert.equal(addDays('2026-10-31', 1), '2026-11-01'); assert.equal(weekStart('2026-10-09'), '2026-10-05'); assert.equal(weekStart('2026-10-11'), '2026-10-05');
@@ -42,4 +42,13 @@ test('weekly insight is computed from numbers and refuses shaming language', () 
   const t = insightText(f); assert.match(t, /3 days/); assert.match(t, /Morning/); assert.match(t, /1 more day reaches/);
   assert.match(insightText(insightFacts([], '2026-10-09', tz, 0, 5, 0)), /begin your thread again/);
   assert.equal(cleanInsight('You failed to listen this week and should have done more.'), null); assert.ok(cleanInsight(t));
+});
+
+test('the shared summary can count meaningful engagement days as well as listening days', () => {
+  const s = buildSummary({ today: '2026-10-09', tz: 'UTC', listenedDays: ['2026-10-07'], activeDays: ['2026-10-07', '2026-10-08', '2026-10-09'], xpTotal: 0, xpWeek: 0, target: 5, sessions: [] });
+  assert.equal(s.thread.count, 3);
+  assert.equal(s.thread.todayDone, true);
+  assert.equal(s.weekly.done, 3);
+  assert.equal(s.facts.activeDays, 3);
+  assert.match(s.insight.text, /engaged with Scripture on 3 days/);
 });

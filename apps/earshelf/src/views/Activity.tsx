@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bookmark, Download, Highlighter, StickyNote, Trash2 } from 'lucide-react';
+import { Bookmark, BookOpenCheck, BrainCircuit, Download, Highlighter, Layers, StickyNote, Trash2 } from 'lucide-react';
 import { mergeDays, minutesOf, secondsBetween, toCsv, toMarkdown, toReadwiseCsv, type ExportItem } from '@wells/core';
 import { DEFAULT_TARGET_DAYS, addDays, listenedDays, localDay, longestStreak, streakInfo, weekStart, weeklyProgress } from '@wells/activity';
 import { db, queueSync } from '../db';
 import { downloadAiResources, pruneExpiredAiResources } from '../aiResources';
+import { buildLearningActivity } from '../learningActivity';
+import { syncListening } from '../activitySync';
 import { apiGet, apiPost } from '../supabase';
 import { useSetting } from '../hooks';
 import { DocCard, useLibrary } from './Home';
@@ -30,52 +32,62 @@ async function exportAnnotations(format: 'md' | 'csv' | 'readwise') {
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const minutesText = (sec: number) => { const m = minutesOf(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
-/** Streak, this week and the weekly goal, worked out from the time listened on this device. */
+/** The learning thread includes meaningful progress, while the time tiles remain listening-only. */
 function Stats() {
   const local = useLiveQuery(() => db.listening.toArray(), [], []);
   const remote = useLiveQuery(() => db.remoteDays.toArray(), [], []);
-  // Time from every device the person listens on, plus whatever this device has not uploaded yet.
+  const progress = useLiveQuery(() => db.progress.toArray(), [], []);
+  const annotations = useLiveQuery(() => db.annotations.filter((a) => !a.deletedAt).toArray(), [], []);
+  const cards = useLiveQuery(() => db.cards.filter((c) => !c.deletedAt).toArray(), [], []);
+  const pendingLearning = useLiveQuery(() => db.settings.get('pendingLearningDays'), [], undefined);
+  // Listening time from every device, plus meaningful reading, saving and review actions.
   const rows = useMemo(() => mergeDays(local, remote), [local, remote]);
-  const finished = useLiveQuery(() => db.progress.filter((p) => p.completed).toArray(), [], []);
   const [target, setTarget] = useSetting<number>('weeklyTarget', DEFAULT_TARGET_DAYS);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const today = localDay(Date.now(), tz);
   const s = useMemo(() => {
-    const days = listenedDays(rows);
-    const thread = streakInfo(days, today);
+    const days = new Set(listenedDays(rows));
+    for (const r of remote) if (r.learningActive) days.add(r.day);
+    const pendingDays = Array.isArray(pendingLearning?.value) ? pendingLearning.value as Array<{ day?: string }> : [];
+    for (const item of pendingDays) if (typeof item.day === 'string') days.add(item.day);
+    for (const p of progress) if (p.index > 0 || p.completed) days.add(localDay(p.updatedAt, tz));
+    for (const a of annotations) days.add(localDay(a.createdAt, tz));
+    for (const c of cards) if (c.reps > 0 && c.updatedAt > c.createdAt) days.add(localDay(c.updatedAt, tz));
+    const activeDays = [...days];
+    const thread = streakInfo(activeDays, today);
     const start = weekStart(today);
     const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(start, i); return { day: d, seconds: secondsBetween(rows, d, d) }; });
     return {
-      thread, longest: Math.max(longestStreak(days), thread.count), weekly: weeklyProgress(days, today, target), week,
+      thread, longest: Math.max(longestStreak(activeDays), thread.count), weekly: weeklyProgress(activeDays, today, target), week,
       weekSeconds: week.reduce((n, d) => n + d.seconds, 0), todaySeconds: secondsBetween(rows, today, today), max: Math.max(60, ...week.map((d) => d.seconds)),
-      finishedWeek: finished.filter((p) => localDay(p.updatedAt, tz) >= start).length,
+      finishedWeek: progress.filter((p) => p.completed && localDay(p.updatedAt, tz) >= start).length,
     };
-  }, [rows, finished, today, target, tz]);
+  }, [rows, remote, pendingLearning, progress, annotations, cards, today, target, tz]);
   const { thread, weekly } = s;
-  const line = thread.todayDone ? 'You have listened today. Nice work.' : thread.count > 0 ? 'Listen for a minute today to keep your streak going.' : 'Listen for a minute today to start a streak.';
+  const line = thread.todayDone ? 'You made progress today. Nice work.' : thread.count > 0 ? 'Make a little progress today to keep your learning streak going.' : 'Make a little progress today to start a learning streak.';
   return (
     <>
-      <section className="streak" aria-label="Listening streak">
-        <p className="streak-num" aria-label={`${thread.count} day streak`}>{thread.count}</p>
+      <section className="streak" aria-label="Learning streak">
+        <p className="streak-num" aria-label={`${thread.count} day learning streak`}>{thread.count}</p>
         <div className="streak-text">
-          <h2 className="streak-label">day streak</h2>
+          <h2 className="streak-label">learning streak</h2>
           <p>{line}</p>
-          <p className="hint">A day counts after one minute of listening. One rest day a week keeps your streak.</p>
+          <p className="hint">A day counts when you move forward in a document, listen for a minute, save a passage or review a flashcard. One rest day a week keeps your streak.</p>
         </div>
       </section>
 
       <ul className="stat-tiles">
-        <li><span className="stat-num">{minutesText(s.todaySeconds)}</span><span className="stat-label">Today</span></li>
-        <li><span className="stat-num">{minutesText(s.weekSeconds)}</span><span className="stat-label">This week</span></li>
+        <li><span className="stat-num">{minutesText(s.todaySeconds)}</span><span className="stat-label">Listening today</span></li>
+        <li><span className="stat-num">{minutesText(s.weekSeconds)}</span><span className="stat-label">Listening this week</span></li>
         <li><span className="stat-num">{s.finishedWeek}</span><span className="stat-label">Finished this week</span></li>
         <li><span className="stat-num">{s.longest}</span><span className="stat-label">Longest streak</span></li>
       </ul>
 
       <section className="week" aria-label="This week">
         <div className="week-head">
-          <h2 className="sub">This week</h2>
+          <h2 className="sub">Weekly learning goal</h2>
           <label className="goal">Goal
-            <select value={target} onChange={(e) => setTarget(Number(e.target.value))} aria-label="Days to listen each week">
+            <select value={target} onChange={(e) => setTarget(Number(e.target.value))} aria-label="Days to learn each week">
               {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'day' : 'days'} a week</option>)}
             </select>
           </label>
@@ -84,14 +96,15 @@ function Stats() {
           {s.week.map((d, i) => {
             const isToday = d.day === today;
             return (
-              <li key={d.day} className={[isToday ? 'today' : '', d.day > today ? 'future' : '', weekly.doneDays[i] ? 'done' : ''].filter(Boolean).join(' ')} aria-label={`${DAY_NAMES[i]}: ${d.seconds ? minutesText(d.seconds) : 'no listening'}${weekly.doneDays[i] ? ', counted' : ''}`}>
+              <li key={d.day} className={[isToday ? 'today' : '', d.day > today ? 'future' : '', weekly.doneDays[i] ? 'done' : ''].filter(Boolean).join(' ')} aria-label={`${DAY_NAMES[i]}: ${d.seconds ? minutesText(d.seconds) + ' listening' : 'no listening'}${weekly.doneDays[i] ? ', learning day counted' : ''}`}>
                 <span className="bar-col" aria-hidden><span style={{ height: `${Math.max(d.seconds ? 8 : 3, (d.seconds / s.max) * 100)}%` }} /></span>
                 <span className="bar-day" aria-hidden>{DAY_NAMES[i][0]}</span>
               </li>
             );
           })}
         </ul>
-        <p className="hint" role="status">{weekly.met ? `Goal reached: ${weekly.done} of ${target} days.` : `${weekly.done} of ${target} days so far.${weekly.reachable ? '' : ' A fresh week starts on Monday.'}`}</p>
+        <p className="hint" role="status">{weekly.met ? `Learning goal reached: ${weekly.done} of ${target} days.` : `${weekly.done} of ${target} learning days so far.${weekly.reachable ? '' : ' A fresh week starts on Monday.'}`}</p>
+        <p className="hint">Bars show listening time; the goal also counts reading progress, saved passages and flashcard practice.</p>
       </section>
     </>
   );
@@ -101,9 +114,14 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
   const lib = useLibrary();
   const anns = useLiveQuery(() => db.annotations.filter((a) => !a.deletedAt).toArray(), [], []);
   const resources = useLiveQuery(() => db.aiResources.orderBy('createdAt').reverse().toArray(), [], []);
+  const progressRows = useLiveQuery(() => db.progress.toArray(), [], []);
+  const cards = useLiveQuery(() => db.cards.filter((c) => !c.deletedAt).toArray(), [], []);
+  const pendingLearning = useLiveQuery(() => db.settings.get('pendingLearningDays'), [], undefined);
+  const listeningRows = useLiveQuery(() => db.listening.toArray(), [], []);
+  const remoteListeningRows = useLiveQuery(() => db.remoteDays.toArray(), [], []);
   const [expandedBooks, setExpandedBooks] = useState<Set<string>>(new Set());
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
-  useEffect(() => { void pruneExpiredAiResources(); }, []);
+  useEffect(() => { void pruneExpiredAiResources(); void syncListening(); }, []);
   useEffect(() => {
     let live = true;
     const syncRemoteResources = async () => {
@@ -135,6 +153,7 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
   const titles = new Map(lib.map((l) => [l.doc.id, l.doc.title]));
   const docs = lib.map((l) => l.doc);
   const recent = lib.filter((l) => l.doc.lastPlayedAt).sort((a, b) => (b.doc.lastPlayedAt ?? 0) - (a.doc.lastPlayedAt ?? 0)).slice(0, 8);
+  const learning = useMemo(() => buildLearningActivity({ docs: lib.map((l) => l.doc), progress: progressRows, annotations: anns, resources, cards, listening: listeningRows, remoteDays: remoteListeningRows }), [lib, progressRows, anns, resources, cards, listeningRows, remoteListeningRows]);
   const annGroups = useMemo(() => {
     const groups = new Map<string, typeof anns>();
     for (const a of [...anns].sort((x, y) => y.createdAt - x.createdAt)) groups.set(a.docId, [...(groups.get(a.docId) ?? []), a]);
@@ -169,6 +188,20 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
     <section className="page">
       <header className="page-head"><h1>Activity</h1></header>
       <Stats />
+      <section className="learning-overview" aria-labelledby="learning-overview-title">
+        <div className="row-end activity-section-head"><h2 className="sub grow" id="learning-overview-title">Your learning, at a glance</h2><span className="hint">Beyond listening time</span></div>
+        <ul className="learning-tiles">
+          <li><BookOpenCheck size={18} /><strong>{learning.completed}</strong><span>Documents finished</span></li>
+          <li><BrainCircuit size={18} /><strong>{learning.reviewed}</strong><span>Cards practised</span></li>
+          <li><Bookmark size={18} /><strong>{learning.saved}</strong><span>Knowledge saved</span></li>
+          <li><Layers size={18} /><strong>{learning.resources}</strong><span>AI resources</span></li>
+        </ul>
+        <h3 className="sub">Recent learning</h3>
+        {learning.entries.length === 0 ? <div className="empty"><p>As you finish books, save useful passages and review flashcards, your learning history will appear here.</p></div> : <ol className="learning-timeline">{learning.entries.map((e) => <li key={e.id}>
+          <span className="learning-dot" aria-hidden="true" /><div className="grow"><strong>{e.title}</strong><p>{e.detail}</p></div>
+          <div className="learning-entry-actions"><time>{new Date(e.at).toLocaleDateString()}</time>{e.docId && <button className="chip" style={{ minHeight: 44 }} onClick={() => onOpen(e.docId!, e.blockId)}>Open</button>}</div>
+        </li>)}</ol>}
+      </section>
       <DueCard onReview={onReview} />
       <h2 className="sub">Recently played</h2>
       {recent.length === 0 ? <div className="empty"><p>Documents you listen to will show up here.</p></div> : (

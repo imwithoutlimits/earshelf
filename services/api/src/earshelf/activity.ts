@@ -23,8 +23,27 @@ export function checkReport(body: Json, now: number): Checked {
   return { ok: true, day: body.day, seconds };
 }
 
+
+const LEARNING_KINDS = new Set(['reading', 'document_completed', 'bookmark', 'highlight', 'note', 'flashcard_review']);
+export type LearningDayChecked = { ok: true; day: string; kind: string } | { ok: false; message: string };
+/** Validates metadata-only learning activity reports from a device. */
+export function checkLearningDay(body: Json, now: number): LearningDayChecked {
+  const tz = typeof body.tz === 'string' && validTimeZone(body.tz) ? body.tz : 'UTC';
+  const today = localDay(now, tz);
+  if (!isDay(body.day) || body.day < addDays(today, -REPORT_WINDOW_DAYS) || body.day > addDays(today, 1)) return { ok: false, message: 'That day is outside the days that can be reported.' };
+  if (typeof body.kind !== 'string' || !LEARNING_KINDS.has(body.kind)) return { ok: false, message: 'That learning activity type is not supported.' };
+  return { ok: true, day: body.day, kind: body.kind };
+}
+
 export function earshelfActivityRoutes({ limit, bad }: Deps): Record<string, Route> {
   return {
+    'POST /v1/earshelf/learning-day': { auth: true, run: async (c) => {
+      limit(`e-learn:${c.user.id}`, 600, 3600_000);
+      const r = checkLearningDay(c.body, Date.now());
+      if (!r.ok) throw bad(r.message);
+      await rest('rpc/record_learning_day', { method: 'POST', body: { p_user: c.user.id, p_product: 'earshelf', p_day: r.day } });
+      return { ok: true };
+    } },
     'POST /v1/earshelf/activity': { auth: true, run: async (c) => {
       limit(`e-act:${c.user.id}`, 600, 3600_000);
       const r = checkReport(c.body, Date.now());

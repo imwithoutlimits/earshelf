@@ -55,6 +55,7 @@ test('starting, completing days, and finishing: user-paced journeys open every d
   assert.equal(again, s, 'completing twice changes nothing');
   for (const d of [1, 2, 4, 5, 6, 7]) s = completeDay(s, peace, 'e1', d, { now: NOW + d, localDate: '2026-12-07' });
   assert.equal(s.enrolments[0].status, 'completed'); assert.ok(s.enrolments[0].completedAt);
+  assert.deepEqual(Object.keys(s.enrolments[0].completedAtByDay ?? {}).map(Number).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(journeyProgress(s.enrolments[0], peace), { done: 7, total: 7, fraction: 1 });
   assert.equal(enrolmentFor(s, peace.id), undefined, 'a finished journey is not "under way"');
   const second = startJourney(s, peace, { now: NOW + 99, localDate: '2026-12-20', id: 'e3' });
@@ -105,4 +106,6 @@ test('days between local dates, and reading odd saved data safely', () => {
   assert.deepEqual(readJourneys(null), emptyJourneys());
   const r = readJourneys({ enrolments: [{ id: 'a', journeyId: 'j', status: 'active', completedDays: [3, 1, 3, -1, 'x', 2.5], startDate: '2026-12-01', startedAt: 1, contentVersion: 1, updatedAt: 1 }, 7, null] });
   assert.deepEqual(r.enrolments[0].completedDays, [1, 3]); assert.equal(r.enrolments.length, 1);
+  const timed = readJourneys({ enrolments: [{ id: 'b', journeyId: 'j', status: 'active', completedDays: [1, 2], startDate: '2026-12-01', startedAt: 1, contentVersion: 1, updatedAt: 1, completedAtByDay: { 1: 10, 2: 'bad', 3: 30, 0: 40 } }] });
+  assert.deepEqual(timed.enrolments[0].completedAtByDay, { 1: 10 });
 });

@@ -1,7 +1,7 @@
 // Deciding which reminder, if any, to send a person right now. Pure, so it can be tested without a server or a clock.
 //
 // The aim is a few notifications that bring someone back, not a stream that makes them switch notifications off:
-//  - never more than 3 a day, never at night, never once they have listened today;
+//  - never more than 3 a day, never at night, never once they have made progress today;
 //  - morning "daily read", a midday "continue where you left off", and an evening "your streak is at risk" (only when there is a streak to protect);
 //  - fewer and then none as a person stays away: 3 a day, then 2, then 1, then stop after two weeks until they return.
 
@@ -16,6 +16,8 @@ export interface NotifyInput {
   tz: string;
   prefs: NotifyPrefs;
   listenedToday: boolean;
+  /** Any meaningful learning action today. Falls back to listenedToday for older callers. */
+  activeToday?: boolean;
   /** Current streak in days; 0 when there is none. */
   streak: number;
   /** The book they were in the middle of, if any. */
@@ -63,7 +65,7 @@ const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd
 
 /** The one notification that is due right now, or null. Meant to be asked every few minutes. */
 export function planNotification(i: NotifyInput): Planned | null {
-  if (i.listenedToday) return null;
+  if (i.activeToday ?? i.listenedToday) return null;
   const { minutes, day } = localClock(i.now, i.tz);
   if (minutes >= QUIET_FROM || minutes < QUIET_UNTIL) return null;
   if (i.sentToday.length >= Math.min(MAX_PER_DAY, dailyAllowance(i.daysIdle))) return null;
@@ -79,7 +81,7 @@ export function planNotification(i: NotifyInput): Planned | null {
     return {
       kind: 'streak', tag: 'earshelf-streak', url,
       title: `Your ${i.streak}-day streak ends tonight`,
-      body: variant ? 'One minute of listening keeps it going.' : book ? `One minute of "${clip(book.title)}" keeps it going.` : 'One minute of listening keeps it going.',
+      body: variant ? 'A small learning step keeps it going.' : book ? `A little more of "${clip(book.title)}" keeps it going.` : 'Read, listen or review a flashcard to keep it going.',
     };
   }
   if (i.prefs.continue && !has('continue') && book && minutes >= morning + 300 && minutes < morning + 570) {

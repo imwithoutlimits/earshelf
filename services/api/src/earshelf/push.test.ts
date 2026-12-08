@@ -32,7 +32,7 @@ test('VAPID settings are only used when all three are present and the subject is
 });
 
 /** A small fake database and push service for running a whole round. */
-function world(over: { payload?: Partial<StoredPush>; days?: Array<{ day: string; seconds: number }>; logged?: Array<{ payload: { kind: string; day: string } }>; sendResult?: { ok: true } | { ok: false; gone: boolean; status: number }; now?: number } = {}) {
+function world(over: { payload?: Partial<StoredPush>; days?: Array<{ day: string; seconds: number; learning_active?: boolean }>; logged?: Array<{ payload: { kind: string; day: string } }>; sendResult?: { ok: true } | { ok: false; gone: boolean; status: number }; now?: number } = {}) {
   const payload: StoredPush = { sub: SUB, tz: 'Africa/Lagos', prefs: { daily: true, continue: true, streak: true, time: '08:00' }, since: '2026-10-10', updatedAt: '2026-10-14T10:00:00Z', book: BOOK, next: null, ...over.payload };
   const calls: Array<{ path: string; method: string; body?: unknown }> = [];
   const sentMsgs: unknown[] = [];
@@ -60,11 +60,13 @@ test('a round sends the morning reminder with the book and records that it was s
   assert.deepEqual((log!.body as { payload: unknown }).payload, { kind: 'daily', day: '2026-10-15', tag: 'earshelf-daily' });
 });
 
-test('nothing is sent if it was already sent today, after listening, at night, or after weeks away', async () => {
+test('nothing is sent if it was already sent today, after learning activity, at night, or after weeks away', async () => {
   const already = world({ logged: [{ payload: { kind: 'daily', day: '2026-10-15' } }] });
   assert.equal((await runPushRound(already.deps)).sent, 0);
   const listened = world({ days: [{ day: '2026-10-15', seconds: 300 }] });
   assert.equal((await runPushRound(listened.deps)).sent, 0);
+  const readToday = world({ days: [{ day: '2026-10-15', seconds: 0, learning_active: true }] });
+  assert.equal((await runPushRound(readToday.deps)).sent, 0, 'a canonical learning day keeps the learning streak');
   const night = world({ now: Date.parse('2026-10-15T22:30:00Z') }); // 23:30 in Lagos
   assert.equal((await runPushRound(night.deps)).sent, 0);
   assert.equal(night.calls.some((c) => c.path.startsWith('activity_days')), false, 'it should not even look people up at night');
