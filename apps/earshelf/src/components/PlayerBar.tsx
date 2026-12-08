@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward, SkipForward as Skip } from 'lucide-react';
+import { ListMusic, ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward, SkipForward as Skip } from 'lucide-react';
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
 import { useState, type CSSProperties } from 'react';
 import type { SleepSetting } from '@wells/audio-player';
 import { db, queueSync, uid } from '../db';
+import { openQueueSheet } from '../queueStore';
 import { Sheet } from './Sheet';
 import { NaturalVoice } from './NaturalVoice';
 import { LiveWave } from './LiveWave';
@@ -117,6 +118,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
           <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
           <p className="fp-section">{s.sectionTitle}</p>
+          <button className="link-btn fp-queue" onClick={openQueueSheet}><ListMusic size={16} aria-hidden /> Listening queue</button>
           <LiveWave items={player.getItems()} className="fp-wave" />
           <p className="fp-line reading">{s.utterance?.text}</p>
           {s.error && <p role="alert" className="error-text">{s.error}</p>}
