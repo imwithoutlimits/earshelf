@@ -12,6 +12,9 @@ import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
 import { SoundscapeHost } from './components/Soundscape';
+import { QueueChoiceSheet } from './components/QueueChoiceSheet';
+import { activeItems, currentItem } from '@wells/core';
+import { installQueueAdvance, setQueueStarter, useQueue, useQueueNotice } from './queue';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
@@ -113,6 +116,13 @@ export default function App() {
 
   const open = (docId: string, blockId?: string) => setReader({ docId, blockId });
   const startListening = (docId: string) => { setReader(null); setStarting(docId); setFullPlayer(true); };
+  // The listening queue starts books through here, and a finished book hands over to the next one without popping the player open.
+  const queue = useQueue(); const notice = useQueueNotice();
+  const [choice, setChoice] = useState<string | null>(null);
+  useEffect(() => { setQueueStarter((id, o) => { setReader(null); setStarting(id); if (o.open) setFullPlayer(true); }); installQueueAdvance(); return () => setQueueStarter(null); }, []);
+  // Starting some other book while a queue is lined up: ask, so the person's queue is never changed by surprise.
+  const waiting = activeItems(queue).some((i) => i.status === 'queued');
+  const requestStart = (docId: string) => { if (waiting && currentItem(queue)?.docId !== docId) setChoice(docId); else startListening(docId); };
   // A reminder tapped while the app is already open arrives as a message from the service worker.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -163,7 +173,7 @@ export default function App() {
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => setReader(null)} onOpenPlayer={() => setFullPlayer(true)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
-            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={startListening} startingId={starting} onImport={() => setImporting(true)} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
+            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={() => setImporting(true)} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
             {view === 'wells' && <Wells onOpen={open} />}
             {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
             {view === 'settings' && <Settings />}
@@ -172,6 +182,8 @@ export default function App() {
       </main>
 
       <SoundscapeHost />
+      {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
+      {notice && <p className="toast" role="status">{notice}</p>}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
 
