@@ -35,7 +35,7 @@ export interface AnnotationRecord {
 /** Time spent listening on one local day. Kept on this device only; it feeds the Activity streak. */
 export interface ListeningRecord { day: string; seconds: number; updatedAt: number; /** the part of `seconds` the server already has */ pushed?: number }
 /** What the server holds for each day, across all of the person's devices. A cache for the Activity screen. */
-export interface RemoteDayRecord { day: string; seconds: number }
+export interface RemoteDayRecord { day: string; seconds: number; learningActive?: boolean }
 export interface PronRecord { id: string; term: string; say: string; docId?: string }
 /** Pending changes to push to Supabase once sync is wired. Local writes never wait on the network. */
 export interface OutboxRecord { id?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }

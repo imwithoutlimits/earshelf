@@ -281,3 +281,20 @@ h1 { letter-spacing: -.01em; }
 .rec-row-exiting { opacity: 0; transform: translateX(28px); max-height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
 .rec-row { max-height: 280px; }
 .ai-resource-expanded { white-space: pre-wrap; max-height: 50vh; overflow: auto; }
+
+/* Learning activity: a compact record of progress beyond listening minutes. */
+.learning-overview { margin-top: 22px; }
+.learning-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 0; margin: 10px 0 18px; list-style: none; }
+.learning-tiles li { min-height: 92px; display: grid; grid-template-columns: 22px 1fr; grid-template-rows: auto auto; align-content: center; gap: 2px 8px; padding: 12px; border-radius: var(--r-md); background: var(--surface-2); }
+.learning-tiles li svg { grid-row: 1 / span 2; color: var(--color-accent); align-self: center; }
+.learning-tiles strong { font-size: 1.35rem; line-height: 1.1; }
+.learning-tiles span { font-size: .78rem; color: var(--color-text-muted); }
+.learning-timeline { list-style: none; padding: 0; margin: 8px 0 0; }
+.learning-timeline li { display: flex; align-items: flex-start; gap: 10px; padding: 12px 2px; border-bottom: 1px solid var(--color-border); }
+.learning-timeline li:last-child { border-bottom: 0; }
+.learning-dot { width: 9px; height: 9px; flex: none; margin: 6px 2px 0; border-radius: 50%; background: var(--color-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.learning-timeline strong { font-size: .92rem; }
+.learning-timeline p { margin: 3px 0 0; color: var(--color-text-muted); font-size: .82rem; }
+.learning-entry-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none; }
+.learning-entry-actions time { color: var(--color-text-muted); font-size: .72rem; white-space: nowrap; }
+@media (min-width: 620px) { .learning-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

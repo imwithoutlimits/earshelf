@@ -21,8 +21,9 @@ test('morning with nothing in progress suggests an unstarted book, then an empty
   assert.match(planNotification(base({ lastBook: null, nextBook: { id: 'n1', title: 'Why Sleep Matters', minutes: 22 } }))!.body, /Start "Why Sleep Matters"/);
   assert.match(planNotification(base({ lastBook: null }))!.body, /Add an article/);
 });
-test('never once they have listened today, never at night, never before 7', () => {
+test('never once they have learned today, never at night, never before 7', () => {
   assert.equal(planNotification(base({ listenedToday: true })), null);
+  assert.equal(planNotification(base({ activeToday: true })), null);
   for (const h of [22, 23, 3, 6]) assert.equal(planNotification(base({ now: at(h, 10), streak: 9 })), null, `hour ${h}`);
 });
 test('midday continue only after the morning slot, and only with a book in progress', () => {

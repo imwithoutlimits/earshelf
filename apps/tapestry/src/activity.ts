@@ -3,6 +3,7 @@ import { api, supabase } from './api';
 import { uid } from '@wells/offline';
 import { buildSummary, listenedDays, localDay, xpAward, isXpKind, DEFAULT_TARGET_DAYS, type XpKind, type Session } from '@wells/activity';
 import { getSetting } from './db';
+import { readJourneys } from '@wells/scripture';
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const today = () => localDay(Date.now(), tz());
@@ -26,12 +27,16 @@ export async function logListen(seconds: number, wellName?: string) {
 const daySeconds = async (day: string) => (await db.listens.where('day').equals(day).toArray()).reduce((n, l) => n + l.seconds, 0);
 
 export async function summary() {
-  const [events, listens, target] = await Promise.all([db.events.toArray(), db.listens.toArray(), getSetting<number>('targetDays', DEFAULT_TARGET_DAYS)]);
+  const [events, listens, target, journeySetting] = await Promise.all([db.events.toArray(), db.listens.toArray(), getSetting<number>('targetDays', DEFAULT_TARGET_DAYS), getSetting<unknown>('journeys', null)]);
   const byDay = new Map<string, number>(); listens.forEach((l) => byDay.set(l.day, (byDay.get(l.day) ?? 0) + l.seconds));
   const t = today(); const weekAgo = Date.now() - 8 * 86_400_000;
   const sessions: Session[] = listens.filter((l) => l.at >= weekAgo).map((l) => ({ ts: l.at, seconds: l.seconds, wellName: l.wellName }));
   const from = (() => { const d = new Date(`${t}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
-  return { ...buildSummary({ today: t, tz: tz(), listenedDays: listenedDays([...byDay].map(([day, seconds]) => ({ day, seconds }))), xpTotal: events.reduce((n, e) => n + e.amount, 0), xpWeek: events.filter((e) => e.day >= from).reduce((n, e) => n + e.amount, 0), target, sessions }), weekEvents: events.filter((e) => e.day >= from) };
+  const listened = listenedDays([...byDay].map(([day, seconds]) => ({ day, seconds })));
+  const journeys = readJourneys(journeySetting);
+  const journeyDays = journeys.enrolments.flatMap((e) => [...(Number.isFinite(Date.parse(`${e.startDate}T00:00:00Z`)) ? [e.startDate] : []), ...Object.values(e.completedAtByDay ?? {}).filter((at) => Number.isFinite(at) && at > 0).map((at) => localDay(at, tz()))]);
+  const activeDays = [...new Set([...listened, ...events.map((e) => e.day), ...journeyDays])];
+  return { ...buildSummary({ today: t, tz: tz(), listenedDays: listened, activeDays, xpTotal: events.reduce((n, e) => n + e.amount, 0), xpWeek: events.filter((e) => e.day >= from).reduce((n, e) => n + e.amount, 0), target, sessions }), weekEvents: events.filter((e) => e.day >= from) };
 }
 
 let flushing = false;

@@ -86,16 +86,19 @@ export async function runPushRound(d: RoundDeps): Promise<{ users: number; sent:
       const p = latest.payload;
       const clock = localClock(now, p.tz);
       if (clock.minutes >= QUIET_FROM || clock.minutes < QUIET_UNTIL) continue; // nothing is sent at night, so do not even look
+      const since = addDays(clock.day, -60);
       const [days, logged] = await Promise.all([
-        d.rest<Array<{ day: string; seconds: number }>>(`activity_days?select=day,seconds&user_id=eq.${userId}&product=eq.${PRODUCT}&day=gte.${addDays(clock.day, -60)}`),
+        d.rest<Array<{ day: string; seconds: number; learning_active?: boolean }>>(`activity_days?select=day,seconds,learning_active&user_id=eq.${userId}&product=eq.${PRODUCT}&day=gte.${since}`),
         d.rest<Array<{ payload: { kind?: string; day?: string } }>>(`notifications?select=payload&user_id=eq.${userId}&product=eq.${PRODUCT}&kind=eq.push_sent&created_at=gte.${new Date(now - 36 * 3600_000).toISOString()}`),
       ]);
-      const listened = listenedDays(days ?? []);
-      const streak = streakInfo(listened, clock.day);
-      const last = [...listened].sort().at(-1);
+      const activeDays = new Set(listenedDays(days ?? []));
+      for (const row of days ?? []) if (row.learning_active) activeDays.add(row.day);
+      const active = [...activeDays];
+      const streak = streakInfo(active, clock.day);
+      const last = active.sort().at(-1);
       const anchor = [last, p.since].filter((x): x is string => !!x).sort().at(-1) ?? clock.day;
       const planned = planNotification({
-        now, tz: p.tz, prefs: p.prefs ?? DEFAULT_NOTIFY, listenedToday: streak.todayDone || listened.includes(clock.day), streak: streak.count,
+        now, tz: p.tz, prefs: p.prefs ?? DEFAULT_NOTIFY, listenedToday: listenedDays(days ?? []).includes(clock.day), activeToday: streak.todayDone || activeDays.has(clock.day), streak: streak.count,
         lastBook: p.book, nextBook: p.next,
         sentToday: (logged ?? []).filter((x) => x.payload?.day === clock.day).map((x) => x.payload.kind as NotifyKind),
         daysIdle: daysBetween(anchor, clock.day),

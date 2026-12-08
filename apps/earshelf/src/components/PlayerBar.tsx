@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBac
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
 import { useState, type CSSProperties } from 'react';
 import type { SleepSetting } from '@wells/audio-player';
+import { markLearningDay } from '../activitySync';
 import { db, queueSync, uid } from '../db';
 import { Sheet } from './Sheet';
 import { NaturalVoice } from './NaturalVoice';
@@ -76,6 +77,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
     const now = Date.now();
     const id = uid();
     await db.annotations.add({ id, docId: s.documentId, kind: 'bookmark', blockId: s.utterance.blockId, utteranceIndex: s.index, text: s.utterance.text, createdAt: now, updatedAt: now });
+    void markLearningDay('bookmark', now);
     await queueSync('bookmarks', id);
   };
 

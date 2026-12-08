@@ -114,6 +114,8 @@ export interface Enrolment {
   contentVersion: number;
   attempt: number; startDate: string; startedAt: number;
   status: EnrolmentStatus; completedDays: number[]; updatedAt: number; completedAt?: number;
+  /** Local timestamps for each completed day, used for private activity history and streak continuity. */
+  completedAtByDay?: Record<number, number>;
 }
 export interface JourneyState { v: 1; enrolments: Enrolment[] }
 export const emptyJourneys = (): JourneyState => ({ v: 1, enrolments: [] });
@@ -127,7 +129,13 @@ export function readJourneys(v: unknown): JourneyState {
   const o = (v && typeof v === 'object' ? v : {}) as { enrolments?: unknown };
   const list = Array.isArray(o.enrolments) ? o.enrolments : [];
   const enrolments = list.filter((e): e is Enrolment => !!e && typeof e.id === 'string' && typeof e.journeyId === 'string' && Array.isArray(e.completedDays) && typeof e.status === 'string')
-    .map((e) => ({ ...e, completedDays: [...new Set(e.completedDays.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b), attempt: e.attempt || 1 }));
+    .map((e) => {
+      const completedDays = [...new Set(e.completedDays.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+      const rawTimes = e.completedAtByDay && typeof e.completedAtByDay === 'object' ? e.completedAtByDay as Record<string, unknown> : {};
+      const completedAtByDay: Record<number, number> = {};
+      for (const [day, at] of Object.entries(rawTimes)) if (completedDays.includes(Number(day)) && Number.isInteger(Number(day)) && Number.isFinite(at) && Number(at) > 0) completedAtByDay[Number(day)] = Number(at);
+      return { ...e, completedDays, ...(Object.keys(completedAtByDay).length ? { completedAtByDay } : {}), attempt: e.attempt || 1 };
+    });
   return { v: 1, enrolments };
 }
 
@@ -154,7 +162,7 @@ export function completeDay(s: JourneyState, def: JourneyDefinition, enrolmentId
     if (e.status !== 'active' || e.completedDays.includes(day) || !availableDays(e, def, o.localDate).includes(day)) return e;
     const done = [...e.completedDays, day].sort((a, b) => a - b);
     const finished = def.days.every((d) => done.includes(d.dayNumber));
-    return { ...e, completedDays: done, updatedAt: o.now, status: finished ? 'completed' : 'active', completedAt: finished ? o.now : undefined };
+    return { ...e, completedDays: done, completedAtByDay: { ...(e.completedAtByDay ?? {}), [day]: o.now }, updatedAt: o.now, status: finished ? 'completed' : 'active', completedAt: finished ? o.now : undefined };
   });
 }
 export const pauseJourney = (s: JourneyState, id: string, now: number) => change(s, id, (e) => (e.status === 'active' ? { ...e, status: 'paused', updatedAt: now } : e));

@@ -9,7 +9,7 @@ import { usePlanInfo } from '@wells/billing/src/react.tsx';
 import { planStore } from './billing';
 import { localDay } from '@wells/activity';
 import { nextProgress } from '@wells/core';
-import { syncListeningSoon } from './activitySync';
+import { syncListeningSoon, markLearningDay } from './activitySync';
 import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
 
@@ -19,7 +19,10 @@ player.onProgress = (docId, index, completed) => {
   const total = player.getSnapshot().length;
   void db.progress.get(docId).then((prev) => {
     const next = nextProgress(prev, { index, total, completed });
-    return next ? db.progress.put({ docId, ...next, updatedAt: Date.now() }) : undefined;
+    if (!next) return;
+    const at = Date.now();
+    void markLearningDay(completed ? 'document_completed' : 'reading', at);
+    return db.progress.put({ docId, ...next, updatedAt: at });
   });
   void db.docs.update(docId, { lastPlayedAt: Date.now() });
   void queueSync('playback_progress', docId);

@@ -3,7 +3,7 @@ export type XpKind = keyof typeof XP;
 export const isXpKind = (k: unknown): k is XpKind => typeof k === 'string' && k in XP;
 /** XP is for capturing and organising Scripture. A daily cap stops farming, and each action only counts once per passage per day. */
 export const DAILY_XP_CAP = 100;
-/** A listen counts toward the thread once the day's listening reaches this many seconds. */
+/** Listening alone counts toward a thread after this many seconds; other meaningful activity can also count. */
 export const LISTEN_MIN_SECONDS = 60;
 export const DEFAULT_TARGET_DAYS = 5;
 export const REST_DAYS_PER_WEEK = 1;

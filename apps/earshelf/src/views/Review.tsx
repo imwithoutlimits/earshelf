@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Layers, Trash2 } from 'lucide-react';
 import { isWeak, pickDue, previewInterval, schedule } from '@wells/core';
 import type { Grade } from '@wells/core';
+import { markLearningDay } from '../activitySync';
 import { db, type CardRecord } from '../db';
 
 const GRADES: Array<{ g: Grade; label: string }> = [{ g: 'again', label: 'Again' }, { g: 'hard', label: 'Hard' }, { g: 'good', label: 'Good' }, { g: 'easy', label: 'Easy' }];
@@ -40,7 +41,9 @@ export function Review({ onClose, onOpen }: { onClose: () => void; onOpen: (docI
   const grade = async (g: Grade) => {
     if (!card || !queue) return;
     const next = schedule(card, g);
-    await db.cards.update(card.id, { ...next, updatedAt: Date.now() });
+    const reviewedAt = Date.now();
+    await db.cards.update(card.id, { ...next, updatedAt: reviewedAt });
+    void markLearningDay('flashcard_review', reviewedAt);
     setQueue(g === 'again' ? [...queue.slice(1), card.id] : queue.slice(1)); // forgotten cards come back once more this session
     setDone((n) => n + 1); setShown(false);
   };

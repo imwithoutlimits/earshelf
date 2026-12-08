@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkReport, REPORT_WINDOW_DAYS } from './activity.ts';
+import { checkLearningDay, checkReport, REPORT_WINDOW_DAYS } from './activity.ts';
 
 const NOW = Date.parse('2026-10-15T12:00:00Z');
 
@@ -25,4 +25,13 @@ test('the person\'s time zone decides what today is, and a made-up zone falls ba
   assert.equal(checkReport({ day: '2026-10-16', seconds: 60, tz: 'Africa/Lagos' }, lateUtc).ok, true);
   assert.equal(checkReport({ day: '2026-10-17', seconds: 60, tz: 'Africa/Lagos' }, lateUtc).ok, true); // one day ahead is tolerated
   assert.equal(checkReport({ day: '2026-10-15', seconds: 60, tz: 'Not/AZone' }, NOW).ok, true);
+});
+
+
+test('metadata-only learning days accept allowlisted actions within the offline window', () => {
+  assert.deepEqual(checkLearningDay({ day: '2026-10-15', kind: 'reading', tz: 'UTC' }, NOW), { ok: true, day: '2026-10-15', kind: 'reading' });
+  assert.equal(checkLearningDay({ day: '2026-10-14', kind: 'flashcard_review', tz: 'UTC' }, NOW).ok, true);
+  assert.equal(checkLearningDay({ day: '2026-09-14', kind: 'reading', tz: 'UTC' }, NOW).ok, false);
+  assert.equal(checkLearningDay({ day: '2026-10-15', kind: 'private-note-content', tz: 'UTC' }, NOW).ok, false);
+  assert.equal(checkLearningDay({ day: '2026-10-15', kind: 'reading', tz: 'UTC', text: 'private text' }, NOW).ok, true);
 });
