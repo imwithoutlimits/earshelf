@@ -20,22 +20,22 @@ const wpm = (rate: number) => 2.5 * rate; // words per second at normal speed, a
 const words = (t: string) => Math.max(1, t.trim().split(/\s+/).length);
 
 // ---- the person's voice choices, for everything: passages, wells, the player ----
-export interface VoicePrefs { mode: 'natural' | 'device'; style: 'single' | 'dramatized'; voice: string }
-let prefs: VoicePrefs = { mode: 'natural', style: 'single', voice: '' };
+export interface VoicePrefs { mode: 'natural' | 'device'; style: 'single' | 'dramatized'; voice: string; /** Which voice engine: '' is Kokoro, the standard one. */ engine: string }
+let prefs: VoicePrefs = { mode: 'natural', style: 'single', voice: '', engine: '' };
 const prefSubs = new Set<() => void>();
 export const voicePrefs = (): VoicePrefs => prefs;
 export const usePrefs = (): VoicePrefs => useSyncExternalStore((f) => { prefSubs.add(f); return () => { prefSubs.delete(f); }; }, voicePrefs);
 /** Kept in memory so a tap can start the voice at once: browsers only allow sound to start inside the tap itself. */
 export async function loadVoicePrefs(): Promise<void> {
-  const [mode, style, voice, rate] = await Promise.all([getSetting<string>('voiceMode', 'natural'), getSetting<string>('voiceStyle', 'single'), getSetting<string>('voice', ''), getSetting<number>('rate', 0.9)]);
-  prefs = { mode: mode === 'device' ? 'device' : 'natural', style: style === 'dramatized' ? 'dramatized' : 'single', voice: typeof voice === 'string' ? voice : '' };
+  const [mode, style, voice, rate, engine] = await Promise.all([getSetting<string>('voiceMode', 'natural'), getSetting<string>('voiceStyle', 'single'), getSetting<string>('voice', ''), getSetting<number>('rate', 0.9), getSetting<string>('voiceEngine', '')]);
+  prefs = { mode: mode === 'device' ? 'device' : 'natural', style: style === 'dramatized' ? 'dramatized' : 'single', voice: typeof voice === 'string' ? voice : '', engine: typeof engine === 'string' ? engine : '' };
   if (typeof rate === 'number' && rate >= MIN_RATE && rate <= MAX_RATE) player.initRate(rate);
   prefSubs.forEach((f) => f());
 }
 export async function saveVoicePrefs(p: Partial<VoicePrefs>): Promise<void> {
   prefs = { ...prefs, ...p };
   prefSubs.forEach((f) => f());
-  await Promise.all([setSetting('voiceMode', prefs.mode), setSetting('voiceStyle', prefs.style), setSetting('voice', prefs.voice)]);
+  await Promise.all([setSetting('voiceMode', prefs.mode), setSetting('voiceStyle', prefs.style), setSetting('voice', prefs.voice), setSetting('voiceEngine', prefs.engine)]);
 }
 
 // ---- one audio element for every natural-voice part ----
@@ -61,7 +61,7 @@ export function unlockAudio() {
 }
 
 interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url: string; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -82,8 +82,8 @@ function whyNot(e: unknown): string {
 const fail = (code: string, message = code) => Object.assign(new Error(message), { code });
 
 /** The slowest and fastest listening speed. A chosen speed is kept exactly (it used to be limited to 1.3x). */
-export const MIN_RATE = 0.5, MAX_RATE = 3;
-export const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+export const MIN_RATE = 0.5, MAX_RATE = 2;
+export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
@@ -139,7 +139,7 @@ class Player {
   // ---- the natural voice ----
   /** Where each verse sits in the text (so the highlight follows the voice word by word) and a place to keep the audio parts as they arrive. */
   private prepare(it: QItem): Promise<Nat> {
-    const key = `${it.key}|${prefs.style}|${prefs.voice}|${it.text.length}`;
+    const key = `${it.key}|${prefs.style}|${prefs.engine}|${prefs.voice}|${it.text.length}`;
     let p = prepared.get(key);
     if (!p) {
       p = (async () => {
@@ -147,7 +147,7 @@ class Player {
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         const ps = await loadPassage(it.key, trId).catch(() => null);
         const offsets = ps && ps.text === it.text ? verseOffsets(ps.verses) : null;
-        return { my: 0, key: it.key, trId, style: prefs.style, voice: prefs.voice, text: it.text, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
+        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
@@ -165,7 +165,7 @@ class Player {
   private fetchPart(n: Nat, i: number): Promise<NPart> {
     let p = n.parts.get(i);
     if (!p) {
-      const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined });
+      const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
       p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
       n.parts.set(i, p); p.catch(() => n.parts.delete(i));
       // Keep the audio itself ready in memory, so starting a part never waits on the network. If this fails the web address still works.

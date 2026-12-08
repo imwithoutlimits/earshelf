@@ -121,8 +121,11 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       if (!NARRATION_TRANSLATIONS.includes(translation)) throw new HttpError(403, 'not_narratable', 'Natural voice reading is only available for the World English Bible, King James Version and American Standard Version.');
       const key = chosenRefs([String(c.body.ref ?? '')])[0]; const ref = key ? parseRefKey(key) : null;
       if (!key || !ref) throw bad('Choose a passage to listen to.');
-      const engine = engineFor('kokoro', c.user.id);
-      if (!engine) throw new HttpError(503, 'voice_unavailable', 'The natural voice is not switched on for this server.');
+      // Kokoro is for everyone. The other open-source engines (and "Auto") are part of Plus and Pro.
+      const wanted = String(c.body.provider ?? '') || 'kokoro';
+      if (wanted !== 'kokoro') requireFeature(plan, 'natural_tts');
+      const engine = engineFor(wanted, c.user.id);
+      if (!engine) throw new HttpError(wanted === 'kokoro' ? 503 : 404, 'voice_unavailable', wanted === 'kokoro' ? 'The natural voice is not switched on for this server.' : 'That voice engine is not available.');
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
       const rows = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
       if (!rows.length) throw new HttpError(404, 'no_text', 'That passage is not loaded in this translation.');
@@ -130,7 +133,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       const idx = Number(c.body.chunk ?? 0);
       if (!Number.isInteger(idx) || idx < 0 || idx >= parts.length) throw bad('That part does not exist.');
       const dramatized = c.body.mode === 'dramatized';
-      if (dramatized) requireFeature(plan, 'dramatized_audio');
+      if (dramatized) { requireFeature(plan, 'dramatized_audio'); if (engine.id !== 'kokoro') throw bad('Dramatized reading uses the Kokoro voices. Choose Kokoro, or One voice.'); }
       const voices = await engine.listVoices();
       const voice = pickVoice(voices, c.body.voice);
       if (!voice) throw new HttpError(503, 'voice_unavailable', 'The natural voice has no voices available right now.');

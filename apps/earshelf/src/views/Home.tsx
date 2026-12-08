@@ -13,6 +13,7 @@ import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
 import { FitText } from '../components/FitText';
 import { QueueCard, RecoveryCard } from '../components/HomeCards';
+import { HelpSheet } from '../components/HelpSheet';
 import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 
@@ -100,7 +101,7 @@ function ShareBox({ title, sourceUrl }: { title: string; sourceUrl?: string }) {
   );
 }
 
-export function WellPicker({ docId, onClose, tagSuggestions = [] }: { docId: string; onClose: () => void; tagSuggestions?: string[] }) {
+export function WellPicker({ docId, onClose, tagSuggestions = [], onHelp }: { docId: string; onClose: () => void; tagSuggestions?: string[]; onHelp?: (docId: string) => void }) {
   const plan = usePlan();
   const wells = useLiveQuery(() => db.wells.filter((w) => w.kind !== 'smart').toArray(), [], []);
   const items = useLiveQuery(() => db.wellItems.where('docId').equals(docId).toArray(), [docId], []);
@@ -132,6 +133,7 @@ export function WellPicker({ docId, onClose, tagSuggestions = [] }: { docId: str
         <div className="row-end start">
           <button className="btn" onClick={() => { void queueAdd(docId); onClose(); }}><ListPlus size={16} aria-hidden /> Add to queue</button>
           <button className="btn" onClick={() => { void queuePlayNext(docId); onClose(); }}>Play next</button>
+          {onHelp && <button className="btn" onClick={() => onHelp(docId)}>Help me understand</button>}
         </div>
         <h3 className="sub">Details</h3>
         <div className="stack">
@@ -262,6 +264,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   // Press and hold a book to start choosing several; then tap more, and add them all to a well in one go.
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [helpFor, setHelpFor] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const selecting = selected !== null;
   useBackLayer(selecting, () => setSelected(null));
@@ -334,7 +337,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       )}
       {choosing && selected && <ChooseWellSheet docIds={[...selected]} onClose={() => setChoosing(false)} onDone={(m) => { setChoosing(false); setSelected(null); setNote(m); }} />}
       {note && <p className="toast" role="status">{note}</p>}
-      {menuFor && <WellPicker docId={menuFor} onClose={() => setMenuFor(null)} tagSuggestions={tags.map((t) => t.tag)} />}
+      {menuFor && <WellPicker docId={menuFor} onClose={() => setMenuFor(null)} tagSuggestions={tags.map((t) => t.tag)} onHelp={(id) => { setMenuFor(null); setHelpFor(id); }} />}
+      {helpFor && <HelpSheet docId={helpFor} onClose={() => setHelpFor(null)} />}
     </section>
   );
 }

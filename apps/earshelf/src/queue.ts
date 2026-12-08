@@ -10,7 +10,8 @@ import { player } from './hooks';
  * so they are kept on this device first and follow the person between devices with the other synced settings: the newest change wins
  * as a whole, it is never half-merged. No new table is needed.
  */
-const QUEUE_KEY = 'listeningQueue', RECOVERY_KEY = 'recoveryState';
+export const QUEUE_KEY = 'listeningQueue';
+const RECOVERY_KEY = 'recoveryState';
 
 export const useQueue = (): ListeningQueue => readQueue(useLiveQuery(() => getSetting<unknown>(QUEUE_KEY, null), [], null));
 export const useRecoveryState = (): RecoveryState => readRecovery(useLiveQuery(() => getSetting<unknown>(RECOVERY_KEY, null), [], null));

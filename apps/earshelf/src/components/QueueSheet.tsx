@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDown, ArrowUp, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import { activeItems, queueSummary, type SmartMode } from '@wells/core';
 import { db } from '../db';
 import { formatDuration } from '../hooks';
@@ -45,23 +45,29 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
         <>
           <p className="hint" role="status">{sum.count} {sum.count === 1 ? 'item' : 'items'} · about {formatDuration(sum.minutes * 60)}</p>
           <button className="btn primary wide" onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" aria-hidden /> {q.currentId ? 'Continue the queue' : 'Play the queue'}</button>
-          <ol className="queue-list">
+          <ol className="queue-grid" aria-label="Queued books">
             {items.map((it, k) => {
               const d = byId.get(it.docId);
               const playing = it.id === q.currentId;
+              const pr = pm.get(it.docId);
+              const left = d ? formatDuration(d.durationMin * 60 * (1 - (pr?.completed ? 1 : pr?.total ? pr.index / Math.max(1, pr.total - 1) : 0))) : '';
               return (
-                <li key={it.id} className={playing ? 'queue-row playing' : it.status === 'unavailable' ? 'queue-row off' : 'queue-row'}>
-                  <button className="queue-main" disabled={it.status === 'unavailable'} onClick={() => { void queueStart(it.id); onClose(); }} aria-label={d ? `Play ${d.title} now` : 'Unavailable item'}>
-                    {d ? <DocCover doc={d} className="queue-cover" /> : <span className="queue-cover" aria-hidden />}
-                    <span className="queue-text">
-                      <span className="queue-title">{d?.title ?? 'Removed document'}</span>
-                      <span className="queue-sub">{it.status === 'unavailable' ? it.note ?? 'Not available' : playing ? 'Playing now' : d ? `${formatDuration(d.durationMin * 60 * (1 - (pm.get(d.id)?.completed ? 1 : pm.get(d.id)?.total ? (pm.get(d.id)!.index / Math.max(1, pm.get(d.id)!.total - 1)) : 0)))} left` : ''}</span>
+                <li key={it.id} className={playing ? 'queue-tile playing' : it.status === 'unavailable' ? 'queue-tile off' : 'queue-tile'}>
+                  <button className="queue-tile-main" disabled={it.status === 'unavailable'} onClick={() => { void queueStart(it.id); onClose(); }} aria-label={d ? `Play ${d.title} now` : 'Unavailable item'}>
+                    <span className="queue-tile-art">
+                      {d ? <DocCover doc={d} /> : <span className="cover" aria-hidden />}
+                      <span className="queue-num" aria-hidden>{k + 1}</span>
+                      {playing && <span className="queue-badge">Playing</span>}
                     </span>
+                    <span className="queue-tile-title">{d?.title ?? 'Removed document'}</span>
+                    <span className="queue-tile-sub">{it.status === 'unavailable' ? it.note ?? 'Not available' : left ? `${left} left` : ''}</span>
                   </button>
-                  {it.status === 'unavailable' && d && <button className="icon-btn" onClick={() => void queueRetry(it.id)} aria-label={`Try ${d.title} again`}><RotateCcw size={18} /></button>}
-                  <button className="icon-btn" disabled={k === 0} onClick={() => void queueMove(it.id, -1)} aria-label={`Move ${d?.title ?? 'item'} up`}><ArrowUp size={18} /></button>
-                  <button className="icon-btn" disabled={k === items.length - 1} onClick={() => void queueMove(it.id, 1)} aria-label={`Move ${d?.title ?? 'item'} down`}><ArrowDown size={18} /></button>
-                  <button className="icon-btn" onClick={() => void queueRemove(it.id)} aria-label={`Remove ${d?.title ?? 'item'} from the queue`}><X size={18} /></button>
+                  <span className="queue-tile-tools">
+                    <button className="icon-btn small" disabled={k === 0} onClick={() => void queueMove(it.id, -1)} aria-label={`Move ${d?.title ?? 'item'} earlier`}><ArrowLeft size={16} /></button>
+                    {it.status === 'unavailable' && d ? <button className="icon-btn small" onClick={() => void queueRetry(it.id)} aria-label={`Try ${d.title} again`}><RotateCcw size={16} /></button> : null}
+                    <button className="icon-btn small" onClick={() => void queueRemove(it.id)} aria-label={`Remove ${d?.title ?? 'item'} from the queue`}><X size={16} /></button>
+                    <button className="icon-btn small" disabled={k === items.length - 1} onClick={() => void queueMove(it.id, 1)} aria-label={`Move ${d?.title ?? 'item'} later`}><ArrowRight size={16} /></button>
+                  </span>
                 </li>
               );
             })}

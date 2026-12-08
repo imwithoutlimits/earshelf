@@ -4,11 +4,14 @@ import '@fontsource-variable/newsreader/index.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './styles.css';
 import './modern.css';
+import { registerSW } from 'virtual:pwa-register';
 import { ErrorBoundary } from '@wells/ui';
 import { App } from './App';
 import { reportError } from './monitor';
 import { installLockScreen } from './lockscreen';
 
 installLockScreen();
+// Without this the app only picked up a new version on the second open. Now it looks right away, again every 30 minutes and whenever it comes back to the front, and reloads itself once the new version is ready.
+registerSW({ immediate: true, onRegisteredSW: (_url, reg) => { if (!reg) return; const check = () => void reg.update().catch(() => {}); setInterval(check, 30 * 60_000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); }); } });
 
 createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary appName="tapestry" onError={(e, w, x) => reportError(e, w, x)}><App /></ErrorBoundary></StrictMode>);

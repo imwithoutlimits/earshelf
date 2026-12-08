@@ -42,3 +42,38 @@
 .opt { border-radius: 14px; }
 .play.lg { box-shadow: 0 10px 26px color-mix(in srgb, var(--acc) 38%, transparent); }
 .bar, .bar > i { height: 6px; }
+
+/* ---------- smaller, aligned, one line where it fits ---------- */
+body { font-size: 15px; }
+.h1 { font-size: 28px; line-height: 1.1; }
+.verse { font-size: clamp(22px, 6.4vw, 28px); }
+.sec .b, .sec > .b { font-size: 16px; }
+.label { font-size: 12px; }
+.sm { font-size: 13px; }
+.item .t, .item .well-name { font-size: 15px; }
+.well-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.item .grow { min-width: 0; }
+.item { min-height: 64px; }
+.item .sm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-size: 13px; min-height: 36px; padding: 0 12px; }
+.btn { font-size: 14px; min-height: 42px; padding: 0 16px; }
+.btn.big { font-size: 16px; min-height: 50px; }
+
+/* a row of equal choices that always stays on one line, centred */
+.seg-row { display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; }
+.seg-row .pill { flex: 1 1 0; min-width: 0; padding: 0 2px; min-height: 38px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* toolbars (choosing wells or passages) stay on one line */
+[role="toolbar"] { flex-wrap: nowrap !important; gap: 8px; align-items: center; }
+[role="toolbar"] .btn { font-size: 14px; min-height: 40px; padding: 0 14px; white-space: nowrap; }
+[role="toolbar"] .b { font-size: 15px; white-space: nowrap; }
+
+/* drop-downs in the listening card */
+.field-sm { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.field-sm select { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--soft); color: var(--ink); font-size: 15px; }
+
+/* a vault you can open looks like something to tap: tinted, outlined in the accent colour, with an arrow */
+.vt-open { position: relative; background: color-mix(in srgb, var(--acc) 16%, var(--surf)) !important; border: 1.5px solid var(--acc) !important; padding-right: 44px !important; cursor: pointer; }
+.vt-open::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-52%); font-size: 28px; line-height: 1; color: var(--acc); }
+.vt-open strong { font-size: 16px; }
+.vt-open:active { filter: brightness(1.08); }
