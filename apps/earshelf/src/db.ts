@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { CleanupOptions, CleanupReport, ParsedDocument, ReadingMode, SourceType } from '@wells/core';
+import type { AiResourceRecord } from './aiResources';
 
 export interface DocRecord {
   id: string;
@@ -58,6 +59,7 @@ class EarshelfDb extends Dexie {
   cards!: Table<CardRecord, string>;
   listening!: Table<ListeningRecord, string>;
   remoteDays!: Table<RemoteDayRecord, string>;
+  aiResources!: Table<AiResourceRecord, string>;
   constructor() {
     super('earshelf');
     this.version(1).stores({
@@ -74,6 +76,7 @@ class EarshelfDb extends Dexie {
     this.version(2).stores({ audio: 'key, docId' });
     this.version(3).stores({ cards: 'id, docId, dueAt' });
     this.version(4).stores({ listening: 'day', remoteDays: 'day' });
+    this.version(5).stores({ aiResources: 'id, docId, kind, status, createdAt, expiresAt' });
   }
 }
 export const db = new EarshelfDb();

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
-import { NEW_CARD_STATE } from '@wells/core';
-import { db, uid } from '../db';
+import { db } from '../db';
+import { launchAiResource, saveGeneratedCards } from '../aiResources';
 import { ApiError, apiPost } from '../supabase';
 import { ensureDocumentSynced } from '../sync';
 import { askLibrary } from '../semantic';
@@ -24,7 +24,6 @@ const ACTIONS: Array<{ id: HelpAction; label: string; hint: string }> = [
   { id: 'concepts', label: 'What to remember', hint: '5 key ideas, saved for review' },
   { id: 'compare', label: 'Compare with another', hint: 'Needs Pro' },
 ];
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
  * "Help me understand": one place to turn what you are reading into understanding and something to review.
@@ -53,34 +52,40 @@ export function HelpSheet({ docId, initial, onClose, onJump }: { docId: string; 
     reset(); setBusy(id);
     try {
       await ensureDocumentSynced(doc.id);
-      const ask = async (title: string, q: string) => setAnswer({ title, data: await apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question: q }) });
-      if (id === 'explain') await ask('In plain language', `Explain ${scopeText} in simple, plain language for someone new to it.`);
-      else if (id === 'keypoints') await ask('Key takeaways', `What are the most important takeaways from ${scopeText}? Give a short list.`);
-      else if (id === 'example') await ask('Practical examples', `Give two or three practical examples of how the ideas in ${scopeText} can be applied.`);
-      else if (id === 'questions') setQuestions((await apiPost<{ questions: Question[] }>('/v1/ai/quiz', { documentId: doc.id, count: 5, ...(section ? { sectionId: section } : {}) })).questions);
-      else if (id === 'cards' || id === 'concepts') setCards({ title: id === 'cards' ? 'Flashcards' : 'What to remember', items: (await apiPost<{ cards: Card[] }>('/v1/ai/quiz', { documentId: doc.id, kind: 'flashcards', count: id === 'cards' ? 8 : 5, ...(section ? { sectionId: section } : {}) })).cards });
-      else if (id === 'compare') {
-        const b = docs.find((d) => d.id === other);
-        if (!b) { setError('Choose a document to compare with.'); return; }
-        const data = await askLibrary(`Compare “${doc.title}” and “${b.title}”. Where do they agree, where do they differ, and what does each add?`);
-        setAnswer({ title: `${doc.title} and ${b.title}`, data: { found: data.found, answer: data.answer, citations: data.citations.map((c) => ({ blockId: c.blockId, snippet: c.snippet, sectionTitle: c.sectionTitle, documentTitle: c.documentTitle })) } });
-      }
+      const ask = async (title: string, q: string) => ({ title, data: await apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question: q }) });
+      const task = async () => {
+        if (id === 'explain') return { type: 'answer' as const, value: await ask('In plain language', `Explain ${scopeText} in simple, plain language for someone new to it.`) };
+        if (id === 'keypoints') return { type: 'answer' as const, value: await ask('Key takeaways', `What are the most important takeaways from ${scopeText}? Give a short list.`) };
+        if (id === 'example') return { type: 'answer' as const, value: await ask('Practical examples', `Give two or three practical examples of how the ideas in ${scopeText} can be applied.`) };
+        if (id === 'questions') { const response = await apiPost<{ questions: Question[]; generationId?: string }>('/v1/ai/quiz', { documentId: doc.id, count: 5, ...(section ? { sectionId: section } : {}) }); return { type: 'questions' as const, value: response.questions, generationId: response.generationId }; }
+        if (id === 'cards' || id === 'concepts') { const response = await apiPost<{ cards: Card[]; generationId?: string }>('/v1/ai/quiz', { documentId: doc.id, kind: 'flashcards', count: id === 'cards' ? 8 : 5, ...(section ? { sectionId: section } : {}) }); return { type: 'cards' as const, title: id === 'cards' ? 'Flashcards' : 'What to remember', value: response.cards, generationId: response.generationId }; }
+        if (id === 'compare') {
+          const b = docs.find((d) => d.id === other);
+          if (!b) throw new Error('Choose a document to compare with.');
+          const data = await askLibrary(`Compare “${doc.title}” and “${b.title}”. Where do they agree, where do they differ, and what does each add?`, [doc.id, b.id]);
+          return { type: 'answer' as const, value: { title: `${doc.title} and ${b.title}`, data: { found: data.found, answer: data.answer, citations: data.citations.map((c) => ({ blockId: c.blockId, snippet: c.snippet, sectionTitle: c.sectionTitle, documentTitle: c.documentTitle })) } } };
+        }
+        throw new Error('That learning action is not available.');
+      };
+      const title = ACTIONS.find((a) => a.id === id)?.label ?? 'Learning resource';
+      await launchAiResource({ docId: doc.id, title, kind: id === 'questions' ? 'quiz' : id === 'cards' || id === 'concepts' ? 'flashcards' : 'help', prompt: `${id}${section ? ` · ${secTitle}` : ''}` }, task, {
+        onComplete: (result) => {
+          if (result.type === 'answer') setAnswer(result.value);
+          else if (result.type === 'questions') setQuestions(result.value);
+          else { setCards({ title: result.title, items: result.value }); void saveGeneratedCards(doc.id, result.value).then((n) => setNote(`Generated and automatically saved ${n} new cards for spaced review. The resource is also in Activity for 90 days.`)); }
+          if (result.type !== 'cards') setNote('Saved automatically in Activity. You can close this sheet while generation runs.');
+        },
+        onError: (e) => setError(e.message),
+      });
+      setNote('Generating in the background. You can close this sheet and continue using Earshelf; the result will appear in Activity when ready.');
     } catch (e) { setError(e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
     finally { setBusy(null); }
   };
   // Opened from the end-of-book offer with an action already chosen: run it once.
   const [started, setStarted] = useState(false);
-  if (doc && initial && !started && initial !== 'compare') { setStarted(true); void go(initial); }
+  useEffect(() => { if (doc && initial && !started && initial !== 'compare') { setStarted(true); void go(initial); } }, [doc?.id, initial, started]);
 
-  const saveCards = async (items: Card[]) => {
-    if (!doc) return;
-    const have = new Set((await db.cards.where('docId').equals(doc.id).toArray()).filter((c) => !c.deletedAt).map((c) => norm(c.front)));
-    const fresh = items.filter((c) => !have.has(norm(c.front)));
-    const now = Date.now();
-    if (fresh.length) await db.cards.bulkAdd(fresh.map((c) => ({ id: uid(), docId: doc.id, front: c.front, back: c.back, blockId: c.blockId, ...NEW_CARD_STATE(now), createdAt: now, updatedAt: now })));
-    const skipped = items.length - fresh.length;
-    setNote(fresh.length ? `Saved ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'}. They are due now, in your review.${skipped ? ` ${skipped} already saved, so skipped.` : ''}` : 'These are already saved, so nothing was added.');
-  };
+
 
   return (
     <Sheet onClose={onClose} label="Help me understand" className="help-sheet">
@@ -115,7 +120,7 @@ export function HelpSheet({ docId, initial, onClose, onJump }: { docId: string; 
             <div className="card stack">
               <h3 className="sub">{cards.title}</h3>
               <ul className="card-preview">{cards.items.map((c, i) => <li key={i}><strong>{c.front}</strong><span>{c.back}</span></li>)}</ul>
-              <button className="btn primary" onClick={() => void saveCards(cards.items)}>Save {cards.items.length} for review</button>
+              <p className="ok-text">These cards were automatically saved to spaced review and will remain there until you delete them.</p>
             </div>
           )}
         </>

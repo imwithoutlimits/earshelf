@@ -43,18 +43,19 @@ export function QueueCard() {
 
 const GROUP_LABEL: Record<RecoveryGroup | 'snoozed', string> = { in_progress: 'In progress', almost_done: 'Almost done', not_started: 'Not started', stale: 'Picked up a while ago', snoozed: 'Snoozed' };
 
-function RecRow({ rec, title, author, doc, onContinue, big }: { rec: Recommendation; title: string; author?: string; doc: Parameters<typeof DocCover>[0]['doc']; onContinue: () => void; big?: boolean }) {
+function RecRow({ rec, title, author, doc, onContinue, onQueueStart, onQueued, big }: { rec: Recommendation; title: string; author?: string; doc: Parameters<typeof DocCover>[0]['doc']; onContinue: () => void; onQueueStart?: (docId: string) => void; onQueued?: (docId: string) => void; big?: boolean }) {
   const q = useQueue();
+  const [exiting, setExiting] = useState(false);
   const queued = activeItems(q).some((i) => i.docId === rec.docId);
   return (
-    <li className={big ? 'rec-row big' : 'rec-row'}>
+    <li className={`${big ? 'rec-row big' : 'rec-row'}${exiting ? ' rec-row-exiting' : ''}`}>
       <DocCover doc={doc} className="rec-cover" />
       <div className="rec-body">
         <p className="rec-title">{title}</p>
         <p className="rec-reason">{rec.reason}{author ? ` · ${author}` : ''}</p>
         <div className="rec-actions">
           <button className="chip primary" onClick={() => { player.prime(); onContinue(); }}><Play size={14} fill="currentColor" aria-hidden /> Continue</button>
-          <button className="chip" disabled={queued} onClick={() => void queueAdd(rec.docId)}>{queued ? 'In queue' : 'Add to queue'}</button>
+          <button className="chip" disabled={queued} onClick={() => { if (exiting) return; void queueAdd(rec.docId); if (onQueued) { setExiting(true); onQueueStart?.(rec.docId); window.setTimeout(() => onQueued(rec.docId), 230); } }}>{queued ? 'In queue' : 'Add to queue'}</button>
           <button className="chip" onClick={() => void recoverySnooze(rec.docId, WEEK)} aria-label={`Snooze ${title} for a week`}>Snooze</button>
           <button className="icon-btn small" onClick={() => void recoveryDismiss(rec.docId)} aria-label={`Stop suggesting ${title}`}><X size={16} /></button>
         </div>
@@ -65,9 +66,13 @@ function RecRow({ rec, title, author, doc, onContinue, big }: { rec: Recommendat
 
 /** "Pick up where you left off": one main suggestion and a few more, each with the reason, and a way to see them all. No AI, and nothing to feel bad about. */
 export function RecoveryCard({ excludeId, onContinue }: { excludeId?: string; onContinue: (docId: string) => void }) {
-  const { docs, progress } = useLib(); const rs = useRecoveryState();
+  const { docs, progress } = useLib(); const rs = useRecoveryState(); const q = useQueue();
   const [all, setAll] = useState(false);
-  const recs = useMemo(() => rankRecovery(docs, progress, rs, Date.now(), { exclude: excludeId ? new Set([excludeId]) : undefined }), [docs, progress, rs, excludeId]);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const queuedIds = useMemo(() => new Set(activeItems(q).map((i) => i.docId)), [q]);
+  const hiddenQueued = [...queuedIds].filter((id) => !leaving.has(id));
+  const recs = useMemo(() => rankRecovery(docs, progress, rs, Date.now(), { exclude: new Set([...(excludeId ? [excludeId] : []), ...removed, ...hiddenQueued]) }), [docs, progress, rs, excludeId, removed, hiddenQueued.join('|')]);
   const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
   if (!recs.length) return null;
   const top = recs.slice(0, 3);
@@ -75,7 +80,7 @@ export function RecoveryCard({ excludeId, onContinue }: { excludeId?: string; on
     <>
       <section className="rec-card" aria-label="Pick up where you left off">
         <div className="rec-head"><h2 className="sub">Pick up where you left off</h2><button className="link-btn" onClick={() => setAll(true)}>See all {recs.length}</button></div>
-        <ul className="rec-list">{top.map((r, k) => { const d = byId.get(r.docId)!; return <RecRow key={r.docId} rec={r} title={d.title} author={d.author} doc={d} big={k === 0} onContinue={() => onContinue(r.docId)} />; })}</ul>
+        <ul className="rec-list">{top.map((r, k) => { const d = byId.get(r.docId)!; return <RecRow key={r.docId} rec={r} title={d.title} author={d.author} doc={d} big={k === 0} onContinue={() => onContinue(r.docId)} onQueueStart={(id) => setLeaving((prev) => new Set(prev).add(id))} onQueued={(id) => { setRemoved((prev) => new Set(prev).add(id)); setLeaving((prev) => { const next = new Set(prev); next.delete(id); return next; }); }} />; })}</ul>
       </section>
       {all && <RecoverySheet onClose={() => setAll(false)} onContinue={(id) => { setAll(false); onContinue(id); }} />}
     </>

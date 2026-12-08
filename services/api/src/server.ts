@@ -68,8 +68,10 @@ async function aiRun<T>(c: Ctx, feature: Feature, kind: string, fn: (ai: NonNull
   const doc = await loadDocument(c.user.id, docId(c.body));
   try {
     const out = await fn(ai, doc);
-    void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } }).catch(() => {});
-    return out;
+    try {
+      const saved = await rest<Array<{ id: string }>>('ai_generations?select=id', { method: 'POST', prefer: 'return=representation', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } });
+      return Object.assign({}, out as object, { generationId: saved[0]?.id }) as T;
+    } catch (e) { console.error('Could not persist AI generation', e); return out; }
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(502, 'ai_failed', e instanceof Error ? e.message : 'The AI request failed.');
@@ -168,6 +170,26 @@ const routes: Record<string, Route> = {
     });
   } },
 
+  'GET /v1/ai/resources': { auth: true, run: async (c) => {
+    const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    // Keep generated learning material for 90 days. This cleanup is scoped to the signed-in user and Earshelf only.
+    await rest(`ai_generations?user_id=eq.${c.user.id}&product=eq.earshelf&created_at=lt.${encodeURIComponent(cutoff)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    const rows = await rest<Array<{ id: string; kind: string; input_ref: { documentId?: string; documentIds?: string[] } | null; output: unknown; created_at: string }>>(
+      `ai_generations?user_id=eq.${c.user.id}&product=eq.earshelf&created_at=gte.${encodeURIComponent(cutoff)}&select=id,kind,input_ref,output,created_at&order=created_at.desc&limit=150`,
+    );
+    return rows.map((r) => {
+      const citations = (r.output as { citations?: Array<{ documentId?: string }> } | null)?.citations ?? [];
+      const documentId = typeof r.input_ref?.documentId === 'string' ? r.input_ref.documentId : r.input_ref?.documentIds?.find((id) => UUID.test(id)) ?? citations.find((c) => typeof c.documentId === 'string')?.documentId;
+      return { ...r, input_ref: { ...(r.input_ref ?? {}), ...(documentId ? { documentId } : {}) } };
+    }).filter((r) => typeof r.input_ref?.documentId === 'string');
+  } },
+  'POST /v1/ai/resources/delete': { auth: true, run: async (c) => {
+    const id = String(c.body.id ?? '');
+    if (!UUID.test(id)) throw bad('Missing or invalid resource id.');
+    await rest(`ai_generations?id=eq.${id}&user_id=eq.${c.user.id}&product=eq.earshelf`, { method: 'DELETE', prefer: 'return=minimal' });
+    return { ok: true };
+  } },
+
   'POST /v1/ai/summary': { auth: true, run: (c) => {
     const kind = String(c.body.kind ?? '');
     if (!isSummaryKind(kind)) throw bad('Unknown summary type.');
@@ -229,8 +251,10 @@ const routes: Record<string, Route> = {
       const ids = [...new Set(hits.map((h) => h.documentId))].filter((i) => /^[0-9a-f-]{36}$/i.test(i));
       const rows = ids.length ? await rest<Array<{ id: string; title: string }>>(`documents?user_id=eq.${c.user.id}&id=in.(${ids.join(',')})&select=id,title`) : [];
       const out = await askLibrary(ai, hits, new Map(rows.map((r) => [r.id, r.title])), question);
-      void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind: 'library-ask', provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { question: question.slice(0, 200) }, output: out } }).catch(() => {});
-      return out;
+      try {
+        const saved = await rest<Array<{ id: string }>>('ai_generations?select=id', { method: 'POST', prefer: 'return=representation', body: { user_id: c.user.id, product: 'earshelf', kind: 'library-ask', provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { question: question.slice(0, 200), documentIds: Array.isArray(c.body.documentIds) ? c.body.documentIds.filter((id): id is string => typeof id === 'string' && UUID.test(id)).slice(0, 5) : [] }, output: out } });
+        return Object.assign({}, out, { generationId: saved[0]?.id });
+      } catch (e) { console.error('Could not persist library AI generation', e); return out; }
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(502, 'ai_failed', e instanceof Error ? e.message : 'The AI request failed.');
@@ -347,6 +371,18 @@ async function readBody(req: IncomingMessage, max = 2_000_000): Promise<string> 
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** Purges Earshelf AI learning outputs after 90 days; spaced-review cards live in a separate table and are untouched. */
+function startAiGenerationSweeper() {
+  const sweep = () => {
+    const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    void rest(`ai_generations?product=eq.earshelf&created_at=lt.${encodeURIComponent(cutoff)}`, { method: 'DELETE', prefer: 'return=minimal' })
+      .catch((e) => console.error('AI resource retention cleanup failed', e));
+  };
+  sweep();
+  const timer = setInterval(sweep, 24 * 60 * 60_000);
+  timer.unref?.();
+}
+
 function cors(req: IncomingMessage, res: ServerResponse) {
   const o = req.headers.origin;
   if (o && (config.allowedOrigins.includes('*') || config.allowedOrigins.includes(o))) {
@@ -415,6 +451,7 @@ createServer(async (req, res) => {
 }).listen(config.port, () => console.log(`wells api (earshelf + tapestry) listening on ${config.port}`));
 logStartupReport();
 startPodcastSweeper();
+startAiGenerationSweeper();
 startPushScheduler();
 startAdminTracking();
 

@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Copy, Square, Volume2 } from 'lucide-react';
 import { ApiError, apiPost } from '../supabase';
-import { NEW_CARD_STATE } from '@wells/core';
-import { db, uid } from '../db';
+import { saveGeneratedCards, launchAiResource } from '../aiResources';
 import { ensureDocumentSynced } from '../sync';
 import { useUser } from '../auth';
 import { player } from '../hooks';
@@ -32,16 +31,25 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
   const [speaking, setSpeaking] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true); setError(null);
-    try { await ensureDocumentSynced(doc.id); await fn(); }
-    catch (e) { setError(e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
+  const run = async <T,>(title: string, resourceKind: 'summary' | 'answer' | 'quiz' | 'flashcards', prompt: string, task: () => Promise<T>, onComplete: (value: T) => void, autoSaveCards = false) => {
+    setBusy(true); setError(null); setSaved('Preparing your learning resource…');
+    try {
+      await ensureDocumentSynced(doc.id);
+      await launchAiResource({ docId: doc.id, title, kind: resourceKind, prompt }, task, {
+        onComplete: (value) => {
+          onComplete(value);
+          setSaved(autoSaveCards ? 'Generated and saved. Flashcards are ready in spaced review and this resource is in Activity for 90 days.' : 'Saved automatically in Activity. You can close this panel while generation runs.');
+          if (autoSaveCards) void saveGeneratedCards(doc.id, (value as any).cards ?? []);
+        },
+        onError: (e) => setError(e.message),
+      });
+      setSaved('Generating in the background. You can close this panel or keep using Earshelf; the result will appear in Activity when ready.');
+    } catch (e) { setError(e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong. Try again.'); }
     finally { setBusy(false); }
   };
   const saveCards = async (items: Array<{ front: string; back: string; blockId: string }>) => {
-    const now = Date.now();
-    await db.cards.bulkAdd(items.map((c) => ({ id: uid(), docId: doc.id, front: c.front, back: c.back, blockId: c.blockId, ...NEW_CARD_STATE(now), createdAt: now, updatedAt: now })));
-    setSaved(`Saved ${items.length} ${items.length === 1 ? 'card' : 'cards'} for review. Find them under Home or Activity.`);
+    const count = await saveGeneratedCards(doc.id, items);
+    setSaved(`Saved ${count} new ${count === 1 ? 'card' : 'cards'} for review. Find them under Home or Activity.`);
   };
   const questionToCard = (q: Question) => {
     const L = 'ABCD';
@@ -76,7 +84,7 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
         <>
           <div className="inline-form">
             <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Summary type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-            <button className="btn primary" disabled={busy} onClick={() => void run(async () => setSummary(await apiPost<Summary>('/v1/ai/summary', { documentId: doc.id, kind })))}>{busy ? 'Working…' : 'Create'}</button>
+            <button className="btn primary" disabled={busy} onClick={() => void run(`${KINDS.find(([k]) => k === kind)?.[1] ?? 'Summary'}`, 'summary', `summary:${kind}`, () => apiPost<Summary>('/v1/ai/summary', { documentId: doc.id, kind }), setSummary)}>{busy ? 'Working…' : 'Create'}</button>
           </div>
           {summary && (
             <div className="ai-result">
@@ -95,7 +103,7 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
 
       {tab === 'ask' && (
         <>
-          <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (question.trim().length >= 3) void run(async () => setAnswer(await apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question }))); }}>
+          <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (question.trim().length >= 3) void run('Question and answer', 'answer', question, () => apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question }), setAnswer); }}>
             <input className="text-input" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask about this document" aria-label="Question" maxLength={500} />
             <button className="btn primary" type="submit" disabled={busy || question.trim().length < 3}>{busy ? 'Thinking…' : 'Ask'}</button>
           </form>
@@ -112,17 +120,17 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
       {tab === 'quiz' && (
         <>
           <div className="row-end">
-            <button className="btn" disabled={busy} onClick={() => void run(async () => { setCards(null); setQuestions((await apiPost<{ questions: Question[] }>('/v1/ai/quiz', { documentId: doc.id, count: 8 })).questions); })}>Make a quiz</button>
-            <button className="btn" disabled={busy} onClick={() => void run(async () => { setQuestions(null); setCards((await apiPost<{ cards: Card[] }>('/v1/ai/quiz', { documentId: doc.id, kind: 'flashcards', count: 10 })).cards); })}>Make flashcards</button>
+            <button className="btn" disabled={busy} onClick={() => void run('Practice quiz', 'quiz', 'Generate an 8-question quiz', () => apiPost<{ questions: Question[] }>('/v1/ai/quiz', { documentId: doc.id, count: 8 }), (v) => { setCards(null); setQuestions(v.questions); })}>Make a quiz</button>
+            <button className="btn" disabled={busy} onClick={() => void run('Flashcards', 'flashcards', 'Generate 10 flashcards', () => apiPost<{ cards: Card[] }>('/v1/ai/quiz', { documentId: doc.id, kind: 'flashcards', count: 10 }), (v) => { setQuestions(null); setCards(v.cards); }, true)}>Make flashcards</button>
           </div>
           {busy && <p className="hint" role="status">Working…</p>}
           {questions && <ol className="quiz">{questions.map((q, i) => <QuizItem key={i} q={q} onSource={() => onJump(q.blockId)} />)}</ol>}
           {questions && <div className="row-end"><button className="btn" onClick={() => void saveCards(questions.map(questionToCard))}>Save all {questions.length} for review</button></div>}
           {cards && <Flashcards cards={cards} onSource={onJump} />}
-          {cards && <div className="row-end"><button className="btn" onClick={() => void saveCards(cards)}>Save all {cards.length} for review</button></div>}
-          {saved && <p role="status" className="ok-text">{saved}</p>}
+          {cards && <p className="ok-text">These flashcards were automatically added to spaced review. They will remain there until you delete them.</p>}
         </>
       )}
+      {saved && <p role="status" className="ok-text">{saved}</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
     </div>
   );
