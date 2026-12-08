@@ -14,7 +14,7 @@ export interface ListenRow { id: string; day: string; at: number; seconds: numbe
 class TapestryDb extends Dexie {
   wells!: Table<WellRow, string>; items!: Table<ItemRow, string>; verses!: Table<VerseRow, string>; notes!: Table<NoteRow, string>;
   bookmarks!: Table<BookmarkRow, string>; progress!: Table<ProgressRow, string>; memo!: Table<MemoRow, string>;
-  events!: Table<EventRow, string>; listens!: Table<ListenRow, string>; settings!: Table<{ key: string; value: unknown }, string>;
+  events!: Table<EventRow, string>; listens!: Table<ListenRow, string>; settings!: Table<{ key: string; value: unknown; updatedAt?: number }, string>;
   outbox!: Table<{ id?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }, number>;
   constructor() {
     super('tapestry');
@@ -22,5 +22,9 @@ class TapestryDb extends Dexie {
   }
 }
 export const db = new TapestryDb();
-export const { getSetting, setSetting } = settingsOf(db.settings);
+export const { getSetting } = settingsOf(db.settings);
+/** Called after a setting changes, so settings that follow the person between devices can be sent (set by sync.ts). */
+export const settingsChanged: { run: (key: string) => void } = { run: () => {} };
+/** Saves a setting with the time it changed. That time is what lets the newest change win when two devices disagree. */
+export async function setSetting(key: string, value: unknown) { await db.settings.put({ key, value, updatedAt: Date.now() }); settingsChanged.run(key); }
 export const queue = queueOf(db.outbox);
