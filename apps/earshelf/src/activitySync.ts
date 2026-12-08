@@ -42,7 +42,7 @@ export async function pullListening(): Promise<void> {
   if (error) throw error;
   await db.transaction('rw', db.remoteDays, async () => {
     await db.remoteDays.clear();
-    await db.remoteDays.bulkPut((data ?? []).map((r: { day: string; seconds: number }) => ({ day: r.day, seconds: r.seconds, learningActive: !!r.learning_active })));
+    await db.remoteDays.bulkPut((data ?? []).map((r: { day: string; seconds: number; learning_active?: boolean }) => ({ day: r.day, seconds: r.seconds, learningActive: !!r.learning_active })));
   });
 }
 
