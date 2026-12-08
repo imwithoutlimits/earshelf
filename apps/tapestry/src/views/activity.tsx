@@ -101,7 +101,19 @@ export function Activity() {
     const xpNames: Record<string, string> = { save_passage: 'passage_saved', add_to_well: 'passage_added_to_well', create_well: 'well_created', order_well: 'well_ordered', write_note: 'note_created', listen_day: 'listening_day' };
     for (const e of events) if (xpNames[e.kind]) out.push({ id: `local-xp-${e.id}`, eventName: xpNames[e.kind], occurredAt: new Date(e.at).toISOString(), localDate: e.day, entityId: e.ref || undefined, properties: { amount: e.amount, kind: e.kind } });
     for (const l of listens) out.push({ id: `local-listen-${l.id}`, eventName: 'listening_session', occurredAt: new Date(l.at).toISOString(), localDate: l.day, properties: { seconds: l.seconds, minutes: Math.round(l.seconds / 60) } });
-    for (const m of memoRows) if (m.reps > 0) out.push({ id: `local-memo-${m.ref}-${m.updatedAt}`, eventName: 'memorisation_reviewed', occurredAt: new Date(m.updatedAt).toISOString(), localDate: localDay(m.updatedAt, tz()), entityId: m.ref, properties: { count: m.reps } });
+    for (const m of memoRows) {
+  const reps = m.reps ?? 0;
+  if (reps > 0) {
+    out.push({
+      id: `local-memo-${m.ref}-${m.updatedAt}`,
+      eventName: 'memorisation_reviewed',
+      occurredAt: new Date(m.updatedAt).toISOString(),
+      localDate: localDay(m.updatedAt, tz()),
+      entityId: m.ref,
+      properties: { count: reps }
+    });
+  }
+    }
     const journeys = readJourneys(journeySetting?.value);
     for (const e of journeys.enrolments) {
       out.push({ id: `local-journey-${e.id}-started`, eventName: 'journey_started', occurredAt: new Date(e.startedAt).toISOString(), localDate: e.startDate, entityId: e.journeyId });
