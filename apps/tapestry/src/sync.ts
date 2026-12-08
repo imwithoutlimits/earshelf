@@ -8,7 +8,7 @@ import { db, settingsChanged } from './db';
  * rules, that Earshelf uses), so no new table is needed and "delete my content" already clears it.
  * Everything is best effort: offline, nothing is lost, it is simply tried again the next time the app opens, comes back online or is brought to the front.
  */
-export const SYNCED_SETTINGS = ['journeys', 'pinnedWells'] as const;
+export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs'] as const;
 const PRODUCT = 'tapestry';
 let running = false, timer: ReturnType<typeof setTimeout> | null = null;
 
