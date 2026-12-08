@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { db, deleteAllUserContent, getSetting, setSetting, type AnnotationRecord, type DocRecord } from './db';
 import { syncListening } from './activitySync';
 import { reportError } from './monitor';
+import { applyRemoteQueue, QUEUE_KEY } from './queueStore';
 import { supabase } from './supabase';
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
@@ -10,7 +11,7 @@ import { coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, pref
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 const PRODUCT = 'earshelf';
-export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol'];
+export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol', 'listeningQueue', 'recoveryMarks'];
 const iso = (ms: number | undefined) => (ms ? new Date(ms).toISOString() : null);
 const ms = (s: string | null | undefined) => (s ? Date.parse(s) : undefined);
 
@@ -257,7 +258,11 @@ export async function pull() {
   await pullTable('user_preferences', async (rows, pending) => {
     // Checked against what is on the device right now, not what was queued before the request went out, so a change made while this was loading is never undone.
     void pending;
-    for (const r of rows) if (r.product === PRODUCT) for (const a of prefsToApply(SYNCED_SETTINGS, await localPrefs(), r.prefs)) await db.settings.put({ key: a.key, value: a.value, updatedAt: a.updatedAt });
+    for (const r of rows) if (r.product === PRODUCT) for (const a of prefsToApply(SYNCED_SETTINGS, await localPrefs(), r.prefs)) {
+      // The listening queue is a list whose order matters, so it is never simply overwritten: the newer revision wins and the other copy is kept for the person to restore.
+      if (a.key === QUEUE_KEY) await applyRemoteQueue(a.value, a.updatedAt);
+      else await db.settings.put({ key: a.key, value: a.value, updatedAt: a.updatedAt });
+    }
   }, true);
   // Plan comes from verified entitlements written by the billing webhook.
   const ent = await supabase.from('entitlements').select('plan,active,expires_at').eq('user_id', uid).eq('product', PRODUCT).maybeSingle();

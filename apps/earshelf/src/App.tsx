@@ -26,6 +26,9 @@ import { Search } from './views/Search';
 import { Activity } from './views/Activity';
 import { Settings } from './views/Settings';
 import { Reader } from './views/Reader';
+import { QueueSheetHost } from './components/QueueSheet';
+import { StartChoice } from './components/StartChoice';
+import { onPlayRequest, queueIsPlaying, useQueueNotice, useQueueReconcile } from './queueStore';
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -56,6 +59,7 @@ export default function App() {
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
+  const [choice, setChoice] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [theme] = useSetting<ThemeSetting>('theme', 'system');
@@ -113,6 +117,15 @@ export default function App() {
 
   const open = (docId: string, blockId?: string) => setReader({ docId, blockId });
   const startListening = (docId: string) => { setReader(null); setStarting(docId); setFullPlayer(true); };
+  // Starting something while a queue is playing asks what should happen to the queue; the queue is never changed without being asked.
+  const requestStart = async (docId: string) => {
+    const playing = player.getSnapshot().documentId;
+    if (playing && playing !== docId && await queueIsPlaying(playing)) setChoice(docId); else startListening(docId);
+  };
+  // The listening queue asks the app to play something: a tap on Play opens the player; moving on to the next item does it quietly.
+  useEffect(() => onPlayRequest(({ docId, openPlayer }) => { if (openPlayer) { setReader(null); setStarting(docId); setFullPlayer(true); } else setStarting(docId); }), []);
+  useQueueReconcile(sync.lastSyncedAt);
+  const queueNotice = useQueueNotice();
   // A reminder tapped while the app is already open arrives as a message from the service worker.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -163,7 +176,7 @@ export default function App() {
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => setReader(null)} onOpenPlayer={() => setFullPlayer(true)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
-            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={startListening} startingId={starting} onImport={() => setImporting(true)} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
+            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={(d) => void requestStart(d)} startingId={starting} onImport={() => setImporting(true)} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
             {view === 'wells' && <Wells onOpen={open} />}
             {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
             {view === 'settings' && <Settings />}
@@ -172,6 +185,9 @@ export default function App() {
       </main>
 
       <SoundscapeHost />
+      <QueueSheetHost />
+      {choice && <StartChoice docId={choice} onClose={() => setChoice(null)} />}
+      {queueNotice && <p className="toast" role="status">{queueNotice}</p>}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
 

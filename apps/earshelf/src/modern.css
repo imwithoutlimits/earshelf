@@ -198,3 +198,30 @@ h1 { letter-spacing: -.01em; }
 .doc-row-wrap .sel-box.inline { margin-right: 8px; }
 .row-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
 .row-card .hint { margin: 2px 0 0; }
+
+/* ---- listening queue and "worth coming back to" (uses the same tokens as the rest, so all three themes follow) ---- */
+.queue-card { gap: 12px; }
+.queue-card-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; color: var(--color-primary); }
+.queue-card-main > span, .queue-card.empty > span { display: flex; flex-direction: column; min-width: 0; color: var(--color-text); }
+.queue-card-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-card small { color: var(--color-text-muted); font-size: .84rem; }
+.queue-summary { margin: 4px 0 8px; font-weight: 600; }
+.queue-actions { margin-bottom: 6px; }
+.queue-list, .recovery-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow-y: auto; }
+.queue-row, .recovery-row { display: flex; align-items: center; gap: 4px; border-radius: var(--r-sm); background: var(--surface-2); padding: 2px 4px 2px 12px; }
+.queue-row.completed, .queue-row.skipped, .queue-row.unavailable { opacity: .65; }
+.queue-main, .recovery-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 0; min-height: 44px; color: var(--color-text); }
+.queue-title, .recovery-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.queue-meta, .recovery-why { color: var(--color-text-muted); font-size: .84rem; }
+.queue-now { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; background: var(--color-text); color: var(--color-background); vertical-align: 1px; }
+.queue-tools { display: flex; }
+.queue-note { margin: 8px 0; padding: 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+.queue-note p { margin: 0 0 8px; }
+.queue-well { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--color-text-muted); }
+.queue-well select { flex: 1; min-height: 44px; border-radius: var(--r-sm); border: 0; background: var(--surface-2); color: var(--color-text); padding: 0 10px; }
+.queue-menu { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.inline-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; }
+.chip-pill[data-on="true"] { background: var(--color-text); color: var(--color-background); }
+.recovery { margin: 8px 0 4px; }
+.recovery .bar { margin-top: 4px; }
+.fp-queue { align-self: center; display: inline-flex; align-items: center; gap: 6px; }

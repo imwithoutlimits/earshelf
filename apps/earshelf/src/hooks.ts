@@ -12,6 +12,7 @@ import { nextProgress } from '@wells/core';
 import { syncListeningSoon } from './activitySync';
 import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
+import { onDocumentEnded } from './queueStore';
 
 export const player = new PlayerController();
 player.setVolume(1); // the phone's own volume buttons are the volume control
@@ -23,6 +24,8 @@ player.onProgress = (docId, index, completed) => {
   });
   void db.docs.update(docId, { lastPlayedAt: Date.now() });
   void queueSync('playback_progress', docId);
+  // A document reaching its end lets the listening queue move on. It only does so if this was the queue's current item.
+  if (completed) void onDocumentEnded(docId);
 };
 export const usePlayer = () => useSyncExternalStore(player.subscribe, player.getSnapshot);
 
