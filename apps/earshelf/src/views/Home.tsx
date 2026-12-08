@@ -13,6 +13,9 @@ import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
 import { FitText } from '../components/FitText';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
+import { QueueCard } from '../components/QueueCard';
+import { RecoveryCard } from '../components/RecoveryCard';
+import { addDocToQueue, playDocNext } from '../queueStore';
 
 export function useLibrary() {
   return useLiveQuery(async () => {
@@ -143,6 +146,8 @@ export function WellPicker({ docId, onClose, tagSuggestions = [] }: { docId: str
         {hasFeature(plan, 'tags_search') ? <TagEditor docId={docId} tags={doc?.tags ?? []} suggestions={tagSuggestions} /> : <UpgradeNote>Tags to organise your library are included with Plus.</UpgradeNote>}
         <h3 className="sub">Share</h3>
         {hasFeature(plan, 'link_sharing') ? <ShareBox title={doc?.title ?? ''} sourceUrl={doc?.sourceUrl} /> : <UpgradeNote>Sharing a link to an article is included with Plus.</UpgradeNote>}
+        <h3 className="sub">Listening queue</h3>
+        <div className="row-end"><button className="btn" onClick={() => void playDocNext(docId)}>Play next</button><button className="btn" onClick={() => void addDocToQueue(docId)}>Add to queue</button></div>
         <h3 className="sub">Wells</h3>
         <ul className="check-list">
           {wells.map((w) => (
@@ -297,7 +302,9 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       ) : (
         <>
           <DueCard onReview={onReview} />
+          <QueueCard />
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} />}
+          <RecoveryCard excludeDocId={resume?.doc.id} onResume={onResume} />
           <div className="shelf-head">
             <h2 className="eyebrow">{layout === 'shelf' ? 'On the shelf' : 'Library'}</h2>
             <span className="count" aria-label={limited ? `${lib.length} of ${usage.limit} documents on the ${plan} plan` : `${lib.length} ${lib.length === 1 ? 'document' : 'documents'}`}>{limited ? `${lib.length} of ${usage.limit}` : lib.length}</span>
