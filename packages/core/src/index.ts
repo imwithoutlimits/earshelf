@@ -19,3 +19,4 @@ export * from './notify.ts';
 export * from './library.ts';
 export * from './recovery.ts';
 export * from './listeningQueue.ts';
+export * from './reminders.ts';
