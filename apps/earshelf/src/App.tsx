@@ -13,6 +13,8 @@ import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
 import { SoundscapeHost } from './components/Soundscape';
 import { QueueChoiceSheet } from './components/QueueChoiceSheet';
+import { RecapSheet } from './components/RecapSheet';
+import { installRecap, useRecapOffer } from './recap';
 import { activeItems, currentItem } from '@wells/core';
 import { installQueueAdvance, setQueueStarter, useQueue, useQueueNotice } from './queue';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -119,7 +121,8 @@ export default function App() {
   // The listening queue starts books through here, and a finished book hands over to the next one without popping the player open.
   const queue = useQueue(); const notice = useQueueNotice();
   const [choice, setChoice] = useState<string | null>(null);
-  useEffect(() => { setQueueStarter((id, o) => { setReader(null); setStarting(id); if (o.open) setFullPlayer(true); }); installQueueAdvance(); return () => setQueueStarter(null); }, []);
+  useEffect(() => { setQueueStarter((id, o) => { setReader(null); setStarting(id); if (o.open) setFullPlayer(true); }); installQueueAdvance(); installRecap(); return () => setQueueStarter(null); }, []);
+  const recap = useRecapOffer();
   // Starting some other book while a queue is lined up: ask, so the person's queue is never changed by surprise.
   const waiting = activeItems(queue).some((i) => i.status === 'queued');
   const requestStart = (docId: string) => { if (waiting && currentItem(queue)?.docId !== docId) setChoice(docId); else startListening(docId); };
@@ -183,6 +186,7 @@ export default function App() {
 
       <SoundscapeHost />
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
+      {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
