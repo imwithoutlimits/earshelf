@@ -14,6 +14,7 @@ import { award } from '../activity';
 import { player } from '../audio';
 import { Icon, PlayGlyph, UpgradeNote } from '../ui';
 import { usePlan } from '../billing';
+import { MemoryGames } from './memoryGames';
 import { useNav } from '../nav';
 
 export function PassageView({ k, wellId }: { k: string; wellId?: string }) {
@@ -161,6 +162,16 @@ export function Memorize({ k }: { k: string }) {
     }
     if (my === loopToken.current) { setLoop(null); setLevel(0); nav.toast('Loop finished. Rate how it went below.'); }
   };
+  const rate = async (c: 1 | 2 | 3 | 4 | 5) => {
+    if (pro) {
+      // Pro: the gap grows each time you recall it well and resets when you do not.
+      const r = scheduleRecall(memo ?? undefined, c);
+      await db.memo.put({ ref: k, level, confidence: c, reviewAt: r.reviewAt, ease: r.ease, intervalDays: r.intervalDays, reps: r.reps, lapses: r.lapses, updatedAt: Date.now() });
+      nav.toast(`Review on ${new Date(r.reviewAt).toLocaleDateString()} (in ${r.intervalDays} ${r.intervalDays === 1 ? 'day' : 'days'})`);
+      return;
+    }
+    const at = nextReview(c); await db.memo.put({ ref: k, level, confidence: c, reviewAt: at, updatedAt: Date.now() }); nav.toast(`Review on ${new Date(at).toLocaleDateString()}`);
+  };
   const toks: Token[] = p ? hideWords(p.text, show ? 0 : level) : [];
   return (
     <div className="screen">
@@ -173,16 +184,8 @@ export function Memorize({ k }: { k: string }) {
         <button className="btn" disabled={level >= 4} onClick={() => { setShow(false); setLevel(level + 1); }}>Hide more words</button><button className="btn" disabled={level === 0} onClick={() => { setShow(false); setLevel(level - 1); }}>Show some</button><button className="btn" onClick={() => setShow(!show)}>{show ? 'Hide again' : 'Reveal'}</button>{p && canLoop && (loop ? <button className="btn" onClick={stopLoop}>Stop loop</button> : <button className="btn" onClick={() => void runLoop()}>Guided loop</button>)}
       </div>
       <p className="sm mut">Level {level} of 4. Say the passage aloud, then reveal it and rate how it went.</p>{loop && <p role="status" className="b" style={{ marginTop: 8 }}>Step {loop.step} of {loop.of}: {loop.label}</p>}{!canLoop && <UpgradeNote>A guided audio loop reads the passage, pauses for you to say it, then hides more words each round. Included with Plus.</UpgradeNote>}
-      <div className="sec"><div className="b">How well did you recall it?</div><div className="pills" style={{ marginTop: 10 }}>{([1, 2, 3, 4, 5] as const).map((c) => <button key={c} className="pill" onClick={async () => {
-          if (pro) {
-            // Pro: the gap grows each time you recall it well and resets when you do not.
-            const r = scheduleRecall(memo ?? undefined, c);
-            await db.memo.put({ ref: k, level, confidence: c, reviewAt: r.reviewAt, ease: r.ease, intervalDays: r.intervalDays, reps: r.reps, lapses: r.lapses, updatedAt: Date.now() });
-            nav.toast(`Review on ${new Date(r.reviewAt).toLocaleDateString()} (in ${r.intervalDays} ${r.intervalDays === 1 ? 'day' : 'days'})`);
-            return;
-          }
-          const at = nextReview(c); await db.memo.put({ ref: k, level, confidence: c, reviewAt: at, updatedAt: Date.now() }); nav.toast(`Review on ${new Date(at).toLocaleDateString()}`);
-        }}>{c}</button>)}</div><p className="sm mut" style={{ marginTop: 8 }}>1 = barely, 5 = word for word. A higher number means a longer wait before the next review.</p>{!pro && <UpgradeNote>Pro adapts the wait to how well you remember each passage, and lists what is ready to recall each day.</UpgradeNote>}</div>
+      {p && <MemoryGames text={p.text} refKey={k} onRate={(c) => void rate(c)} />}
+      <div className="sec"><div className="b">How well did you recall it?</div><div className="pills" style={{ marginTop: 10 }}>{([1, 2, 3, 4, 5] as const).map((c) => <button key={c} className="pill" onClick={() => void rate(c)}>{c}</button>)}</div><p className="sm mut" style={{ marginTop: 8 }}>1 = barely, 5 = word for word. A higher number means a longer wait before the next review.</p>{!pro && <UpgradeNote>Pro adapts the wait to how well you remember each passage, and lists what is ready to recall each day.</UpgradeNote>}</div>
     </div>
   );
 }

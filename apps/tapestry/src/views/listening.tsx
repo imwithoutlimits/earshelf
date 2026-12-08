@@ -20,20 +20,23 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const user = useUser(); const plan = usePlan(); const prefs = usePrefs(); const pl = usePlayer();
   const canDrama = hasFeature(plan, 'dramatized_audio');
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
+  const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
   useEffect(() => {
     if (!user || prefs.mode !== 'natural') return;
     let live = true;
-    api.apiGet<VoiceInfo[]>('/v1/voices?provider=kokoro').then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch(() => { if (live) setVoiceErr('The list of voices is not available right now. The standard natural voice will be used.'); });
+    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) setEngines(c.engines); }).catch(() => {});
+    setVoices(null);
+    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch(() => { if (live) setVoiceErr('The list of voices is not available right now. The standard natural voice will be used.'); });
     return () => { live = false; };
-  }, [user?.user.id, prefs.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.user.id, prefs.mode, prefs.engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hear = async () => {
     if (sample === 'playing') { sharedAudio().pause(); setSample('idle'); return; }
     setSampleErr(''); setSample('loading'); player.pause(); unlockAudio(); // inside the tap
     try {
       const trId = await getTranslation();
-      const part = await api.apiPost<{ url: string }>('/v1/tapestry/narrate', { ref: 'JHN.1.1-3', translation: NARRATION_TRANSLATIONS.includes(trId) ? trId : 'engwebp', chunk: 0, mode: 'single', voice: prefs.voice || undefined });
+      const part = await api.apiPost<{ url: string }>('/v1/tapestry/narrate', { ref: 'JHN.1.1-3', translation: NARRATION_TRANSLATIONS.includes(trId) ? trId : 'engwebp', chunk: 0, mode: 'single', voice: prefs.voice || undefined, provider: prefs.engine || undefined });
       const a = sharedAudio(); a.onended = () => setSample('idle'); a.onerror = () => setSample('idle'); a.src = part.url; a.playbackRate = 1; await a.play(); setSample('playing');
     } catch (e) {
       setSample('idle');
@@ -54,22 +57,30 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         <div className="label" style={{ margin: '14px 0 6px' }}>How it reads</div>
         <div className="pills" role="group" aria-label="How it reads">
           <button type="button" className="pill" aria-pressed={prefs.style === 'single'} onClick={() => void saveVoicePrefs({ style: 'single' })}>One voice</button>
-          <button type="button" className="pill" aria-pressed={prefs.style === 'dramatized' && canDrama} onClick={() => { if (canDrama) void saveVoicePrefs({ style: 'dramatized' }); else openPlans(); }}>Dramatized{canDrama ? '' : ' (Pro)'}</button>
+          <button type="button" className="pill" disabled={!!prefs.engine} aria-pressed={prefs.style === 'dramatized' && canDrama && !prefs.engine} onClick={() => { if (canDrama) void saveVoicePrefs({ style: 'dramatized' }); else openPlans(); }}>Dramatized{canDrama ? '' : ' (Pro)'}</button>
         </div>
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>{DRAMATIZED_NOTE}</p>}
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
-        <div className="label" style={{ margin: '14px 0 6px' }}>Voice</div>
-        <div className="pills" role="group" aria-label="Voice">
-          <button type="button" className="pill" aria-pressed={!prefs.voice} onClick={() => void saveVoicePrefs({ voice: '' })}>Automatic</button>
-          {(voices ?? []).map((v) => <button key={v.id} type="button" className="pill" aria-pressed={prefs.voice === v.id} onClick={() => void saveVoicePrefs({ voice: v.id })}>{v.name}</button>)}
-        </div>
+        {(plan !== 'free' ? engines : engines.filter((e) => e.id === 'kokoro')).length > 1 && (
+          <label className="field-sm"><span className="label">Voice model</span>
+            <select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
+              {engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="field-sm"><span className="label">Voice</span>
+          <select value={prefs.voice} onChange={(e) => void saveVoicePrefs({ voice: e.target.value })} aria-label="Voice">
+            <option value="">Automatic</option>
+            {(voices ?? []).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
         {voiceErr && <p className="sm mut" style={{ marginTop: 6 }}>{voiceErr}</p>}
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>In a dramatized reading the voice you pick is the narrator.</p>}
         {user && <button type="button" className="btn" style={{ marginTop: 10 }} disabled={sample === 'loading'} onClick={() => void hear()}>{sample === 'loading' ? 'Getting a sample…' : sample === 'playing' ? 'Stop sample' : 'Hear this voice'}</button>}
         {sampleErr && <p role="alert" className="up-error sm" style={{ marginTop: 8 }}>{sampleErr}</p>}
       </>}
-      <div className="label" style={{ margin: '16px 0 6px' }}>Speed</div>
-      <div className="pills" role="group" aria-label="Speed">{SPEEDS.map((r) => <button key={r} type="button" className="pill" aria-pressed={Math.abs(pl.rate - r) < 0.05} onClick={() => player.setRate(r)}>{r}×</button>)}</div>
+      <div className="label" style={{ margin: '16px 0 6px', textAlign: 'center' }}>Speed</div>
+      <div className="seg-row" role="group" aria-label="Speed">{SPEEDS.map((r) => <button key={r} type="button" className="pill" aria-pressed={Math.abs(pl.rate - r) < 0.05} onClick={() => player.setRate(r)}>{r}×</button>)}</div>
       <div style={{ marginTop: 6 }}><AmbientControls /></div>
     </div>
   );

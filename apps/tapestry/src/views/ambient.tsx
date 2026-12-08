@@ -27,8 +27,8 @@ export function AmbientControls() {
   if (!hasFeature(plan, 'soundscapes')) return <UpgradeNote>Soft rain and a prayer pad under the reading are included with Plus.</UpgradeNote>;
   return (
     <div className="sec" style={{ marginTop: 12 }}>
-      <div className="b" style={{ marginBottom: 8 }}>Soundscape</div>
-      <div className="pills" role="group" aria-label="Soundscape">{SOUNDSCAPES.map((s) => <button key={s.id} type="button" className="pill" aria-pressed={mode === s.id} onClick={() => void setSetting('ambient', s.id)}>{s.label}</button>)}</div>
+      <div className="label" style={{ marginBottom: 8, textAlign: 'center' }}>Soundscape</div>
+      <div className="seg-row" role="group" aria-label="Soundscape">{SOUNDSCAPES.map((s) => <button key={s.id} type="button" className="pill" aria-pressed={mode === s.id} aria-label={s.label} onClick={() => void setSetting('ambient', s.id)}>{s.id === 'off' ? 'Off' : s.id === 'rain' ? 'Rain' : s.id === 'pad' ? 'Pad' : 'Both'}</button>)}</div>
       {mode !== 'off' && <label className="row" style={{ marginTop: 10, gap: 12 }}><span className="sm mut">Volume</span><input type="range" className="grow" min={0} max={100} value={Math.round(vol * 100)} onChange={(e) => void setSetting('ambientVol', Number(e.target.value) / 100)} aria-label="Soundscape volume" /></label>}
       <p className="sm mut" style={{ marginTop: 8 }}>Made on your device, nothing to download. It plays while a passage is being read.</p>
     </div>

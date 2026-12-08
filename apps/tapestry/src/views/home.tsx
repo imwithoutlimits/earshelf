@@ -4,6 +4,8 @@ import { db, getSetting, setSetting } from '../db';
 import { wellView, loadPassage, lastListenedWellId, verseOfWell, type WellView, type Passage } from '../data';
 import { usePinned } from '../pins';
 import { useJourneys, useVisibleJourneys } from '../journeys';
+import { useDueReminder } from '../reminders';
+import { REMINDER_COPY } from '@wells/core';
 import { enrolmentFor, journeyProgress, nextDay } from '@wells/scripture';
 import { today } from '../activity';
 import { summary } from '../activity';
@@ -24,7 +26,7 @@ export function Home() {
   // One verse, from the well listened to most recently. It changes each time the app is opened.
   const [one, setOne] = useState<{ key: string; text: string; label: string } | null>(null);
   const { pinned } = usePinned(); const [pins, setPins] = useState<WellView[]>([]);
-  const journeys = useVisibleJourneys(); const jstate = useJourneys();
+  const journeys = useVisibleJourneys(); const jstate = useJourneys(); const reminder = useDueReminder();
   const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('reflect'); const [prompt, setPrompt] = useState('');
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
@@ -61,6 +63,15 @@ export function Home() {
         {after !== 'scripture' && <div className="sec" style={{ border: 0 }}><div className="sm tx">Editorial prompt</div><div className="serif" style={{ fontSize: 20, lineHeight: 1.35, marginTop: 2 }}>{prompt || well.prompts[0] || 'What phrase stands out to you?'}</div>{after === 'journal' && p && <button className="btn" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'passage', key: p.key, wellId: well.id })}>Write a note</button>}</div>}
       </div>
       {upNext.length > 0 && <div style={{ marginTop: 18 }}><div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Up next in this well</div>{upNext.map((it, k) => { const r = parseRefKey(it.key); return <button key={it.key} className="item" onClick={() => nav.go({ t: 'passage', key: it.key, wellId: well.id })}><span className="no">{String(idx + k + 2).padStart(2, '0')}</span><span className="t grow">{r ? formatReference(r) : it.key}</span></button>; })}</div>}
+      {reminder && (
+        <div className="sec" role="status" style={{ marginTop: 18 }}>
+          <p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p>
+          <div className="row" style={{ marginTop: 10, gap: 8 }}>
+            <button className="btn primary" onClick={() => { reminder.dismiss(); if (reminder.category === 'journey') nav.go({ t: 'journeys' }); else if (reminder.category === 'memorize') void db.memo.toArray().then((m) => { const d = dueRecall(m)[0]; if (d) nav.go({ t: 'memorize', key: d.ref }); }); }}>{REMINDER_COPY[reminder.category].action}</button>
+            <button className="btn" onClick={reminder.dismiss}>Not now</button>
+          </div>
+        </div>
+      )}
       {journeys.length > 0 && (() => {
         const going = journeys.map((j) => ({ j, e: enrolmentFor(jstate, j.id) })).filter((x) => x.e && x.e.status === 'active').sort((a, b) => b.e!.updatedAt - a.e!.updatedAt)[0];
         const step = going ? nextDay(going.e!, going.j, today()) : null;
