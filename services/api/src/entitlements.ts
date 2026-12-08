@@ -1,7 +1,35 @@
 import { DAILY_METRICS, TRIAL_DAYS, TRIAL_PLAN, hasFeature, limitFor, minimumPlanFor, type Feature, type Metric, type Plan } from '../../../packages/billing/src/plans.ts';
 import { resolvePlan, type EntitlementRow, type PlanInfo, type TrialRow } from '../../../packages/billing/src/trial.ts';
 import { rest } from './supa.ts';
+/**
+ * Personal monthly server TTS allowance.
+ * Applies to the configured Pro account across Earshelf and Tapestry.
+ */
+const PERSONAL_TTS_USER_ID =
+  process.env.PERSONAL_TTS_USER_ID?.trim() ?? '';
 
+const PERSONAL_TTS_MONTHLY_MINUTES = Number(
+  process.env.PERSONAL_TTS_MONTHLY_MINUTES ?? 0
+);
+
+function effectiveUsageLimit(
+  userId: string,
+  plan: Plan,
+  metric: Metric
+): number {
+  if (
+    plan === 'pro' &&
+    metric === 'server_tts_minutes' &&
+    PERSONAL_TTS_USER_ID &&
+    userId === PERSONAL_TTS_USER_ID &&
+    Number.isSafeInteger(PERSONAL_TTS_MONTHLY_MINUTES) &&
+    PERSONAL_TTS_MONTHLY_MINUTES > 0
+  ) {
+    return PERSONAL_TTS_MONTHLY_MINUTES;
+  }
+
+  return limitFor(plan, metric);
+}
 export class HttpError extends Error {
   status: number;
   code: string;
@@ -56,7 +84,7 @@ export function requireFeature(plan: Plan, feature: Feature) {
 }
 
 export async function consume(userId: string, plan: Plan, metric: Metric, amount: number, product: Product = 'earshelf') {
-  const limit = limitFor(plan, metric);
+  const limit = effectiveUsageLimit(userId, plan, metric);
   const daily = DAILY_METRICS.has(metric);
   const rows = await rest<Array<{ is_allowed: boolean; total_used: number }>>(daily ? 'rpc/consume_usage_daily' : 'rpc/consume_usage', {
     method: 'POST', body: { p_user: userId, p_product: product, p_metric: metric, p_amount: amount, p_limit: limit },
