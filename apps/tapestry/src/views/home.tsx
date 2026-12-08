@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react';
 import { db, getSetting, setSetting } from '../db';
 import { wellView, loadPassage, lastListenedWellId, verseOfWell, type WellView, type Passage } from '../data';
 import { usePinned } from '../pins';
+import { useJourneys, useVisibleJourneys } from '../journeys';
+import { enrolmentFor, journeyProgress, nextDay } from '@wells/scripture';
+import { today } from '../activity';
 import { summary } from '../activity';
 import { player, usePlayer } from '../audio';
 import { Constellation, Icon, PlayGlyph, Ring, Seg } from '../ui';
@@ -21,6 +24,7 @@ export function Home() {
   // One verse, from the well listened to most recently. It changes each time the app is opened.
   const [one, setOne] = useState<{ key: string; text: string; label: string } | null>(null);
   const { pinned } = usePinned(); const [pins, setPins] = useState<WellView[]>([]);
+  const journeys = useVisibleJourneys(); const jstate = useJourneys();
   const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('reflect'); const [prompt, setPrompt] = useState('');
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
@@ -57,6 +61,28 @@ export function Home() {
         {after !== 'scripture' && <div className="sec" style={{ border: 0 }}><div className="sm tx">Editorial prompt</div><div className="serif" style={{ fontSize: 20, lineHeight: 1.35, marginTop: 2 }}>{prompt || well.prompts[0] || 'What phrase stands out to you?'}</div>{after === 'journal' && p && <button className="btn" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'passage', key: p.key, wellId: well.id })}>Write a note</button>}</div>}
       </div>
       {upNext.length > 0 && <div style={{ marginTop: 18 }}><div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Up next in this well</div>{upNext.map((it, k) => { const r = parseRefKey(it.key); return <button key={it.key} className="item" onClick={() => nav.go({ t: 'passage', key: it.key, wellId: well.id })}><span className="no">{String(idx + k + 2).padStart(2, '0')}</span><span className="t grow">{r ? formatReference(r) : it.key}</span></button>; })}</div>}
+      {journeys.length > 0 && (() => {
+        const going = journeys.map((j) => ({ j, e: enrolmentFor(jstate, j.id) })).filter((x) => x.e && x.e.status === 'active').sort((a, b) => b.e!.updatedAt - a.e!.updatedAt)[0];
+        const step = going ? nextDay(going.e!, going.j, today()) : null;
+        const prog = going ? journeyProgress(going.e!, going.j) : null;
+        return (
+          <div className="sec" style={{ marginTop: 18 }}>
+            <div className="row between"><span className="b">{going ? 'Your journey' : 'Scripture journeys'}</span><button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => nav.go({ t: 'journeys' })}>See all</button></div>
+            {going ? (
+              <>
+                <p className="serif" style={{ fontSize: 20, margin: '8px 0 2px' }}>{going.j.title}</p>
+                <p className="sm mut">{step ? `Day ${step.dayNumber}: ${step.title}` : going.j.kind === 'challenge' ? 'Today’s step is done. The next day opens tomorrow.' : 'Today’s step is done.'}{prog ? ` · ${prog.done} of ${prog.total} days` : ''}</p>
+                {step && <button className="btn primary" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'journeyDay', id: going.j.id, day: step.dayNumber })}>Continue</button>}
+              </>
+            ) : (
+              <>
+                <p className="mut" style={{ margin: '6px 0' }}>A few days with Scripture on one theme, at your own pace.</p>
+                <button className="btn" onClick={() => nav.go({ t: 'journeys' })}>Explore journeys</button>
+              </>
+            )}
+          </div>
+        );
+      })()}
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
         <div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Pinned wells</div>
         {pins.length === 0 && <p className="sm mut">Pin a well in the Wells tab and it will be here, one tap away.</p>}

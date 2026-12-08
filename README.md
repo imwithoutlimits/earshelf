@@ -43,7 +43,7 @@ Follow `GUIDE.md`. It needs no terminal: GitHub, Netlify, Coolify (on a free Ora
 
 Spoken equations (LaTeX), citation modes (skip, author and year, full), a second voice for quoted speech (Pro), highlights and notes export (Markdown, CSV, Readwise CSV), phone Share-menu import, a Chrome and Edge extension (`apps/extension`), accessibility fixes with automatic checks and a manual checklist (`ACCESSIBILITY.md`), and a license report in the automatic checks.
 
-## Not built yet
+## Not built yet (the private podcast feed is built now)
 
 Reading the picture inside a figure (needs a vision model and image extraction), email-to-library, structured PDF parsing with Docling or Marker, public sharing links for wells, private podcast feed, direct Notion and Readwise connections (the exports cover manual import), cloud-drive import, "explain simply" for equations, footnotes read at the end of a section, a second voice on device voices.
 

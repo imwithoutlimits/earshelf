@@ -17,3 +17,5 @@ export * from './listening.ts';
 export * from './titles.ts';
 export * from './notify.ts';
 export * from './library.ts';
+export * from './recovery.ts';
+export * from './listeningQueue.ts';

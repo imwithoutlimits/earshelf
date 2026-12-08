@@ -1,0 +1,109 @@
+import { useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ListMusic, Play, X } from 'lucide-react';
+import { activeItems, currentItem, queueSummary, rankRecovery, type RecoveryGroup, type Recommendation } from '@wells/core';
+import { db } from '../db';
+import { formatDuration, player } from '../hooks';
+import { WEEK, queueAdd, queueStart, recoveryDismiss, recoveryRestore, recoverySnooze, useQueue, useRecoveryState } from '../queue';
+import { DocCover } from './DocCover';
+import { QueueSheet } from './QueueSheet';
+import { Sheet } from './Sheet';
+
+const useLib = () => {
+  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const progress = useLiveQuery(() => db.progress.toArray(), [], []);
+  return { docs, progress };
+};
+
+/** "Your listening queue": what is lined up, with one tap to play it. Always reachable, so a queue can be started from nothing. */
+export function QueueCard() {
+  const q = useQueue(); const { docs, progress } = useLib();
+  const [open, setOpen] = useState(false);
+  const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
+  const pm = useMemo(() => new Map(progress.map((p) => [p.docId, p])), [progress]);
+  const items = activeItems(q);
+  const sum = queueSummary(q, byId, pm);
+  const cur = currentItem(q) ?? items.find((i) => i.status === 'queued') ?? null;
+  const title = cur ? byId.get(cur.docId)?.title : undefined;
+  return (
+    <>
+      <section className="queue-card" aria-label="Your listening queue">
+        <span className="queue-card-icon" aria-hidden><ListMusic size={22} /></span>
+        <div className="queue-card-body">
+          <p className="queue-card-title">Your listening queue</p>
+          <p className="queue-card-sub">{items.length ? `${sum.count} ${sum.count === 1 ? 'item' : 'items'} · about ${formatDuration(sum.minutes * 60)}${title ? ` · ${currentItem(q) ? 'Now' : 'Next'}: ${title}` : ''}` : 'Line up a few things and they play one after another.'}</p>
+        </div>
+        {items.length > 0 && <button className="icon-btn primary" aria-label="Play the queue" onClick={() => { player.prime(); void queueStart(); }}><Play size={20} fill="currentColor" /></button>}
+        <button className="btn" onClick={() => setOpen(true)}>{items.length ? 'Edit' : 'Build'}</button>
+      </section>
+      {open && <QueueSheet onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+const GROUP_LABEL: Record<RecoveryGroup | 'snoozed', string> = { in_progress: 'In progress', almost_done: 'Almost done', not_started: 'Not started', stale: 'Picked up a while ago', snoozed: 'Snoozed' };
+
+function RecRow({ rec, title, author, doc, onContinue, big }: { rec: Recommendation; title: string; author?: string; doc: Parameters<typeof DocCover>[0]['doc']; onContinue: () => void; big?: boolean }) {
+  const q = useQueue();
+  const queued = activeItems(q).some((i) => i.docId === rec.docId);
+  return (
+    <li className={big ? 'rec-row big' : 'rec-row'}>
+      <DocCover doc={doc} className="rec-cover" />
+      <div className="rec-body">
+        <p className="rec-title">{title}</p>
+        <p className="rec-reason">{rec.reason}{author ? ` · ${author}` : ''}</p>
+        <div className="rec-actions">
+          <button className="chip primary" onClick={() => { player.prime(); onContinue(); }}><Play size={14} fill="currentColor" aria-hidden /> Continue</button>
+          <button className="chip" disabled={queued} onClick={() => void queueAdd(rec.docId)}>{queued ? 'In queue' : 'Add to queue'}</button>
+          <button className="chip" onClick={() => void recoverySnooze(rec.docId, WEEK)} aria-label={`Snooze ${title} for a week`}>Snooze</button>
+          <button className="icon-btn small" onClick={() => void recoveryDismiss(rec.docId)} aria-label={`Stop suggesting ${title}`}><X size={16} /></button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** "Pick up where you left off": one main suggestion and a few more, each with the reason, and a way to see them all. No AI, and nothing to feel bad about. */
+export function RecoveryCard({ excludeId, onContinue }: { excludeId?: string; onContinue: (docId: string) => void }) {
+  const { docs, progress } = useLib(); const rs = useRecoveryState();
+  const [all, setAll] = useState(false);
+  const recs = useMemo(() => rankRecovery(docs, progress, rs, Date.now(), { exclude: excludeId ? new Set([excludeId]) : undefined }), [docs, progress, rs, excludeId]);
+  const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
+  if (!recs.length) return null;
+  const top = recs.slice(0, 3);
+  return (
+    <>
+      <section className="rec-card" aria-label="Pick up where you left off">
+        <div className="rec-head"><h2 className="sub">Pick up where you left off</h2><button className="link-btn" onClick={() => setAll(true)}>See all {recs.length}</button></div>
+        <ul className="rec-list">{top.map((r, k) => { const d = byId.get(r.docId)!; return <RecRow key={r.docId} rec={r} title={d.title} author={d.author} doc={d} big={k === 0} onContinue={() => onContinue(r.docId)} />; })}</ul>
+      </section>
+      {all && <RecoverySheet onClose={() => setAll(false)} onContinue={(id) => { setAll(false); onContinue(id); }} />}
+    </>
+  );
+}
+
+/** Everything that could be picked up, by kind, plus what is snoozed or set aside (which can be brought back). */
+export function RecoverySheet({ onClose, onContinue }: { onClose: () => void; onContinue: (docId: string) => void }) {
+  const { docs, progress } = useLib(); const rs = useRecoveryState();
+  const [tab, setTab] = useState<RecoveryGroup | 'snoozed'>('in_progress');
+  const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
+  const recs = useMemo(() => rankRecovery(docs, progress, rs, Date.now()), [docs, progress, rs]);
+  const hidden = useMemo(() => docs.filter((d) => rs.dismissed.includes(d.id) || (rs.snoozed[d.id] ?? 0) > Date.now()), [docs, rs]);
+  const counts: Record<string, number> = { in_progress: 0, almost_done: 0, not_started: 0, stale: 0, snoozed: hidden.length };
+  recs.forEach((r) => { counts[r.group]++; });
+  const shown = tab === 'snoozed' ? [] : recs.filter((r) => r.group === tab);
+  return (
+    <Sheet onClose={onClose} label="Your unfinished library" className="rec-sheet">
+      <header className="sheet-head"><h2>Your unfinished library</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={22} /></button></header>
+      <div className="chip-row scroll" role="tablist" aria-label="Kind">
+        {(['in_progress', 'almost_done', 'not_started', 'stale', 'snoozed'] as const).map((g) => <button key={g} role="tab" aria-selected={tab === g} className="chip-pill" aria-pressed={tab === g} onClick={() => setTab(g)}>{GROUP_LABEL[g]} · {counts[g]}</button>)}
+      </div>
+      {tab !== 'snoozed' && (shown.length ? <ul className="rec-list">{shown.map((r) => { const d = byId.get(r.docId)!; return <RecRow key={r.docId} rec={r} title={d.title} author={d.author} doc={d} onContinue={() => onContinue(r.docId)} />; })}</ul> : <p className="hint">Nothing here right now.{docs.length === 0 ? ' Add a document to get started.' : ''}</p>)}
+      {tab === 'snoozed' && (hidden.length ? (
+        <ul className="rec-list">{hidden.map((d) => (
+          <li key={d.id} className="rec-row"><DocCover doc={d} className="rec-cover" /><div className="rec-body"><p className="rec-title">{d.title}</p><p className="rec-reason">{rs.dismissed.includes(d.id) ? 'Set aside. It is still in your library.' : `Snoozed until ${new Date(rs.snoozed[d.id]).toLocaleDateString()}.`}</p><div className="rec-actions"><button className="chip" onClick={() => void recoveryRestore(d.id)}>Bring back</button></div></div></li>
+        ))}</ul>
+      ) : <p className="hint">Nothing is snoozed or set aside.</p>)}
+    </Sheet>
+  );
+}

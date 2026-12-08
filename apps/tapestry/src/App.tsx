@@ -10,6 +10,9 @@ import { flush, setToast } from './activity';
 import { usePlayer } from './audio';
 import { Icon, Seg } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
+import { JourneyDayView, JourneyDetail, JourneysScreen } from './views/journeys';
+import { applyJourneyPreviewParam } from './journeys';
+import { startPrefsSync } from './sync';
 import { Home } from './views/home';
 import { Wells, WellDetail, SaveSheet, NewWellSheet } from './views/wells';
 import { Activity } from './views/activity';
@@ -45,6 +48,7 @@ export function App() {
   useEffect(() => { setToast(say); const f = () => void flush(); window.addEventListener('online', f); document.addEventListener('visibilitychange', f); void flush(); return () => { window.removeEventListener('online', f); document.removeEventListener('visibilitychange', f); }; }, [say, session]);
   useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#e8dce0' : t === 'field' ? '#6b1e3f' : '#160d13'); }, [theme]);
   const nav: Nav = { go: (o) => setStack((s) => [...s, o]), back: () => setStack((s) => s.slice(0, -1)), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => { setStack([]); setTab(t); } };
+  useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
   useBackLayer(tab !== 'home', () => setTab('home'));
@@ -60,7 +64,7 @@ export function App() {
         </div>
         {stack.map((_, i) => <BackLayer key={i} onClose={() => setStack((s) => s.slice(0, -1))} />)}
         {top && <div className="overlay" role="region" aria-label={top.t}>
-          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}
+          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
         </div>}
         {saving && <SaveSheet keys={saving} onClose={() => setSaving(null)} />}{newWell && <NewWellSheet onClose={() => setNewWell(false)} />}
         {onboarded === null && <Onboarding onDone={() => void db.settings.get('onboarded')} />}

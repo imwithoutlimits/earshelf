@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Check, FolderPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
+import { BookOpen, Check, FolderPlus, ListPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
 import { useBackLayer } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
@@ -12,6 +12,8 @@ import { DueCard } from './Review';
 import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
 import { FitText } from '../components/FitText';
+import { QueueCard, RecoveryCard } from '../components/HomeCards';
+import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 
 export function useLibrary() {
@@ -126,6 +128,11 @@ export function WellPicker({ docId, onClose, tagSuggestions = [] }: { docId: str
   return (
     <Sheet onClose={onClose} label="Document options">
         <header className="sheet-head"><h2>{doc?.title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={22} /></button></header>
+        <h3 className="sub">Listening</h3>
+        <div className="row-end start">
+          <button className="btn" onClick={() => { void queueAdd(docId); onClose(); }}><ListPlus size={16} aria-hidden /> Add to queue</button>
+          <button className="btn" onClick={() => { void queuePlayNext(docId); onClose(); }}>Play next</button>
+        </div>
         <h3 className="sub">Details</h3>
         <div className="stack">
           <label className="field">Title
@@ -276,6 +283,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <button className="icon-btn" onClick={() => setSelected(null)} aria-label="Cancel selection"><X size={22} /></button>
           <span className="select-count" role="status">{selected!.size} selected</span>
           <button className="link-btn" onClick={() => setSelected(selected!.size === shown.length ? new Set() : new Set(shown.map((l) => l.doc.id)))}>{selected!.size === shown.length ? 'Clear' : 'Select all'}</button>
+          <button className="btn" disabled={selected!.size === 0} onClick={() => { void queueAddMany([...selected!]).then((m) => { setNote(m); setSelected(null); }); }}><ListPlus size={18} aria-hidden /> Queue</button>
           <button className="btn primary" disabled={selected!.size === 0} onClick={() => setChoosing(true)}><FolderPlus size={18} aria-hidden /> Add to well</button>
         </header>
       ) : (
@@ -298,6 +306,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
         <>
           <DueCard onReview={onReview} />
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} />}
+          <QueueCard />
+          <RecoveryCard excludeId={resume?.doc.id} onContinue={onResume} />
           <div className="shelf-head">
             <h2 className="eyebrow">{layout === 'shelf' ? 'On the shelf' : 'Library'}</h2>
             <span className="count" aria-label={limited ? `${lib.length} of ${usage.limit} documents on the ${plan} plan` : `${lib.length} ${lib.length === 1 ? 'document' : 'documents'}`}>{limited ? `${lib.length} of ${usage.limit}` : lib.length}</span>

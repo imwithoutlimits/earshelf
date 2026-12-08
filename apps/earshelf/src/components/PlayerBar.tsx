@@ -9,6 +9,9 @@ import { LiveWave } from './LiveWave';
 import { DocCover } from './DocCover';
 import { FitText } from './FitText';
 import { SoundscapeControls } from './Soundscape';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { activeItems, currentItem } from '@wells/core';
+import { useQueue } from '../queue';
 import { useBackLayer } from '@wells/ui';
 import { useLongPress } from './longPress';
 
@@ -48,6 +51,17 @@ function SleepMenu({ sleep }: { sleep: SleepSetting | null }) {
       )}
     </div>
   );
+}
+
+/** "Next up" under the title: the next waiting item of the listening queue, when the book playing is part of it. */
+function NextUp({ docId }: { docId: string }) {
+  const q = useQueue();
+  const cur = currentItem(q);
+  const waiting = activeItems(q).filter((i) => i.status === 'queued');
+  const next = cur?.docId === docId ? waiting[0] : undefined;
+  const doc = useLiveQuery(() => (next ? db.docs.get(next.docId) : undefined), [next?.docId]);
+  if (!next || !doc) return null;
+  return <p className="fp-next">Next up: <strong>{doc.title}</strong>{waiting.length > 1 ? ` · ${waiting.length - 1} more` : ''}</p>;
 }
 
 /** The mini player sits above the tabs on library screens. Inside the reader it becomes the full transport dock. The full player sheet is opened from either. */
@@ -117,6 +131,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
           <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
           <p className="fp-section">{s.sectionTitle}</p>
+          <NextUp docId={s.documentId!} />
           <LiveWave items={player.getItems()} className="fp-wave" />
           <p className="fp-line reading">{s.utterance?.text}</p>
           {s.error && <p role="alert" className="error-text">{s.error}</p>}
