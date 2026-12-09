@@ -77,3 +77,11 @@ body { font-size: 15px; }
 .vt-open::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-52%); font-size: 28px; line-height: 1; color: var(--acc); }
 .vt-open strong { font-size: 16px; }
 .vt-open:active { filter: brightness(1.08); }
+
+/* Keep the Profile reminders controls tucked away until requested. */
+.profile-disclosure > summary { display: flex; align-items: center; justify-content: space-between; min-height: 42px; cursor: pointer; list-style: none; }
+.profile-disclosure > summary::-webkit-details-marker { display: none; }
+.profile-disclosure > summary::after { content: '+'; font-size: 20px; line-height: 1; color: var(--mut); }
+.profile-disclosure[open] > summary::after { content: '−'; }
+.profile-disclosure-body { padding-top: 12px; }
+.profile-disclosure-body > .reminders-card-body { padding: 0; }
