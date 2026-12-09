@@ -429,3 +429,25 @@ h1 { letter-spacing: -.01em; }
   padding-right: 18px;
   scroll-padding-inline: 18px;
 }
+
+/* ---------- fixes after the phone test: player rows, queue sheet, the two blue buttons ---------- */
+/* Nothing inside a sheet is squeezed to nothing when the sheet is full: the sheet itself scrolls. (The queue's list of books used to collapse to zero height.) */
+.sheet > * { flex-shrink: 0; }
+.queue-grid { flex: 0 0 auto; max-height: none; overflow: visible; }
+.queue-sheet { overflow-y: auto; }
+
+/* "Read" sits right under "Now playing"; Sentence, Paragraph and Bookmark share one centred line */
+.fp-read-row { display: flex; justify-content: center; margin: 2px 0 4px; }
+.fp-read-row .chip { min-height: 38px; padding: 0 16px; font-size: .84rem; }
+.fp-actions { flex-wrap: nowrap; justify-content: center; gap: 8px; }
+.fp-actions .chip { flex: 0 0 auto; min-height: 38px; padding: 0 13px; font-size: .8rem; white-space: nowrap; }
+
+/* "Build me a queue": each group of choices is one centred line */
+.seg-row.fit { gap: 6px; }
+.seg-row.fit .chip-pill { flex: 1 1 auto; padding: 0 6px; min-height: 38px; font-size: .74rem; white-space: nowrap; }
+.row-center { display: flex; justify-content: center; gap: 8px; }
+.row-center .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; font-size: .86rem; white-space: nowrap; }
+
+/* the two buttons in You: white pill with bold blue text, in every look */
+.card .btn.podcast-button,
+.card .btn.vault-button { color: #0b38b5 !important; font-weight: 800 !important; }
