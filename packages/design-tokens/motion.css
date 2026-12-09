@@ -49,3 +49,17 @@ button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:a
   .wells-pressable, button.btn, button.icon-btn, button.link-btn, button.pill, button.chip, [role="button"], .is-speaking { transition: none; }
   button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:active, button.chip:active, [role="button"]:active { transform: none; }
 }
+
+
+/* Native matched-geometry transitions: restrained, brief, and fully opt-out aware. */
+@supports (view-transition-name: none) {
+  ::view-transition-old(root) { animation: wells-vt-out 150ms ease-out both; }
+  ::view-transition-new(root) { animation: wells-vt-in 210ms cubic-bezier(.2,.75,.25,1) both; }
+  ::view-transition-group(*) { animation-duration: 240ms; }
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 220ms; }
+}
+@keyframes wells-vt-out { to { opacity: .72; } }
+@keyframes wells-vt-in { from { opacity: .72; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
