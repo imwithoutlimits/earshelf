@@ -366,7 +366,7 @@ function cors(req: IncomingMessage, res: ServerResponse) {
   if (o && (config.allowedOrigins.includes('*') || config.allowedOrigins.includes(o))) {
     res.setHeader('Access-Control-Allow-Origin', o);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, x-ai-gemini-consent');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   }
 }
