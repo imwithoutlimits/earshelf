@@ -37,7 +37,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [cleanup, setCleanup] = useState<CleanupOptions | null>(null);
-  const source = useLiveQuery(() => (panel === 'settings' ? db.sources.get(docId) : undefined), [panel, docId]);
+  const source = useLiveQuery(() => db.sources.get(docId), [docId]);
   const settingsKey = cleanup ? JSON.stringify({ ...cleanup, skipSections: [] }) : '';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sections = useMemo(() => (source && cleanup ? listSections(cleanPages(source.pages, { ...cleanup, skipSections: [] })) : undefined), [source, settingsKey]);
@@ -192,6 +192,8 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
             <h1 className={look === 'light' ? '' : 'sr-only'}>{doc.title}</h1>
             <p className="reader-label">{look === 'light' ? [doc.author, `${doc.durationMin} min`, MODE_LABELS[doc.readingMode].name].filter(Boolean).join(' · ') : chapter ? (look === 'dark' ? `Ch ${chapter.index} / ${chapter.total} · ${chapter.title}` : `Chapter ${chapter.index} · ${chapter.title}`) : [doc.author, `${doc.durationMin} min`].filter(Boolean).join(' · ')}</p>
           </div>
+          <div className="reader-mode-switch" role="group" aria-label="Listening and reading modes"><button type="button" className="reader-mode active" aria-pressed="true">Read</button><button type="button" className="reader-mode" onClick={onOpenPlayer}><Volume2 size={15} /> Listen</button></div>
+          {source?.blob && source.mime === 'application/pdf' && <button className="reader-original" onClick={() => { const url = URL.createObjectURL(source.blob!); const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 60_000); }} aria-label="Open original PDF">PDF</button>}
           <button className="icon-btn" onClick={() => setPanel(panel === 'contents' ? null : 'contents')} aria-label="Contents" aria-pressed={panel === 'contents'}><List size={22} /></button>
           <button className="icon-btn" onClick={() => setPanel(panel === 'menu' || panel === 'ai' || panel === 'search' || panel === 'settings' ? null : 'menu')} aria-label="More options" aria-expanded={panel === 'menu'}><MoreVertical size={22} /></button>
         </div>

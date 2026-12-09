@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Check, FolderPlus, ListPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Pause, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
+import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, MoreHorizontal, Pause, Play, Plus, Search as SearchIcon, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useBackLayer } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
@@ -13,7 +13,7 @@ import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
 import { FitText } from '../components/FitText';
 import { QueueCard, RecoveryCard } from '../components/HomeCards';
-import { HelpSheet } from '../components/HelpSheet';
+import { HelpSheet, type HelpAction } from '../components/HelpSheet';
 import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 
@@ -191,11 +191,12 @@ const LAYOUTS: Array<{ id: HomeLayout; label: string; Icon: typeof Library }> = 
 ];
 
 /** Pick up where you left off. One look for every theme: chapter, big title, progress by chapter, time left, Resume. */
-function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; onResume: () => void }) {
+function Hero({ item, starting, onResume, onRead }: { item: LibItem; starting: boolean; onResume: () => void; onRead: () => void }) {
   const { doc, progress } = item;
   const playback = usePlayer();
   const active = playback.documentId === doc.id;
-  const playing = active && (playback.status === 'playing' || playback.status === 'loading');
+  const playing = active && playback.status === 'playing';
+  const loading = active && playback.status === 'loading';
   const f = progressFraction(doc, progress);
   const left = active && playback.length ? playback.remainingSeconds : doc.durationMin * 60 * (1 - f);
   const chapter = useMemo(() => chapterAtFraction(doc.parsed, f), [doc.parsed, f]);
@@ -210,7 +211,8 @@ function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; 
         <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
         <span className="hero-actions">
           {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
-          <button className="resume-pill" disabled={starting || playing} onClick={() => { player.prime(); onResume(); }}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {starting || (active && playback.status === 'loading') ? 'Starting…' : playing ? 'Playing now' : 'Resume'}</button>
+          <button className="resume-pill" disabled={starting || loading} onClick={() => { if (active && (playback.status === 'playing' || playback.status === 'paused')) player.toggle(); else { player.prime(); onResume(); } }}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {starting || loading ? 'Starting…' : playing ? 'Pause' : 'Resume'}</button>
+          <button className="hero-read-btn" onClick={onRead}><BookOpen size={17} /> Read</button>
         </span>
       </div>
     </section>
@@ -268,6 +270,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [helpFor, setHelpFor] = useState<string | null>(null);
+  const [helpAction, setHelpAction] = useState<HelpAction | null>(null);
+  const [learningDocId, setLearningDocId] = useState('');
   const [note, setNote] = useState('');
   const selecting = selected !== null;
   useBackLayer(selecting, () => setSelected(null));
@@ -311,9 +315,28 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       ) : (
         <>
           <DueCard onReview={onReview} />
-          {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} />}
+          {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
           <QueueCard />
           <RecoveryCard excludeId={resume?.doc.id} onContinue={onResume} />
+          <section className="learning-tools" aria-label="Help me understand">
+            <div className="learning-tools-head"><div><h2 className="sub">Make more of what you read</h2><p className="hint">Turn any book into clear ideas, practical skills and lasting knowledge.</p></div></div>
+            <label className="learning-book-select">Choose a book
+              <select value={lib.some((x) => x.doc.id === learningDocId) ? learningDocId : (resume?.doc.id ?? lib[0]?.doc.id ?? '')} onChange={(e) => setLearningDocId(e.target.value)}>{lib.map((x) => <option key={x.doc.id} value={x.doc.id}>{x.doc.title}</option>)}</select>
+            </label>
+            <div className="learning-tool-slider" aria-label="Ways to understand this book">
+              {[
+                { id: 'explain' as const, title: 'Explain it simply', copy: 'Big ideas, made easy.', Icon: Sparkles },
+                { id: 'keypoints' as const, title: 'Key takeaways', copy: 'Keep what matters most.', Icon: List },
+                { id: 'example' as const, title: 'Practical examples', copy: 'See how it works in real life.', Icon: BrainCircuit },
+                { id: 'questions' as const, title: 'Test my understanding', copy: 'Five quick questions. See what sticks.', Icon: BookOpenCheck },
+                { id: 'cards' as const, title: 'Make flashcards', copy: 'Build a deck for later review.', Icon: Layers },
+                { id: 'concepts' as const, title: 'What to remember', copy: 'Save five key ideas for review.', Icon: Bookmark },
+                { id: 'compare' as const, title: 'Compare with another', copy: 'Compare ideas across two books. Needs Pro.', Icon: Search, pro: true },
+              ].map(({ id, title, copy, Icon, pro }) => { const locked = !!pro && !hasFeature(plan, 'cross_document_search'); return <button key={id} type="button" className={`learning-tool-card${locked ? ' locked' : ''}`} onClick={() => { if (locked) return; setHelpFor(lib.some((x) => x.doc.id === learningDocId) ? learningDocId : (resume?.doc.id ?? lib[0]?.doc.id ?? '')); setHelpAction(id); }} aria-disabled={locked} aria-label={`${title}. ${copy}`}>
+                <span className="learning-tool-icon"><Icon size={21} /></span><strong>{title}</strong><span>{copy}</span>{locked && <small>PRO FEATURE</small>}
+              </button>; })}
+            </div>
+          </section>
           <div className="shelf-head">
             <h2 className="eyebrow">{layout === 'shelf' ? 'On the shelf' : 'Library'}</h2>
             <span className="count" aria-label={limited ? `${lib.length} of ${usage.limit} documents on the ${plan} plan` : `${lib.length} ${lib.length === 1 ? 'document' : 'documents'}`}>{limited ? `${lib.length} of ${usage.limit}` : lib.length}</span>
@@ -340,8 +363,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       )}
       {choosing && selected && <ChooseWellSheet docIds={[...selected]} onClose={() => setChoosing(false)} onDone={(m) => { setChoosing(false); setSelected(null); setNote(m); }} />}
       {note && <p className="toast" role="status">{note}</p>}
-      {menuFor && <WellPicker docId={menuFor} onClose={() => setMenuFor(null)} tagSuggestions={tags.map((t) => t.tag)} onHelp={(id) => { setMenuFor(null); setHelpFor(id); }} />}
-      {helpFor && <HelpSheet docId={helpFor} onClose={() => setHelpFor(null)} />}
+      {menuFor && <WellPicker docId={menuFor} onClose={() => setMenuFor(null)} tagSuggestions={tags.map((t) => t.tag)} onHelp={(id) => { setMenuFor(null); setHelpAction(null); setHelpFor(id); }} />}
+      {helpFor && <HelpSheet docId={helpFor} initial={helpAction ?? undefined} onClose={() => { setHelpFor(null); setHelpAction(null); }} />}
     </section>
   );
 }
