@@ -2,8 +2,8 @@ import '@wells/design-tokens/tokens.css';
 import '@wells/design-tokens/motion.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/newsreader/index.css';
-import '@fontsource-variable/instrument-sans/index.css';
+import '@fontsource-variable/inter/index.css';
+import '@fontsource-variable/literata/index.css';
 import './styles.css';
 import './modern.css';
 
