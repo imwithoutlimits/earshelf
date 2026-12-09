@@ -165,7 +165,10 @@ export function Settings() {
         </label>
       </div></details>
 
-      <Reminders />
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary"><h2 className="sub">Reminders</h2></summary>
+        <div className="settings-group-body"><Reminders /></div>
+      </details>
 
       <details className="card stack settings-group">
         <summary className="settings-group-summary">
@@ -173,10 +176,10 @@ export function Settings() {
         <NaturalVoice />
       </div></details>
 
-      <div className="card stack">
-        <h2 className="sub">Soundscape</h2>
-        <SoundscapeControls />
-      </div>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary"><h2 className="sub">Soundscape</h2></summary>
+        <div className="settings-group-body"><SoundscapeControls /></div>
+      </details>
 
       <details className="card stack settings-group">
         <summary className="settings-group-summary">

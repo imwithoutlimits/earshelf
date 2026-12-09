@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Bookmark, BookOpenCheck, BrainCircuit, Download, Highlighter, Layers, StickyNote, Trash2 } from 'lucide-react';
+import { Bookmark, BookOpenCheck, BrainCircuit, Download, Highlighter, Layers, List, StickyNote, Trash2 } from 'lucide-react';
 import { mergeDays, minutesOf, secondsBetween, toCsv, toMarkdown, toReadwiseCsv, type ExportItem } from '@wells/core';
 import { DEFAULT_TARGET_DAYS, addDays, listenedDays, localDay, longestStreak, streakInfo, weekStart, weeklyProgress } from '@wells/activity';
 import { db, queueSync } from '../db';
@@ -121,6 +121,8 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
   const remoteListeningRows = useLiveQuery(() => db.remoteDays.toArray(), [], []);
   const [expandedBooks, setExpandedBooks] = useState<Set<string>>(new Set());
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [showAllLearning, setShowAllLearning] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
   useEffect(() => { void pruneExpiredAiResources(); void syncListening(); }, []);
   useEffect(() => {
     let live = true;
@@ -196,16 +198,16 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
           <li><Bookmark size={18} /><strong>{learning.saved}</strong><span>Knowledge saved</span></li>
           <li><Layers size={18} /><strong>{learning.resources}</strong><span>AI resources</span></li>
         </ul>
-        <h3 className="sub">Recent learning</h3>
-        {learning.entries.length === 0 ? <div className="empty"><p>As you finish books, save useful passages and review flashcards, your learning history will appear here.</p></div> : <ol className="learning-timeline">{learning.entries.map((e) => <li key={e.id}>
+        <div className="row-end activity-section-head"><h3 className="sub grow">Recent learning</h3>{learning.entries.length > 3 && <button className="chip" onClick={() => setShowAllLearning((v) => !v)} aria-expanded={showAllLearning}><List size={16} /> {showAllLearning ? 'Show less' : 'View all'}</button>}</div>
+        {learning.entries.length === 0 ? <div className="empty"><p>As you finish books, save useful passages and review flashcards, your learning history will appear here.</p></div> : <ol className="learning-timeline">{(showAllLearning ? learning.entries : learning.entries.slice(0, 3)).map((e) => <li key={e.id}>
           <span className="learning-dot" aria-hidden="true" /><div className="grow"><strong>{e.title}</strong><p>{e.detail}</p></div>
           <div className="learning-entry-actions"><time>{new Date(e.at).toLocaleDateString()}</time>{e.docId && <button className="chip" style={{ minHeight: 44 }} onClick={() => onOpen(e.docId!, e.blockId)}>Open</button>}</div>
         </li>)}</ol>}
       </section>
       <DueCard onReview={onReview} />
-      <h2 className="sub">Recently played</h2>
+      <div className="row-end activity-section-head"><h2 className="sub grow">Recently played</h2>{recent.length > 3 && <button className="chip" onClick={() => setShowAllRecent((v) => !v)} aria-expanded={showAllRecent}><List size={16} /> {showAllRecent ? 'Show less' : 'View all'}</button>}</div>
       {recent.length === 0 ? <div className="empty"><p>Documents you listen to will show up here.</p></div> : (
-        <div className="doc-list">{recent.map(({ doc, progress }) => <DocCard key={doc.id} doc={doc} progress={progress} onOpen={() => onOpen(doc.id)} />)}</div>
+        <div className="doc-list">{(showAllRecent ? recent : recent.slice(0, 3)).map(({ doc, progress }) => <DocCard key={doc.id} doc={doc} progress={progress} onOpen={() => onOpen(doc.id)} />)}</div>
       )}
 
       <div className="row-end activity-section-head"><h2 className="sub grow">Highlights, bookmarks and notes</h2>
