@@ -72,16 +72,18 @@ h1 { letter-spacing: -.01em; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .fp-grid + .chip-row, .chip-row.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
 
+:root:has(.miniplayer) { --mini-player-h: 72px; }
+
 /* ---------- bottom navigation and the floating player ---------- */
 .bottomnav { height: calc(var(--nav-h) + env(safe-area-inset-bottom)); background: var(--glass); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); border-top: 0; }
 .bottomnav .nav-item { font-size: .72rem; gap: 4px; }
 .bottomnav .nav-item.active { color: var(--color-text); }
 .bottomnav .nav-item.active svg { padding: 4px 18px; margin: -4px 0; background: var(--surface-2); color: var(--color-text); }
-.miniplayer { left: 10px; right: 10px; bottom: calc(var(--nav-h) + 8px + env(safe-area-inset-bottom)); border: 0; border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--lift); padding: 8px 8px 10px 14px; overflow: hidden; }
+.miniplayer { left: 10px; right: 10px; bottom: calc(var(--nav-h) + 8px + var(--safe-bottom)); border: 0; border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--lift); padding: 8px 8px 10px 14px; overflow: hidden; }
 .mini-progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--play-bg); border-radius: 0 3px 3px 0; transition: width .4s linear; }
 .mini-title { font-size: .95rem; }
 @media (min-width: 900px) { .miniplayer { left: 232px; right: 20px; bottom: 20px; } }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 90px + env(safe-area-inset-bottom)); z-index: 60; padding: 12px 18px; border-radius: 999px; background: var(--color-text); color: var(--color-background); font-size: .92rem; font-weight: 550; box-shadow: var(--lift); max-width: calc(100vw - 32px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--toast-offset); z-index: 60; padding: 12px 18px; border-radius: 999px; background: var(--color-text); color: var(--color-background); font-size: .92rem; font-weight: 550; box-shadow: var(--lift); max-width: calc(100vw - 32px); }
 
 /* ---------- sheets ---------- */
 .sheet-backdrop { background: rgba(8, 8, 8, .55); backdrop-filter: blur(2px); }
@@ -429,25 +431,3 @@ h1 { letter-spacing: -.01em; }
   padding-right: 18px;
   scroll-padding-inline: 18px;
 }
-
-/* ---------- fixes after the phone test: player rows, queue sheet, the two blue buttons ---------- */
-/* Nothing inside a sheet is squeezed to nothing when the sheet is full: the sheet itself scrolls. (The queue's list of books used to collapse to zero height.) */
-.sheet > * { flex-shrink: 0; }
-.queue-grid { flex: 0 0 auto; max-height: none; overflow: visible; }
-.queue-sheet { overflow-y: auto; }
-
-/* "Read" sits right under "Now playing"; Sentence, Paragraph and Bookmark share one centred line */
-.fp-read-row { display: flex; justify-content: center; margin: 2px 0 4px; }
-.fp-read-row .chip { min-height: 38px; padding: 0 16px; font-size: .84rem; }
-.fp-actions { flex-wrap: nowrap; justify-content: center; gap: 8px; }
-.fp-actions .chip { flex: 0 0 auto; min-height: 38px; padding: 0 13px; font-size: .8rem; white-space: nowrap; }
-
-/* "Build me a queue": each group of choices is one centred line */
-.seg-row.fit { gap: 6px; }
-.seg-row.fit .chip-pill { flex: 1 1 auto; padding: 0 6px; min-height: 38px; font-size: .74rem; white-space: nowrap; }
-.row-center { display: flex; justify-content: center; gap: 8px; }
-.row-center .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; font-size: .86rem; white-space: nowrap; }
-
-/* the two buttons in You: white pill with bold blue text, in every look */
-.card .btn.podcast-button,
-.card .btn.vault-button { color: #0b38b5 !important; font-weight: 800 !important; }

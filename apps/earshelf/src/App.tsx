@@ -63,7 +63,7 @@ export default function App() {
   const [starting, setStarting] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
-  const [theme] = useSetting<ThemeSetting>('theme', 'system');
+  const [theme] = useSetting<ThemeSetting>('theme', 'blue');
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);

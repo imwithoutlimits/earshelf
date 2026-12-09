@@ -28,7 +28,7 @@ export function Settings() {
   const sync = useSyncStatus();
   const pending = useLiveQuery(() => db.outbox.count(), [], 0);
   const canPron = useHasFeature('pronunciation');
-  const [theme, setTheme] = useSetting<ThemeSetting>('theme', 'system');
+  const [theme, setTheme] = useSetting<ThemeSetting>('theme', 'blue');
   const [profile, setProfile] = useSetting('voiceProfile', 'calm-nonfiction');
   const [rate, setRate] = useSetting('rate', 1);
   const [pause, setPause] = useSetting('pauseScale', 1);

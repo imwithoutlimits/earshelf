@@ -169,7 +169,7 @@ export const THEME_COLOR: Record<Look, string> = { light: '#ecece7', dark: '#121
 
 /** The look actually on screen, so a screen can lay itself out differently for light, dark and blue. */
 export function useLook(): Look {
-  const [theme] = useSetting<ThemeSetting>('theme', 'system');
+  const [theme] = useSetting<ThemeSetting>('theme', 'blue');
   const [dark, setDark] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     if (typeof matchMedia === 'undefined') return;

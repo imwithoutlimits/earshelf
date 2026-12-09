@@ -85,3 +85,23 @@ body { font-size: 15px; }
 .profile-disclosure[open] > summary::after { content: '−'; }
 .profile-disclosure-body { padding-top: 12px; }
 .profile-disclosure-body > .reminders-card-body { padding: 0; }
+
+/* Phase 0: bridge the shared Wells semantic palette into Tapestry's existing
+   component variables. The legacy Field theme remains available. */
+:root[data-app="tapestry"] {
+  --bg: var(--ground);
+  --surf: var(--raised);
+  --mut: var(--ink-2);
+  --line: var(--rule);
+  --acc: var(--accent);
+  --fg: var(--on-accent);
+  --tx: var(--accent);
+  --dot: var(--ink-3);
+  --today: var(--accent-warm);
+  --r: var(--radius-md);
+  --lift: var(--shadow-raised);
+  --mini-player-h: 0px;
+}
+:root[data-app="tapestry"]:has(.mini) { --mini-player-h: 64px; }
+.screen { padding-bottom: var(--content-pad-bottom); }
+.toast { bottom: var(--toast-offset); }
