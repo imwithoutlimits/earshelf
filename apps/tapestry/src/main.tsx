@@ -1,14 +1,19 @@
+import '@wells/design-tokens/tokens.css';
+import '@wells/design-tokens/motion.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/newsreader/index.css';
 import '@fontsource-variable/instrument-sans/index.css';
 import './styles.css';
 import './modern.css';
+
 import { registerSW } from 'virtual:pwa-register';
 import { ErrorBoundary } from '@wells/ui';
 import { App } from './App';
 import { reportError } from './monitor';
 import { installLockScreen } from './lockscreen';
+
+document.documentElement.dataset.app = 'tapestry';
 
 installLockScreen();
 // Without this the app only picked up a new version on the second open. Now it looks right away, again every 30 minutes and whenever it comes back to the front, and reloads itself once the new version is ready.
