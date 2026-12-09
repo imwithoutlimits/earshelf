@@ -271,21 +271,28 @@ export async function pull() {
 /* ---------- loop ---------- */
 let timer: ReturnType<typeof setInterval> | null = null;
 let tick = 0;
+let activeSync: Promise<void> | null = null;
 
-export async function syncNow(fullPull = true) {
-  if (!supabase || !uid) return;
-  if (!navigator.onLine) { setStatus({ ...statusStore.get(), state: 'offline' }); return; }
-  setStatus({ ...statusStore.get(), state: 'syncing' });
-  try {
-    await push();
-    if (fullPull) await pull();
-    void syncListening(); // listening time for the Activity screen; its own failures never mark the library as failed to sync
-    setStatus({ state: 'idle', lastSyncedAt: Date.now() });
-  } catch (e) {
-    const m = e instanceof Error ? e.message : (e as { message?: string })?.message ?? 'Sync failed';
-    setStatus({ state: 'error', lastSyncedAt: statusStore.get().lastSyncedAt, error: m });
-    reportError(e instanceof Error ? e : new Error(m), 'sync');
-  }
+export function syncNow(fullPull = true): Promise<void> {
+  if (activeSync) return activeSync;
+  if (!supabase || !uid) return Promise.resolve();
+  if (!navigator.onLine) { setStatus({ ...statusStore.get(), state: 'offline' }); return Promise.resolve(); }
+  activeSync = (async () => {
+    setStatus({ ...statusStore.get(), state: 'syncing' });
+    try {
+      await push();
+      if (fullPull) await pull();
+      void syncListening(); // listening time for the Activity screen; its own failures never mark the library as failed to sync
+      setStatus({ state: 'idle', lastSyncedAt: Date.now() });
+    } catch (e) {
+      const m = e instanceof Error ? e.message : (e as { message?: string })?.message ?? 'Sync failed';
+      setStatus({ state: 'error', lastSyncedAt: statusStore.get().lastSyncedAt, error: m });
+      reportError(e instanceof Error ? e : new Error(m), 'sync');
+    } finally {
+      activeSync = null;
+    }
+  })();
+  return activeSync;
 }
 
 async function enqueueEverything() {
