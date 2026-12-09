@@ -260,10 +260,12 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
   );
 }
 
-export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: () => void; onReview: () => void; onSearch: () => void }) {
+export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onSearch: () => void }) {
   const lib = useLibrary();
   const plan = usePlan();
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
+  const [firstRunSeen, setFirstRunSeen] = useSetting<boolean>('firstRunSeen', false);
+  const [firstImportReady, setFirstImportReady] = useSetting<string | null>('firstImportReady', null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   // Press and hold a book to start choosing several; then tap more, and add them all to a well in one go.
@@ -286,6 +288,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const resume = lib.find((l) => l.progress && !l.progress.completed && l.progress.index > 0);
   const usage = checkUsage(plan, 'documents', lib.length);
   const limited = usage.limit >= 0; // a negative limit means unlimited
+  const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
   return (
     <section className="page home">
       {selecting ? (
@@ -301,19 +304,22 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <h1 className="sr-only">Library</h1>
           <span className="wordmark" aria-hidden>earshelf</span>
           <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
-          <button className="icon-btn" onClick={onImport} aria-label="Add a document"><Plus size={26} /></button>
+          <button className="icon-btn" onClick={() => onImport()} aria-label="Add a document"><Plus size={26} /></button>
         </header>
       )}
 
       {lib.length === 0 ? (
-        <div className="empty">
+        <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
           <BookOpen size={36} aria-hidden />
-          <h2>Your library is empty</h2>
-          <p>Add a PDF, EPUB, Word file or article. earshelf cleans it up and reads it to you, and your library stays on this device so it works offline.</p>
-          <button className="btn primary" onClick={onImport}><Plus size={18} /> Add your first document</button>
+          <h2>{firstRunSeen ? 'Nothing on the shelf yet.' : 'Your books, spoken.'}</h2>
+          <p>{firstRunSeen ? 'Add a document and it will be ready to read or listen to, with your place saved on this device.' : 'Import a document. Listen. Pick up where you left off.'}</p>
+          <button className="btn primary" onClick={() => { setFirstRunSeen(true); onImport(); }}><Plus size={18} /> {firstRunSeen ? 'Add a document' : 'Add your first document'}</button>
+          {!firstRunSeen && <button className="link-btn" onClick={() => setFirstRunSeen(true)}>Continue without importing</button>}
+          {firstRunSeen && <div className="empty-import-options"><button className="btn" onClick={() => onImport('paste')}>Paste text</button><button className="btn" onClick={() => onImport('link')}>From a link</button><button className="btn" onClick={() => onImport('file')}>Scan a page</button></div>}
         </div>
       ) : (
         <>
+          {readyFirstDoc && <section className="first-import-ready wells-rise-in" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
           <DueCard onReview={onReview} />
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
           <QueueCard />
