@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Sheet, PlanHost, useBackLayer } from '@wells/ui';
+import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { AuthContext, useSession } from '@wells/auth';
 import { supabase } from './api';
 import { openBillingPortal, planStore, startCheckout } from './billing';
@@ -39,19 +39,20 @@ function Onboarding({ onDone }: { onDone: () => void }) {
   );
 }
 /** One browser-history entry per open overlay, so Back closes them one at a time. */
-function BackLayer({ onClose }: { onClose: () => void }) { useBackLayer(true, onClose); return null; }
+function BackLayer({ onClose }: { onClose: () => void }) { useBackLayer(true, () => withViewTransition(onClose)); return null; }
 
 export function App() {
   const { session } = useSession(supabase); const [tab, setTab] = useState<Tab>('home'); const [stack, setStack] = useState<Overlay[]>([]); const [saving, setSaving] = useState<string[] | null>(null); const [newWell, setNewWell] = useState(false); const [toast, setToastMsg] = useState('');
   const theme = useLiveQuery(() => getSetting('theme', 'light'), [], 'light'); const onboarded = useLiveQuery(() => getSetting<boolean | null>('onboarded', null), [], undefined); const pl = usePlayer();
   const say = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); }, []);
   useEffect(() => { setToast(say); const f = () => void flush(); window.addEventListener('online', f); document.addEventListener('visibilitychange', f); void flush(); return () => { window.removeEventListener('online', f); document.removeEventListener('visibilitychange', f); }; }, [say, session]);
-  useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#e8dce0' : t === 'field' ? '#6b1e3f' : '#160d13'); }, [theme]);
-  const nav: Nav = { go: (o) => setStack((s) => [...s, o]), back: () => setStack((s) => s.slice(0, -1)), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => { setStack([]); setTab(t); } };
+  useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#F8F4EC' : t === 'field' ? '#6b1e3f' : '#1A1714'); }, [theme]);
+  const nav: Nav = { go: (o) => withViewTransition(() => setStack((s) => [...s, o])), back: () => withViewTransition(() => setStack((s) => s.slice(0, -1))), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => withViewTransition(() => { setStack([]); setTab(t); }) };
   useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
-  useBackLayer(tab !== 'home', () => setTab('home'));
+  useBackLayer(tab !== 'home', () => withViewTransition(() => setTab('home')));
+  if (onboarded === undefined) return <div className="tapestry-splash" role="status"><svg className="tapestry-splash-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5C16 19 9 29 9 39c0 9 8 15 23 25 15-10 23-16 23-25C55 29 48 19 32 5z" fill="none" stroke="#6C536C" strokeWidth="3"/><path d="M32 11v46M18 26c9 4 19 4 28 0M14 39c11 5 25 5 36 0" fill="none" stroke="#C39562" strokeWidth="3" strokeLinecap="round"/></svg><strong>tapestry</strong><span>A quiet place to return to scripture.</span></div>;
   return (
     <AuthContext.Provider value={session}><NavCtx.Provider value={nav}>
       <div className="app">
