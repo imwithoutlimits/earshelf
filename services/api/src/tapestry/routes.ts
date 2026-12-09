@@ -6,7 +6,7 @@ import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
 import { rest } from '../supa.ts';
 import { draftWell, phraseInsight, recommend, reflect, TAPESTRY_PROMPT_VERSION, type Candidate } from './ai.ts';
-import { buildSummary, buildTapestryTimeline, journeyActivityDays, listenedDays } from './activity.ts';
+import { buildSummary, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
 import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration } from './narrate.ts';
@@ -16,7 +16,7 @@ import { renderGate } from '../tts/generate.ts';
 import { importTranslation, seedStarter } from './setup.ts';
 
 type Json = Record<string, unknown>;
-interface Ctx { user: { id: string }; body: Json; query: URLSearchParams; plan: () => Promise<Plan> }
+interface Ctx { user: { id: string }; body: Json; query: URLSearchParams; allowGemini: boolean; plan: () => Promise<Plan> }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 interface Deps { limit: (key: string, max: number, windowMs: number) => void; bad: (m: string) => HttpError }
 const P = 'tapestry';
@@ -30,7 +30,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
     return { key, label: formatReference(ref), text: rows.map((r) => r.text).join(' ') };
   }));
   const log = (c: Ctx, kind: string, input: unknown, output: unknown, ai: ReturnType<typeof getAiProvider>) => {
-    if (!ai) return; void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: P, kind, provider: ai.id, model: ai.model, prompt_version: TAPESTRY_PROMPT_VERSION, input_ref: input, output } }).catch(() => {});
+    if (!ai) return; void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: P, kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: TAPESTRY_PROMPT_VERSION, input_ref: input, output } }).catch(() => {});
   };
   const textHits = async (q: string): Promise<Candidate[]> => {
     try {
@@ -41,13 +41,13 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
   const tzOf = async (id: string) => (await rest<Array<{ timezone: string }>>(`profiles?id=eq.${id}&select=timezone`).catch(() => []))[0]?.timezone ?? 'UTC';
 
   return {
-    'GET /v1/tapestry/capabilities': { auth: true, run: async (c) => { const plan = await c.plan(); return { plan, admin: config.tapestry.adminUserIds.has(c.user.id), ai: !!getAiProvider(), aiSearch: has(plan, 'ai_search') && !!getAiProvider(), translation: config.tapestry.translationId }; } },
+    'GET /v1/tapestry/capabilities': { auth: true, run: async (c) => { const plan = await c.plan(); return { plan, admin: config.tapestry.adminUserIds.has(c.user.id), ai: !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), aiSearch: has(plan, 'ai_search') && !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), translation: config.tapestry.translationId }; } },
 
     'POST /v1/tapestry/recommend': { auth: true, run: async (c) => {
       const q = String(c.body.query ?? '').trim();
       if (q.length < 3 || q.length > 300) throw bad('Describe what you are looking for in 3 to 300 characters.');
       limit(`t-rec:${c.user.id}`, 60, 3600_000);
-      const plan = await c.plan(); const ai = has(plan, 'ai_search') ? getAiProvider() : null;
+      const plan = await c.plan(); const ai = has(plan, 'ai_search') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
       if (ai) await consume(c.user.id, plan, 'ai_requests', 1, P);
       const out = await recommend(ai, q, await textHits(q));
       log(c, 'recommend', { q }, out, ai);
@@ -57,7 +57,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
     'POST /v1/tapestry/reflect': { auth: true, run: async (c) => {
       const ref = parseRefKey(String(c.body.ref ?? '')); if (!ref) throw bad('That passage reference is not valid.');
       limit(`t-ref:${c.user.id}`, 60, 3600_000);
-      const plan = await c.plan(); const ai = has(plan, 'reflection_ai') ? getAiProvider() : null;
+      const plan = await c.plan(); const ai = has(plan, 'reflection_ai') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
       if (ai) await consume(c.user.id, plan, 'ai_requests', 1, P);
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
       const rows = await rest<Array<{ text: string }>>(`bible_verses?translation_id=eq.${config.tapestry.translationId}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=text&order=verse`);
@@ -73,7 +73,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       const kind = c.body.kind === 'talk' ? 'talk' : 'study';
       const title = String(c.body.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
       limit(`t-guide:${c.user.id}`, 30, 3600_000);
-      const ai = getAiProvider();
+      const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' });
       if (ai) await consume(c.user.id, plan, 'ai_requests', 1, P);
       const passages = await loadPassages(refs);
       const out = await buildGuide(ai, kind, title, passages);
@@ -84,7 +84,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
     // Pro: an AI-written message draft from the chosen passages (owner-approved, with limits enforced in packages/scripture/src/sermon.ts).
     'POST /v1/tapestry/sermon-draft': { auth: true, run: async (c) => {
       const plan = await c.plan(); requireFeature(plan, 'sermon_generator');
-      const ai = getAiProvider();
+      const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' });
       if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server yet.');
       const refs = chosenRefs(c.body.refs); if (!refs.length) throw bad('Choose at least one passage.');
       const tone = c.body.tone === 'teaching' ? 'teaching' : 'pastoral';
@@ -171,7 +171,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       const goal = String(c.body.goal ?? '').trim();
       if (goal.length < 3 || goal.length > 300) throw bad('Describe the well in 3 to 300 characters.');
       limit(`t-well:${c.user.id}`, 30, 3600_000);
-      const plan = await c.plan(); const ai = has(plan, 'ai_well') ? getAiProvider() : null;
+      const plan = await c.plan(); const ai = has(plan, 'ai_well') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
       if (ai) await consume(c.user.id, plan, 'ai_requests', 1, P);
       const out = await draftWell(ai, goal, await textHits(goal));
       if (!out) throw new HttpError(404, 'nothing_found', 'We could not find passages for that. Try describing a feeling or a situation.');
@@ -185,7 +185,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       return { kind: q.kind, ref: q.ref ? refKey(q.ref) : undefined };
     } },
 
-    // Activity: the server decides what earns points, caps the day, and keeps the record. The engagement thread uses these server-awarded events plus qualifying listening time.
+    // Activity: the server decides what earns points, caps the day, and keeps the record. The phone only reports what happened.
     'POST /v1/tapestry/activity': { auth: true, run: async (c) => {
       const kind = String(c.body.kind ?? '');
       limit(`t-act:${c.user.id}`, 600, 3600_000);
@@ -211,39 +211,23 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
 
     'GET /v1/tapestry/activity': { auth: true, run: async (c) => {
       const tz = await tzOf(c.user.id); const today = localDay(Date.now(), tz); const from = addDays(today, -400);
-      const [days, xpEvents, xpRecent, target, sess, earned, prefRows] = await Promise.all([
+      const [days, xp, target, sess, earned] = await Promise.all([
         rest<Array<{ day: string; seconds: number }>>(`activity_days?user_id=eq.${c.user.id}&product=eq.${P}&day=gte.${from}&select=day,seconds`),
-        // Preserve lifetime XP and activity-day totals; only the detailed timeline query is bounded below.
-        rest<Array<{ kind: string; amount: number; day: string }>>(`xp_events?user_id=eq.${c.user.id}&product=eq.${P}&select=kind,amount,day`),
-        rest<Array<{ id: string; kind: string; ref: string | null; amount: number; day: string; created_at: string }>>(`xp_events?user_id=eq.${c.user.id}&product=eq.${P}&day=gte.${from}&select=id,kind,ref,amount,day,created_at&order=created_at.desc&limit=100`),
+        rest<Array<{ amount: number; day: string }>>(`xp_events?user_id=eq.${c.user.id}&product=eq.${P}&select=amount,day`),
         rest<Array<{ target_days: number }>>(`weekly_targets?user_id=eq.${c.user.id}&product=eq.${P}&select=target_days`),
-        rest<Array<{ id: string; started_at: string; seconds: number; well_name: string | null }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&started_at=gte.${addDays(today, -400)}&select=id,started_at,seconds,well_name&order=started_at.desc&limit=400`),
-        rest<Array<{ badge_id: string; earned_at: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id,earned_at`),
-        rest<Array<{ prefs: Record<string, unknown> | null }>>(`user_preferences?user_id=eq.${c.user.id}&product=eq.${P}&select=prefs`).catch(() => []),
+        rest<Array<{ started_at: string; seconds: number; well_name: string | null }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&started_at=gte.${addDays(today, -8)}&select=started_at,seconds,well_name`),
+        rest<Array<{ badge_id: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id`),
       ]);
       const weekFrom = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-      const sessions: Session[] = sess.filter((x) => Number.isFinite(Date.parse(x.started_at))).map((x) => ({ ts: Date.parse(x.started_at), seconds: x.seconds }));
-      const listened = listenedDays(days);
-      // A Tapestry thread is kept by meaningful Scripture engagement, not listening alone.
-      // XP events are server-awarded, deduplicated and product-scoped; listening still has its 60-second threshold.
-      const journeyState = prefRows[0]?.prefs?.journeys;
-      const activeDays = [...new Set([...listened, ...xpEvents.map((x) => x.day), ...journeyActivityDays(journeyState, tz)])];
-      const s = buildSummary({ today, tz, listenedDays: listened, activeDays, xpTotal: xpEvents.reduce((n, x) => n + x.amount, 0), xpWeek: xpEvents.filter((x) => x.day >= weekFrom).reduce((n, x) => n + x.amount, 0), target: target[0]?.target_days ?? DEFAULT_TARGET_DAYS, sessions });
+      const sessions: Session[] = sess.map((s) => ({ ts: Date.parse(s.started_at), seconds: s.seconds, wellName: s.well_name ?? undefined }));
+      const s = buildSummary({ today, tz, listenedDays: listenedDays(days), xpTotal: xp.reduce((n, x) => n + x.amount, 0), xpWeek: xp.filter((x) => x.day >= weekFrom).reduce((n, x) => n + x.amount, 0), target: target[0]?.target_days ?? DEFAULT_TARGET_DAYS, sessions });
       const have = new Set(earned.map((e) => e.badge_id)); const fresh = s.badges.earned.filter((b) => !have.has(b.id));
       if (fresh.length) await rest('badge_awards?on_conflict=user_id,product,badge_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: fresh.map((b) => ({ user_id: c.user.id, product: P, badge_id: b.id })) }).catch(() => {});
-      const plan = await c.plan(); const ai = has(plan, 'recommendations') ? getAiProvider() : null;
-      const cached = (await rest<Array<{ body: string; source: 'ai' | 'computed'; model: string | null }>>(`weekly_insights?user_id=eq.${c.user.id}&product=eq.${P}&week_start=eq.${s.weekStart}&select=body,source,model`).catch(() => []))[0];
-      const insightModel = ai ? `${ai.model}:engagement-v1` : null;
-      const cacheIsCurrent = !!ai && cached?.source === 'ai' && cached.model === insightModel;
-      const phrased = cacheIsCurrent ? { text: cached!.body, source: 'ai' as const, label: 'AI-written from your activity' } : await phraseInsight(ai, s.facts);
-      if (!cacheIsCurrent && (!cached || cached.source !== phrased.source || cached.body !== phrased.text || cached.model !== (phrased.source === 'ai' ? insightModel : null))) void rest('weekly_insights?on_conflict=user_id,product,week_start', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { user_id: c.user.id, product: P, week_start: s.weekStart, facts: s.facts, body: phrased.text, source: phrased.source, model: phrased.source === 'ai' ? insightModel : null } }).catch(() => {});
-      const timeline = buildTapestryTimeline({ userId: c.user.id, timezone: tz, xpEvents: xpRecent, listeningSessions: sess, badgeAwards: earned, journeys: journeyState });
-      return {
-        ...s,
-        weekEvents: xpEvents.filter((x) => x.day >= weekFrom).map(({ kind, amount, day }) => ({ kind, ref: '', amount, day })),
-        activityEvents: xpEvents.filter((x) => x.day >= addDays(today, -29)).map(({ kind, day, amount }) => ({ kind, day, amount })), timeline,
-        newBadges: fresh.map((b) => b.id), insight: phrased, badgeCatalog: BADGES,
-      };
+      const plan = await c.plan(); const ai = has(plan, 'recommendations') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
+      const cached = (await rest<Array<{ body: string; source: 'ai' | 'computed' }>>(`weekly_insights?user_id=eq.${c.user.id}&product=eq.${P}&week_start=eq.${s.weekStart}&select=body,source`).catch(() => []))[0];
+      const phrased = cached && Date.now() - 0 >= 0 && cached.source === 'ai' ? { text: cached.body, source: cached.source, label: 'AI-written from your activity' } : await phraseInsight(ai, s.facts);
+      if (!cached || (cached.source !== 'ai' && phrased.source === 'ai')) void rest('weekly_insights?on_conflict=user_id,product,week_start', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { user_id: c.user.id, product: P, week_start: s.weekStart, facts: s.facts, body: phrased.text, source: phrased.source, model: phrased.source === 'ai' ? ai?.model : null } }).catch(() => {});
+      return { ...s, newBadges: fresh.map((b) => b.id), insight: phrased, badgeCatalog: BADGES };
     } },
 
     'POST /v1/tapestry/target': { auth: true, run: async (c) => {

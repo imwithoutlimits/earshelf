@@ -21,7 +21,7 @@ export async function buildGuide(ai: AiProvider | null, kind: GuideKind, title: 
         : 'Group these passages into sections in a good order for someone preparing a talk. For each section give a short neutral heading, the refs it covers, and one to three open questions about what the text says or how it is put together (observation), not what it means. Also give up to two opening questions and up to three closing questions.',
       reply: '{"sections":[{"heading":string,"refs":[string],"questions":[string]}],"opening":[string],"closing":[string]}',
       passages: passages.map((p) => ({ ref: p.key, label: p.label, text: p.text.slice(0, 1500) })),
-    }), { maxTokens: 1100 });
+    }), { maxTokens: 1100, validate: (out) => { const rawGuide = parseJson<{ sections?: unknown; opening?: unknown; closing?: unknown }>(out); return Array.isArray((rawGuide as { sections?: unknown } | null)?.sections) && assembleGuide(rawGuide, kind, title, refs).source === 'ai'; } });
     return assembleGuide(parseJson(raw), kind, title, refs);
   } catch { return scaffoldGuide(kind, title, refs); }
 }

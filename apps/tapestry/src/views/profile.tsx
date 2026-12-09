@@ -12,6 +12,7 @@ import { openBillingPortal, usePlanDetails } from '../billing';
 import { TogetherList, TogetherSheet } from './together';
 import { ListeningSettings } from './listening';
 import { RemindersCard } from './remindersCard';
+import { AiPrivacyConsent } from '../components/ai-privacy-consent';
 
 export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
   const user = useUser(); const tr = useTranslation(); const planInfo = usePlanDetails(); const [billNote, setBillNote] = useState(''); const [together, setTogether] = useState(false); const [togetherKey, setTogetherKey] = useState(0);
@@ -34,10 +35,8 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         {billNote && <p role="alert" className="up-error sm" style={{ marginTop: 8 }}>{billNote}</p>}</div>
       <div className="sec"><div className="b" style={{ marginBottom: 10 }}>Together</div><p className="mut sm">Share wells with a partner, your family or a small group.</p><TogetherList refreshKey={togetherKey} onOpen={() => setTogether(true)} /><button className="btn" style={{ marginTop: 8 }} onClick={() => setTogether(true)}>Create or join a vault</button></div>
       {together && <TogetherSheet onClose={() => { setTogether(false); setTogetherKey((k) => k + 1); }} />}
-      <details className="sec profile-disclosure">
-        <summary className="b">Reminders</summary>
-        <div className="profile-disclosure-body"><RemindersCard /></div>
-      </details>
+      <RemindersCard />
+      <AiPrivacyConsent userId={user?.user.id} />
       <ListeningSettings onSignIn={() => setSignIn(true)} />
       <div className="sec"><div className="b" style={{ marginBottom: 10 }}>Appearance</div><Seg label="Theme" value={theme as 'dark'} onChange={setTheme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['field', 'Colour']]} /></div>
       <div className="sec"><div className="b">Bible translation</div>

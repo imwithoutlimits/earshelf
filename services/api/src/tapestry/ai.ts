@@ -25,7 +25,7 @@ export async function recommend(ai: AiProvider | null, query: string, extra: Can
   const curated: Recommendation = { source: 'curated', label: 'From curated wells', items: candidates.slice(0, 8).map(({ ref, link, note }) => ({ ref, link, note })), wells };
   if (!ai) return curated;
   try {
-    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Choose up to 8 candidates that best fit what the person describes and order them. Give each a neutral reason of at most 100 characters that does not interpret doctrine.', query, candidates: candidates.map((c) => ({ ref: c.ref, well: c.from })), format: { refs: ['REF'], reasons: { REF: 'short reason' } } }), { maxTokens: 900 });
+    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Choose up to 8 candidates that best fit what the person describes and order them. Give each a neutral reason of at most 100 characters that does not interpret doctrine.', query, candidates: candidates.map((c) => ({ ref: c.ref, well: c.from })), format: { refs: ['REF'], reasons: { REF: 'short reason' } } }), { maxTokens: 900, validate: (out) => { const v = parseJson<{ refs?: unknown }>(out); return keepValidRefs(v?.refs, new Set(candidates.map((c) => c.ref))).length > 0; } });
     const j = parseJson<{ refs?: unknown; reasons?: Record<string, unknown> }>(raw);
     const byRef = new Map(candidates.map((c) => [c.ref, c]));
     const refs = keepValidRefs(j?.refs, new Set(byRef.keys())).slice(0, 8);
@@ -42,7 +42,7 @@ export async function reflect(ai: AiProvider | null, refLabel: string, passageTe
   const editorial: Prompts = { source: 'editorial', label: 'Editorial prompt', prompts: GENERIC_PROMPTS.slice(0, 3) };
   if (!ai) return editorial;
   try {
-    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Write three short reflection questions about this passage. Each must be an open question or invitation that does not state what the passage means and makes no claim.', passage: refLabel, text: passageText.slice(0, 1500), format: { prompts: ['...'] } }), { maxTokens: 400 });
+    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Write three short reflection questions about this passage. Each must be an open question or invitation that does not state what the passage means and makes no claim.', passage: refLabel, text: passageText.slice(0, 1500), format: { prompts: ['...'] } }), { maxTokens: 400, validate: (out) => { const list = parseJson<{ prompts?: unknown }>(out)?.prompts; return Array.isArray(list) && list.map(cleanPrompt).filter(Boolean).length > 0; } });
     const list = (parseJson<{ prompts?: unknown }>(raw)?.prompts ?? []) as unknown[];
     const clean = (Array.isArray(list) ? list : []).map(cleanPrompt).filter((x): x is string => !!x).slice(0, 3);
     return clean.length ? { source: 'ai', label: 'AI-generated reflection prompt', prompts: clean } : editorial;
@@ -56,7 +56,7 @@ export async function draftWell(ai: AiProvider | null, goal: string, extra: Cand
   const fallback = (): WellDraft => { const w = STARTER_WELLS.find((x) => x.id === wells[0]?.id)!; return { source: 'curated', label: 'From curated wells', name: w.name, description: w.description, refs: candidates.slice(0, 8).map((c) => c.ref) }; };
   if (!ai) return fallback();
   try {
-    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Draft a personal well from the candidates: a title of at most 6 words, a one-sentence description of at most 140 characters, and 5 to 8 refs in a good listening order.', goal, candidates: candidates.map((c) => c.ref), format: { name: '', description: '', refs: [] } }), { maxTokens: 500 });
+    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Draft a personal well from the candidates: a title of at most 6 words, a one-sentence description of at most 140 characters, and 5 to 8 refs in a good listening order.', goal, candidates: candidates.map((c) => c.ref), format: { name: '', description: '', refs: [] } }), { maxTokens: 500, validate: (out) => { const v = parseJson<{ name?: unknown; description?: unknown; refs?: unknown }>(out); const refs = keepValidRefs(v?.refs, new Set(candidates.map((c) => c.ref))); const validText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 2 && value.length <= max && !breaksBoundaries(value); return refs.length >= 3 && validText(v?.name, 60) && validText(v?.description, 160); } });
     const j = parseJson<{ name?: unknown; description?: unknown; refs?: unknown }>(raw);
     const refs = keepValidRefs(j?.refs, new Set(candidates.map((c) => c.ref))).slice(0, 8);
     const ok = (s: unknown, max: number): s is string => typeof s === 'string' && s.trim().length > 2 && s.length <= max && !breaksBoundaries(s);

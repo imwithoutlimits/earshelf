@@ -75,13 +75,13 @@ export async function summarize(ai: AiProvider, doc: ParsedDocument, kind: Summa
   else {
     const notes: string[] = [];
     for (const s of segs) {
-      const raw = await ai.complete(SYSTEM, `Write concise factual notes (under 200 words) on this part. Keep the section labels you rely on in the notes. Reply as JSON: {"text": string}.\n\n${s.text}`, { maxTokens: 500 });
+      const raw = await ai.complete(SYSTEM, `Write concise factual notes (under 200 words) on this part. Keep the section labels you rely on in the notes. Reply as JSON: {"text": string}.\n\n${s.text}`, { maxTokens: 500, validate: (out) => { const v = parseJson<{ text?: unknown }>(out); return typeof v?.text === 'string' && !!v.text.trim(); } });
       const j = parseJson<{ text?: string }>(raw);
       if (j?.text) notes.push(`(sections ${s.ids[0]} to ${s.ids[s.ids.length - 1]}) ${j.text}`);
     }
     body = notes.join('\n\n');
   }
-  const j = parseJson<{ text?: string; items?: unknown; sources?: unknown }>(await ai.complete(SYSTEM, ask(body), { maxTokens: list ? 1200 : Math.round(('words' in spec ? spec.words : 300) * 2) + 200 }));
+  const j = parseJson<{ text?: string; items?: unknown; sources?: unknown }>(await ai.complete(SYSTEM, ask(body), { maxTokens: list ? 1200 : Math.round(('words' in spec ? spec.words : 300) * 2) + 200, validate: (out) => { const v = parseJson<{ text?: unknown; items?: unknown }>(out); return list ? Array.isArray(v?.items) && v.items.some((x) => typeof x === 'string' && !!x.trim()) : typeof v?.text === 'string' && !!v.text.trim(); } }));
   if (!j) throw new Error('The AI reply could not be read. Try again.');
   const items = Array.isArray(j.items) ? j.items.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 12) : [];
   const text = typeof j.text === 'string' ? j.text.trim() : '';
@@ -96,7 +96,7 @@ export async function ask(ai: AiProvider, doc: ParsedDocument, question: string)
   const notFound: AskResult = { found: false, answer: 'This document does not seem to cover that.', citations: [] };
   if (!passages.length) return notFound;
   const ctx = passages.map((p) => `[${p.id}] (${p.sectionTitle}) ${p.text}`).join('\n\n');
-  const raw = await ai.complete(SYSTEM, `Answer the question using only the passages below. If they do not contain the answer, set "found" to false. Cite the passages you used.\nReply as JSON: {"found": boolean, "answer": string, "citations": string[]}.\n\nQUESTION: ${question}\n\nPASSAGES:\n${ctx}`, { maxTokens: 700 });
+  const raw = await ai.complete(SYSTEM, `Answer the question using only the passages below. If they do not contain the answer, set "found" to false. Cite the passages you used.\nReply as JSON: {"found": boolean, "answer": string, "citations": string[]}.\n\nQUESTION: ${question}\n\nPASSAGES:\n${ctx}`, { maxTokens: 700, validate: (out) => { const v = parseJson<{ found?: unknown; answer?: unknown; citations?: unknown }>(out); return !!v && typeof v.found === 'boolean' && typeof v.answer === 'string' && (!v.found || (Array.isArray(v.citations) && v.citations.some((id) => typeof id === 'string' && passages.some((p) => p.id === id)))); } });
   const j = parseJson<{ found?: boolean; answer?: string; citations?: unknown }>(raw);
   if (!j || j.found === false || typeof j.answer !== 'string' || !j.answer.trim()) return notFound;
   const byId = new Map(passages.map((p) => [p.id, p]));
@@ -144,7 +144,7 @@ export async function quiz(ai: AiProvider, doc: ParsedDocument, opts: { sectionI
   const passages = pickPassages(doc, opts.sectionId, 12);
   if (!passages.length) throw new Error('There is not enough text here to make questions.');
   const ctx = passages.map((p) => `[${p.id}] ${p.text}`).join('\n\n');
-  const raw = await ai.complete(SYSTEM, `Write ${opts.count} quiz questions that test understanding of the passages. Mix types. Each item: {"type":"mcq"|"tf"|"fill","question":string,"options":string[4] (mcq only),"answer": (mcq: index 0-3, tf: true/false, fill: the missing word or phrase),"explanation":string,"source":"P#"}. Fill questions must contain ____ where the answer goes.\nReply as JSON: {"questions": [...]}.\n\nPASSAGES:\n${ctx}`, { maxTokens: 2000 });
+  const raw = await ai.complete(SYSTEM, `Write ${opts.count} quiz questions that test understanding of the passages. Mix types. Each item: {"type":"mcq"|"tf"|"fill","question":string,"options":string[4] (mcq only),"answer": (mcq: index 0-3, tf: true/false, fill: the missing word or phrase),"explanation":string,"source":"P#"}. Fill questions must contain ____ where the answer goes.\nReply as JSON: {"questions": [...]}.\n\nPASSAGES:\n${ctx}`, { maxTokens: 2000, validate: (out) => { const v = parseJson<{ questions?: unknown }>(out); return validateQuiz(v?.questions, passages).length >= opts.count; } });
   const valid = validateQuiz(parseJson<{ questions?: unknown }>(raw)?.questions, passages).slice(0, opts.count);
   if (!valid.length) throw new Error('The AI did not return usable questions. Try again.');
   return valid;
@@ -155,8 +155,9 @@ export async function flashcards(ai: AiProvider, doc: ParsedDocument, opts: { se
   if (!passages.length) throw new Error('There is not enough text here to make flashcards.');
   const byId = new Map(passages.map((p) => [p.id, p]));
   const ctx = passages.map((p) => `[${p.id}] ${p.text}`).join('\n\n');
-  const raw = await ai.complete(SYSTEM, `Write ${opts.count} flashcards for the key terms and ideas. Each: {"front":string,"back":string,"source":"P#"}. Reply as JSON: {"cards": [...]}.\n\nPASSAGES:\n${ctx}`, { maxTokens: 1500 });
-  const cards = (parseJson<{ cards?: Array<Record<string, unknown>> }>(raw)?.cards ?? [])
+  const raw = await ai.complete(SYSTEM, `Write ${opts.count} flashcards for the key terms and ideas. Each: {"front":string,"back":string,"source":"P#"}. Reply as JSON: {"cards": [...]}.\n\nPASSAGES:\n${ctx}`, { maxTokens: 1500, validate: (out) => { const items = parseJson<{ cards?: unknown }>(out)?.cards; return Array.isArray(items) && items.filter((item) => !!item && typeof item === 'object' && !Array.isArray(item) && typeof (item as Record<string, unknown>).front === 'string' && !!String((item as Record<string, unknown>).front).trim() && typeof (item as Record<string, unknown>).back === 'string' && !!String((item as Record<string, unknown>).back).trim() && typeof (item as Record<string, unknown>).source === 'string' && byId.has((item as Record<string, unknown>).source as string)).length >= opts.count; } });
+  const rawCards = parseJson<{ cards?: unknown }>(raw)?.cards;
+  const cards = (Array.isArray(rawCards) ? rawCards : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && !Array.isArray(c))
     .map((c) => ({ front: c.front, back: c.back, src: typeof c.source === 'string' ? byId.get(c.source) : undefined }))
     .filter((c): c is { front: string; back: string; src: Passage } => typeof c.front === 'string' && !!c.front.trim() && typeof c.back === 'string' && !!c.back.trim() && !!c.src)
     .map((c) => ({ front: c.front, back: c.back, blockId: c.src.blockIds[0] }));

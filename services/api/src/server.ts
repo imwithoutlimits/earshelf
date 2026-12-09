@@ -17,6 +17,7 @@ import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from 
 import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
+import { buildResearchArticle, hasResearchSearch } from './ai/research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
@@ -29,7 +30,7 @@ import { earshelfPushRoutes, startPushScheduler } from './earshelf/push.ts';
 import { adminRoutes, startAdminTracking, trackRequest } from './admin/wire.ts';
 
 type Json = Record<string, unknown>;
-interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSearchParams; origin: string; base: string; plan: () => Promise<Plan> }
+interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSearchParams; origin: string; base: string; allowGemini: boolean; plan: () => Promise<Plan> }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,7 +60,8 @@ function narrationFrom(body: Json, plan: Plan): { overrides: NarrationOverrides;
 }
 
 async function aiRun<T>(c: Ctx, feature: Feature, kind: string, fn: (ai: NonNullable<ReturnType<typeof getAiProvider>>, doc: Awaited<ReturnType<typeof loadDocument>>) => Promise<T>): Promise<T> {
-  const ai = getAiProvider();
+  const task = kind.includes('library') || kind.includes('compare') ? 'complex' : kind.includes('summary') || kind.includes('quiz') || kind.includes('flashcards') ? 'simple' : 'document';
+  const ai = getAiProvider({ allowGemini: c.allowGemini, task });
   if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
   const plan = await c.plan();
   requireFeature(plan, feature);
@@ -68,10 +70,8 @@ async function aiRun<T>(c: Ctx, feature: Feature, kind: string, fn: (ai: NonNull
   const doc = await loadDocument(c.user.id, docId(c.body));
   try {
     const out = await fn(ai, doc);
-    try {
-      const saved = await rest<Array<{ id: string }>>('ai_generations?select=id', { method: 'POST', prefer: 'return=representation', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } });
-      return Object.assign({}, out as object, { generationId: saved[0]?.id }) as T;
-    } catch (e) { console.error('Could not persist AI generation', e); return out; }
+    void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } }).catch(() => {});
+    return out;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(502, 'ai_failed', e instanceof Error ? e.message : 'The AI request failed.');
@@ -99,13 +99,13 @@ const routes: Record<string, Route> = {
     const r = setupReport();
     let voiceTest: Awaited<ReturnType<typeof testKokoroVoice>> | undefined;
     if (c.query.get('voice')) { limit('status-voice', 6, 60_000); voiceTest = await testKokoroVoice(); }
-    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), aiProviders: getAiProvider()?.stats?.() ?? [], voiceSpeed: renderSummary(), ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
+    return { ok: r.problems.length === 0, problems: r.problems, warnings: r.warnings, settings: r.settings, kokoro: await probeKokoro(), aiProviders: getAiProvider({ allowGemini: true })?.stats?.() ?? [], voiceSpeed: renderSummary(), ...(voiceTest ? { voiceTest } : {}), time: new Date().toISOString() };
   } },
 
   'GET /v1/capabilities': { auth: true, run: async (c) => ({
     plan: await c.plan(),
     engines: enginesFor(c.user.id).map((e) => ({ id: e.id, label: e.label, commercialUseAllowed: e.commercialUseAllowed })),
-    ai: !!getAiProvider(),
+    ai: !!getAiProvider({ allowGemini: c.allowGemini }),
     embeddings: !!makeEmbedder(),
   }) },
 
@@ -170,24 +170,16 @@ const routes: Record<string, Route> = {
     });
   } },
 
-  'GET /v1/ai/resources': { auth: true, run: async (c) => {
-    const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    // Keep generated learning material for 90 days. This cleanup is scoped to the signed-in user and Earshelf only.
-    await rest(`ai_generations?user_id=eq.${c.user.id}&product=eq.earshelf&created_at=lt.${encodeURIComponent(cutoff)}`, { method: 'DELETE', prefer: 'return=minimal' });
-    const rows = await rest<Array<{ id: string; kind: string; input_ref: { documentId?: string; documentIds?: string[] } | null; output: unknown; created_at: string }>>(
-      `ai_generations?user_id=eq.${c.user.id}&product=eq.earshelf&created_at=gte.${encodeURIComponent(cutoff)}&select=id,kind,input_ref,output,created_at&order=created_at.desc&limit=150`,
-    );
-    return rows.map((r) => {
-      const citations = (r.output as { citations?: Array<{ documentId?: string }> } | null)?.citations ?? [];
-      const documentId = typeof r.input_ref?.documentId === 'string' ? r.input_ref.documentId : r.input_ref?.documentIds?.find((id) => UUID.test(id)) ?? citations.find((c) => typeof c.documentId === 'string')?.documentId;
-      return { ...r, input_ref: { ...(r.input_ref ?? {}), ...(documentId ? { documentId } : {}) } };
-    }).filter((r) => typeof r.input_ref?.documentId === 'string');
-  } },
-  'POST /v1/ai/resources/delete': { auth: true, run: async (c) => {
-    const id = String(c.body.id ?? '');
-    if (!UUID.test(id)) throw bad('Missing or invalid resource id.');
-    await rest(`ai_generations?id=eq.${id}&user_id=eq.${c.user.id}&product=eq.earshelf`, { method: 'DELETE', prefer: 'return=minimal' });
-    return { ok: true };
+  'POST /v1/ai/research-article': { auth: true, run: async (c) => {
+    const prompt = String(c.body.prompt ?? '').trim();
+    if (prompt.length < 8 || prompt.length > 700) throw bad('Describe the article topic in 8 to 700 characters.');
+    const plan = await c.plan(); requireFeature(plan, 'summaries');
+    if (!hasResearchSearch()) throw new HttpError(503, 'research_unavailable', 'Web research is not configured on this server yet.');
+    const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' });
+    if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
+    limit(`ai-research:${c.user.id}`, 8, 3600_000); await consume(c.user.id, plan, 'ai_requests', 3);
+    try { const out = await buildResearchArticle(ai, prompt); void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind: 'research-article', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v1', input_ref: { prompt }, output: out } }).catch(() => {}); return out; }
+    catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(502, 'research_failed', e instanceof Error ? e.message : 'The research article could not be completed.'); }
   } },
 
   'POST /v1/ai/summary': { auth: true, run: (c) => {
@@ -236,7 +228,7 @@ const routes: Record<string, Route> = {
 
   // Pro: ask one question and get an answer drawn from passages across the person's whole library, with the places it came from.
   'POST /v1/ai/library-ask': { auth: true, run: async (c) => {
-    const ai = getAiProvider();
+    const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'complex' });
     if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
     const plan = await c.plan();
     requireFeature(plan, 'library_chat');
@@ -251,10 +243,8 @@ const routes: Record<string, Route> = {
       const ids = [...new Set(hits.map((h) => h.documentId))].filter((i) => /^[0-9a-f-]{36}$/i.test(i));
       const rows = ids.length ? await rest<Array<{ id: string; title: string }>>(`documents?user_id=eq.${c.user.id}&id=in.(${ids.join(',')})&select=id,title`) : [];
       const out = await askLibrary(ai, hits, new Map(rows.map((r) => [r.id, r.title])), question);
-      try {
-        const saved = await rest<Array<{ id: string }>>('ai_generations?select=id', { method: 'POST', prefer: 'return=representation', body: { user_id: c.user.id, product: 'earshelf', kind: 'library-ask', provider: ai.id, model: ai.model, prompt_version: PROMPT_VERSION, input_ref: { question: question.slice(0, 200), documentIds: Array.isArray(c.body.documentIds) ? c.body.documentIds.filter((id): id is string => typeof id === 'string' && UUID.test(id)).slice(0, 5) : [] }, output: out } });
-        return Object.assign({}, out, { generationId: saved[0]?.id });
-      } catch (e) { console.error('Could not persist library AI generation', e); return out; }
+      void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind: 'library-ask', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: PROMPT_VERSION, input_ref: { question: question.slice(0, 200) }, output: out } }).catch(() => {});
+      return out;
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(502, 'ai_failed', e instanceof Error ? e.message : 'The AI request failed.');
@@ -371,18 +361,6 @@ async function readBody(req: IncomingMessage, max = 2_000_000): Promise<string> 
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Purges Earshelf AI learning outputs after 90 days; spaced-review cards live in a separate table and are untouched. */
-function startAiGenerationSweeper() {
-  const sweep = () => {
-    const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    void rest(`ai_generations?product=eq.earshelf&created_at=lt.${encodeURIComponent(cutoff)}`, { method: 'DELETE', prefer: 'return=minimal' })
-      .catch((e) => console.error('AI resource retention cleanup failed', e));
-  };
-  sweep();
-  const timer = setInterval(sweep, 24 * 60 * 60_000);
-  timer.unref?.();
-}
-
 function cors(req: IncomingMessage, res: ServerResponse) {
   const o = req.headers.origin;
   if (o && (config.allowedOrigins.includes('*') || config.allowedOrigins.includes(o))) {
@@ -436,7 +414,7 @@ createServer(async (req, res) => {
     let body: Json = {};
     if (req.method === 'POST') { try { body = JSON.parse((await readBody(req)) || '{}') as Json; } catch (e) { if (e instanceof HttpError) throw e; throw bad('Body must be JSON.'); } }
     let planP: Promise<Plan> | null = null;
-    const out = await route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), plan: () => (planP ??= getPlan(user.id, url.pathname.startsWith('/v1/tapestry/') ? 'tapestry' : 'earshelf')) });
+    const out = await route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), allowGemini: req.headers['x-ai-gemini-consent'] === 'yes', plan: () => (planP ??= getPlan(user.id, url.pathname.startsWith('/v1/tapestry/') ? 'tapestry' : 'earshelf')) });
     trackRequest({ userId: user.id, method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body, headers: req.headers }); // counts what people use for the admin dashboard; never slows or breaks the request
     if (out && typeof out === 'object' && '__binary' in out) {
       const b = out as { __binary: Buffer; type: string };
@@ -451,7 +429,6 @@ createServer(async (req, res) => {
 }).listen(config.port, () => console.log(`wells api (earshelf + tapestry) listening on ${config.port}`));
 logStartupReport();
 startPodcastSweeper();
-startAiGenerationSweeper();
 startPushScheduler();
 startAdminTracking();
 
