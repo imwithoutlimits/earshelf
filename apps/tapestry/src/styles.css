@@ -14,7 +14,7 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .btn{min-height:44px;padding:0 18px;border-radius:99px;border:1px solid var(--line);background:none;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.primary{background:var(--acc);color:var(--fg);border:0;font-weight:700}.btn.big{min-height:52px;padding:0 26px;font-size:17px}.btn:disabled{opacity:.5}
 .icon-btn{width:44px;height:44px;border-radius:99px;border:1px solid var(--line);background:none;display:inline-flex;align-items:center;justify-content:center;flex:none}.icon-btn.plain{border:0}
-.hair{border-top:1px solid var(--line)}.sec{padding:14px 0;border-top:1px solid var(--line)}
+.hair{border-top:1px solid var(--line)}.sec{padding:14px 0;border:0}
 .seg{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:99px}.seg button{flex:1;min-height:44px;padding:0 6px;border:0;border-radius:99px;background:none;font-weight:600;font-size:13.5px;white-space:nowrap}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .pills{display:flex;gap:8px;flex-wrap:wrap}.pill{min-height:36px;display:inline-flex;align-items:center;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:none;font-size:14px;font-weight:500}.pill[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .item{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left}
