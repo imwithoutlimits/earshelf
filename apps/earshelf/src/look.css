@@ -25,11 +25,11 @@
 /* library header */
 .home-head { display: flex; align-items: center; gap: 2px; margin: 2px 0 10px; }
 .home-head h1, .wordmark { flex: 1; line-height: 1.1; }
-.wordmark { font-family: var(--font-display); font-weight: 600; letter-spacing: -.045em; text-transform: none; font-size: 2rem; }
+.wordmark { font-family: var(--font-display); font-weight: 600; letter-spacing: -.045em; text-transform: none; font-size: var(--text-display-xl); }
 :root[data-look="dark"] .wordmark { letter-spacing: .01em; font-size: 2.3rem; font-weight: 700; }
 :root[data-look="light"] .wordmark { letter-spacing: -.025em; }
-:root[data-look="dark"] .page-head h1 { font-size: 2.3rem; }
-.page-head h1 { font-size: 1.9rem; }
+:root[data-look="dark"] .page-head h1 { font-size: var(--text-display-xl); }
+.page-head h1 { font-size: var(--text-display); }
 :root[data-look="dark"] .page-head h1 { letter-spacing: .02em; }
 
 /* generated covers */

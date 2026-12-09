@@ -1,9 +1,9 @@
 /* Tapestry, modern layer. Loaded after styles.css. Rounded, calm surfaces; one clear action per block; a floating mini player.
    The three themes (dark, light, field) keep working because everything still reads the same colour variables. */
 :root { --r: 16px; --soft: color-mix(in srgb, var(--surf) 92%, var(--ink) 8%); --glass: color-mix(in srgb, var(--surf) 90%, transparent); --lift: 0 10px 30px rgba(0, 0, 0, .28); }
-.screen { padding: max(18px, env(safe-area-inset-top)) 20px 28px; }
+.screen { padding: max(var(--space-4), env(safe-area-inset-top)) var(--page-pad-x) var(--space-6); }
 .screen > * + * { margin-top: 2px; }
-.h1 { font-size: 34px; }
+.h1 { font-size: var(--text-display); }
 .label { letter-spacing: .02em; }
 
 /* rows become soft cards instead of ruled lines */
@@ -44,8 +44,8 @@
 .bar, .bar > i { height: 6px; }
 
 /* ---------- smaller, aligned, one line where it fits ---------- */
-body { font-size: 15px; }
-.h1 { font-size: 28px; line-height: 1.1; }
+body { font-size: var(--text-body); }
+.h1 { font-size: var(--text-display); line-height: var(--leading-display); }
 .verse { font-size: clamp(22px, 6.4vw, 28px); }
 .sec .b, .sec > .b { font-size: 16px; }
 .label { font-size: 12px; }
