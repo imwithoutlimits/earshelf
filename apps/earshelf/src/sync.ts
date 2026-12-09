@@ -111,7 +111,7 @@ async function pushBatch(table: string, items: Array<{ recordId: string; op: 'pu
       if (r.error) {
         const code = (r.error as { code?: string }).code;
         if (code === '23505') { await db.wellItems.delete(ids[i]).catch(() => {}); continue; }
-        if (code === '23503') continue; // the server still refuses this one: leave it for the next round rather than blocking the rest
+        if (code === '23503') throw r.error; // retain this outbox row so it can retry after its missing dependency arrives
         throw r.error;
       }
     }
@@ -159,11 +159,26 @@ export async function push() {
     const all = await db.outbox.toArray();
     const latest = coalesceOutbox(all);
     const order = ['documents', 'wells', 'well_items', 'playback_progress', 'annotations', 'review_cards', 'document_pronunciations', 'user_preferences'];
+    const failures: Array<{ table: string; error: string }> = [];
+    // Push one logical record at a time. A single malformed/legacy row must not hold every
+    // unrelated change behind it in the outbox indefinitely.
     for (const table of order) {
       const items = [...latest.values()].filter((e) => e.table === table);
-      if (!items.length) continue;
-      await pushBatch(table, items);
-      await db.outbox.bulkDelete(items.flatMap((i) => i.ids)); // only after the server accepted them
+      for (const item of items) {
+        try {
+          await pushBatch(table, [item]);
+          await db.outbox.bulkDelete(item.ids); // remove only after the server accepted this record
+        } catch (e) {
+          const message = e instanceof Error ? e.message : (e as { message?: string })?.message ?? 'Unknown server error';
+          failures.push({ table, error: message });
+        }
+      }
+    }
+    const unsupported = [...latest.values()].filter((e) => !order.includes(e.table));
+    for (const item of unsupported) failures.push({ table: item.table, error: 'This queued change uses an unsupported sync table name.' });
+    if (failures.length) {
+      const first = failures[0];
+      throw new Error(`${failures.length} change${failures.length === 1 ? '' : 's'} could not sync. First issue: ${first.table} — ${first.error}`);
     }
   } finally { pushing = false; }
 }

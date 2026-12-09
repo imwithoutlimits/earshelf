@@ -313,6 +313,14 @@ h1 { letter-spacing: -.01em; }
 .settings-group[open] > .settings-group-summary::after { content: '−'; }
 .settings-group-summary h2 { margin: 0; }
 .settings-group-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
-.podcast-button { background: var(--color-surface) !important; color: var(--color-primary) !important; border: 1px solid var(--color-border) !important; }
-.podcast-button:hover { background: var(--color-surface-muted) !important; }
+.card .btn.podcast-button,
+.card .btn.vault-button { background: #fff !important; color: var(--color-primary) !important; border: 1px solid var(--color-border) !important; box-shadow: none !important; }
+.card .btn.podcast-button:hover,
+.card .btn.vault-button:hover { background: #f5f8ff !important; }
+.profile-disclosure > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; }
+.profile-disclosure > summary::-webkit-details-marker { display: none; }
+.profile-disclosure > summary::after { content: '+'; font-size: 1.25rem; }
+.profile-disclosure[open] > summary::after { content: '−'; }
+.profile-disclosure-body { padding-top: 12px; }
+.profile-disclosure-body > .reminders-card-body { padding: 0; }
 @media (prefers-reduced-motion: reduce) { .rec-row { transition: none !important; } }
