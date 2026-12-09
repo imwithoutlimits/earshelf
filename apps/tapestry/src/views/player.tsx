@@ -21,7 +21,7 @@ function useAfter(flag: boolean, ms: number): boolean {
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const p = usePlayer(); const it = p.queue[p.index]; const slow = useAfter(p.loading, 1200); if (!it) return null;
   return (
-    <div className="mini"><button className="play" aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph /> : <PlayGlyph />}</button>
+    <div className={`mini${p.loading ? ' is-preparing' : ''}${p.playing ? ' is-speaking' : ''}`}><button className="play" aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph /> : <PlayGlyph />}</button>
       <button className="grow" style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={onOpen} aria-label="Open player"><div className="b" style={{ fontSize: 15 }}>{it.title}</div><div className="sm mut">{slow ? 'Getting the voice ready…' : <>{it.wellName ? `${it.wellName} · ` : ''}{(p.queue[0]?.index ?? 0) + p.index + 1} of {(p.queue[0]?.index ?? 0) + p.queue.length}</>}</div></button></div>
   );
 }
