@@ -1,4 +1,4 @@
-/* Wells motion primitives. Components opt in by applying these classes. */
+/* Wells motion system — quiet, purposeful, and opt-in. */
 :root {
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-spring: cubic-bezier(.2, 1.15, .35, 1);
@@ -6,24 +6,46 @@
   --duration-base: 240ms;
   --duration-slow: 360ms;
 }
-@keyframes wells-rise-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes wells-sheet-enter {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+
+@keyframes wells-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wells-rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes wells-sheet-enter { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes wells-player-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes wells-accent-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
   45% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 }
+
+.wells-fade-in { animation: wells-fade-in var(--duration-base) var(--ease-out) both; }
 .wells-rise-in { animation: wells-rise-in var(--duration-base) var(--ease-out) both; }
 .wells-sheet-enter { animation: wells-sheet-enter var(--duration-base) var(--ease-out) both; }
+.wells-player-rise { animation: wells-player-rise var(--duration-slow) var(--ease-spring) both; }
+.wells-accent-pulse { animation: wells-accent-pulse 900ms var(--ease-out) 1; }
 .wells-pressable { transition: transform var(--duration-fast) var(--ease-out); }
 .wells-pressable:active { transform: scale(.98); }
-.wells-accent-pulse { animation: wells-accent-pulse 900ms var(--ease-out) 1; }
+.wells-stagger > * { animation: wells-rise-in var(--duration-base) var(--ease-out) both; }
+.wells-stagger > :nth-child(1) { animation-delay: 0ms; }
+.wells-stagger > :nth-child(2) { animation-delay: 35ms; }
+.wells-stagger > :nth-child(3) { animation-delay: 70ms; }
+.wells-stagger > :nth-child(4) { animation-delay: 105ms; }
+.wells-stagger > :nth-child(5) { animation-delay: 140ms; }
+.wells-stagger > :nth-child(6) { animation-delay: 175ms; }
+.wells-stagger > :nth-child(n+7) { animation-delay: 210ms; }
+
+/* Calm playback cues: no pulsing waveform or distracting looping animation. */
+.is-speaking { transition: color var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out); }
+.is-speaking[aria-current="true"], .is-speaking .play, .is-speaking .icon-btn.primary { color: var(--accent); }
+.is-preparing { position: relative; overflow: hidden; }
+.is-preparing::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); transform-origin: left; animation: wells-prepare-progress 1.4s var(--ease-out) infinite alternate; }
+@keyframes wells-prepare-progress { from { transform: scaleX(.12); opacity: .45; } to { transform: scaleX(.82); opacity: .9; } }
+
+button.btn, button.icon-btn, button.link-btn, button.pill, button.chip, [role="button"] { transition: transform var(--duration-fast) var(--ease-out); }
+button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:active, button.chip:active, [role="button"]:active { transform: scale(.98); }
+
 @media (prefers-reduced-motion: reduce) {
-  .wells-rise-in, .wells-sheet-enter, .wells-accent-pulse { animation: none !important; }
-  .wells-pressable { transition: none !important; }
+  .wells-fade-in, .wells-rise-in, .wells-sheet-enter, .wells-player-rise, .wells-accent-pulse, .wells-stagger > *, .is-preparing::after {
+    animation: none;
+  }
+  .wells-pressable, button.btn, button.icon-btn, button.link-btn, button.pill, button.chip, [role="button"], .is-speaking { transition: none; }
+  button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:active, button.chip:active, [role="button"]:active { transform: none; }
 }
