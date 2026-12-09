@@ -5,7 +5,7 @@ import { syncListening } from './activitySync';
 import { reportError } from './monitor';
 import { supabase } from './supabase';
 import type { Plan } from '@wells/billing/src/plans.ts';
-import { coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
+import { canonicalSyncTable as canon, coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
@@ -22,7 +22,6 @@ export const useSyncStatus = () => useSyncExternalStore(statusStore.subscribe, s
 
 /* ---------- capture local changes automatically ---------- */
 let suppress = false; // true while applying data that came from the server
-const canon = (t: string) => (t === 'bookmarks' || t === 'highlights' || t === 'notes' ? 'annotations' : t);
 function enqueue(table: string, recordId: string, op: 'put' | 'delete' = 'put') {
   if (suppress || !recordId) return;
   void db.outbox.add({ table: canon(table), recordId, op, createdAt: Date.now() });
@@ -156,7 +155,9 @@ export async function push() {
   if (!supabase || !uid || pushing) return;
   pushing = true;
   try {
-    const all = await db.outbox.toArray();
+    // Normalize pre-fix outbox rows too: older app versions wrote bookmarks/highlights/notes
+    // directly, even though the current sync contract pushes all three via `annotations`.
+    const all = (await db.outbox.toArray()).map((row) => ({ ...row, table: canon(row.table) }));
     const latest = coalesceOutbox(all);
     const order = ['documents', 'wells', 'well_items', 'playback_progress', 'annotations', 'review_cards', 'document_pronunciations', 'user_preferences'];
     const failures: Array<{ table: string; error: string }> = [];

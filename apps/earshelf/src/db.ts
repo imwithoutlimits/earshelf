@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import type { CleanupOptions, CleanupReport, ParsedDocument, ReadingMode, SourceType } from '@wells/core';
 import type { AiResourceRecord } from './aiResources';
+import { canonicalSyncTable } from '@wells/offline';
+export { canonicalSyncTable } from '@wells/offline';
 
 export interface DocRecord {
   id: string;
@@ -84,7 +86,7 @@ export const db = new EarshelfDb();
 export const uid = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 export async function queueSync(table: string, recordId: string, op: 'put' | 'delete' = 'put') {
-  await db.outbox.add({ table, recordId, op, createdAt: Date.now() });
+  await db.outbox.add({ table: canonicalSyncTable(table), recordId, op, createdAt: Date.now() });
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
