@@ -304,7 +304,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <h1 className="sr-only">Library</h1>
           <span className="wordmark" aria-hidden>earshelf</span>
           <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
-          <button className="icon-btn" onClick={onImport} aria-label="Add a document"><Plus size={26} /></button>
+          <button className="icon-btn" onClick={() => onImport()} aria-label="Add a document"><Plus size={26} /></button>
         </header>
       )}
 
