@@ -77,10 +77,10 @@ function Stats() {
       </section>
 
       <ul className="stat-tiles">
-        <li><span className="stat-num">{minutesText(s.todaySeconds)}</span><span className="stat-label">Listening today</span></li>
-        <li><span className="stat-num">{minutesText(s.weekSeconds)}</span><span className="stat-label">Listening this week</span></li>
-        <li><span className="stat-num">{s.finishedWeek}</span><span className="stat-label">Finished this week</span></li>
-        <li><span className="stat-num">{s.longest}</span><span className="stat-label">Longest streak</span></li>
+        <li><span className="stat-num wells-tabular">{minutesText(s.todaySeconds)}</span><span className="stat-label">Listening today</span></li>
+        <li><span className="stat-num wells-tabular">{minutesText(s.weekSeconds)}</span><span className="stat-label">Listening this week</span></li>
+        <li><span className="stat-num wells-tabular">{s.finishedWeek}</span><span className="stat-label">Finished this week</span></li>
+        <li><span className="stat-num wells-tabular">{s.longest}</span><span className="stat-label">Longest streak</span></li>
       </ul>
 
       <section className="week" aria-label="This week">
