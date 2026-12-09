@@ -30,7 +30,7 @@ export async function onBookProgress(docId: string, index: number, total: number
   const entries = Object.entries({ ...seen, [docId]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 200);
   await setSetting(KEY, Object.fromEntries(entries));
   const q = readQueue(await getSetting<unknown>('listeningQueue', null));
-  if (activeItems(q).some((i) => i.status === 'queued')) { const d = await db.docs.get(docId); say(`Finished ${d?.title ?? 'your book'}. “Help me understand” is in its menu.`); return; }
+  if (activeItems(q).some((i) => i.status === 'queued')) { const d = await db.docs.get(docId); say(`Finished ${d?.title ?? 'your book'}. “Help me understand” is waiting in your Library.`); return; }
   set(docId);
 }
 
