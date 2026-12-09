@@ -109,7 +109,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           {s.error && <p role="alert" className="error-text dock-error">{s.error}</p>}
         </div>
       ) : (
-      <div className="miniplayer" role="region" aria-label="Player">
+      <div className={`miniplayer wells-player-rise${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
         <span className="mini-progress" aria-hidden style={{ width: `${Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%` }} />
         <button className="mini-main" onClick={() => setOpen(true)} aria-label="Open full player">
           <span className="mini-title">{s.title}</span>
