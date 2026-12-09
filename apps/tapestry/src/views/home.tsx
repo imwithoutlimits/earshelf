@@ -16,6 +16,7 @@ import { useTranslation } from '../tr';
 import { dueRecall, formatReference, parseRefKey, type Ref } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { usePlan } from '../billing';
+import { sharedTransitionName } from '@wells/ui';
 
 export const queueFor = async (w: WellView, from = 0) => {
   const out = []; for (let i = from; i < w.items.length; i++) { const p = await loadPassage(w.items[i].key); if (p) out.push({ key: p.key, title: p.title, text: p.text, wellId: w.id, wellName: w.name, index: i }); } return out;
@@ -55,7 +56,7 @@ export function Home() {
       <div style={{ marginTop: 6 }}><Constellation n={well.items.length} done={listened} label={`${well.items.length} passages in ${well.name}; ${listened} listened, today's is the large star`} /></div>
       <p className="sm mut">Each star is a passage in this well. The large star is today's.</p>
       <div style={{ marginTop: 14 }}>
-        {one ? <button style={{ all: 'unset', cursor: 'pointer', display: 'block' }} onClick={() => nav.go({ t: 'passage', key: one.key, wellId: well.id })}><h1 className="verse">{one.text}</h1></button> : <h1 className="verse">{ref ? formatReference(ref) : '—'}</h1>}
+        {one ? <button style={{ all: 'unset', cursor: 'pointer', display: 'block' }} onClick={() => nav.go({ t: 'passage', key: one.key, wellId: well.id })}><h1 className="verse" style={{ viewTransitionName: sharedTransitionName('passage-title', one.key) }}>{one.text}</h1></button> : <h1 className="verse">{ref ? formatReference(ref) : '—'}</h1>}
         <p className="mut" style={{ marginTop: 10, fontWeight: 500, fontSize: 15 }}>{one ? one.label : ref ? formatReference(ref) : ''} · {tr.name}{!one && ' · text not loaded yet'}</p>
         <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : 'Listen, then silence'}</button>
         <div className="label" style={{ margin: '16px 0 6px' }}>After the passage</div>
