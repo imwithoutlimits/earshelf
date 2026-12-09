@@ -61,9 +61,9 @@ export function PlayerView() {
   return (
     <div className="screen stack" style={{ height: '100%' }}>
       <div className="row between"><button className="icon-btn plain" aria-label="Close player" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="down" s={28} /></button><div style={{ textAlign: 'center' }}><div className="label" style={{ fontSize: 12 }}>Playing from</div><div className="b" style={{ fontSize: 15 }}>{it.wellName ?? 'Single passage'}</div></div><div style={{ width: 34 }} /></div>
-      <div><div className="serif" style={{ fontSize: 34, fontWeight: 500, lineHeight: 1.1 }}>{it.title}</div><div className="sm mut" style={{ marginTop: 4 }}>{tr.name} · passage {off + p.index + 1} of {off + p.queue.length}{p.engine === 'natural' && !p.loading ? ' · natural voice' : ''}{p.silence ? ' · scripture, then silence' : ''}</div></div>
+      <div><div className="serif" style={{ fontSize: 34, fontWeight: 500, lineHeight: 1.1 }}>{it.title}</div><div className="sm mut wells-tabular" style={{ marginTop: 4 }}>{tr.name} · passage {off + p.index + 1} of {off + p.queue.length}{p.engine === 'natural' && !p.loading ? ' · natural voice' : ''}{p.silence ? ' · scripture, then silence' : ''}</div></div>
       <div role="slider" aria-label="Playback position" aria-valuemin={0} aria-valuemax={Math.round(p.total)} aria-valuenow={Math.round(p.elapsed)} style={{ marginTop: 6 }}><LiveWave text={it.text} /></div>
-      <div className="row between sm mut" style={{ marginTop: -6 }}><span>{fmt(p.elapsed)}</span><span>{slow ? 'Getting the voice ready…' : p.waiting ? 'Silence…' : `−${fmt(Math.max(0, p.total - p.elapsed))}`}</span></div>
+      <div className="row between sm mut wells-tabular" style={{ marginTop: -6 }}><span>{fmt(p.elapsed)}</span><span>{slow ? 'Getting the voice ready…' : p.waiting ? 'Silence…' : `−${fmt(Math.max(0, p.total - p.elapsed))}`}</span></div>
       <p className="read" style={{ margin: '4px 0 0' }} aria-live="off"><span className="said">{before}</span>{word && <mark ref={mark}>{word}</mark>}<span className="mut">{rest}</span></p>
       {p.note && <p className="sm mut" role="status">{p.note}</p>}
       {p.voiceless && <p className="sm mut" role="status">No voice is available in this browser, so the page follows along silently. On a phone or a desktop browser with voices installed it will read aloud.</p>}
@@ -75,7 +75,7 @@ export function PlayerView() {
         <button className="icon-btn plain" aria-label="Next passage" onClick={() => player.next()}><Icon n="next" s={28} /></button>
       </div>
       <div className="row hair" style={{ paddingTop: 10 }}>
-        {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g">{b.glyph}</span>{b.label}</button>)}
+        {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g wells-tabular">{b.glyph}</span>{b.label}</button>)}
       </div>
       <AmbientControls />
       {sleepOpen && <SleepSheet current={p.sleepAt} onClose={() => setSleepOpen(false)} />}
