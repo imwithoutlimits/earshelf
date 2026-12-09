@@ -431,3 +431,11 @@ h1 { letter-spacing: -.01em; }
   padding-right: 18px;
   scroll-padding-inline: 18px;
 }
+
+/* The shelf illustration is a small piece of editorial atmosphere, not a dashboard graphic. */
+.brand-illustration { display:block; width:min(100%, 280px); height:auto; margin:0 auto 12px; overflow:visible; }
+.earshelf-first-run .brand-illustration { color:var(--color-text); }
+.wells-splash { min-height:100svh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:#0B34B5; color:#F4F2EA; text-align:center; }
+.wells-splash strong { font:650 30px/1 var(--font-ui); letter-spacing:-.04em; }
+.wells-splash span:last-child { color:#B4C0EE; font-size:14px; }
+.splash-mark { width:64px; height:64px; display:block; color:#F4F2EA; }
