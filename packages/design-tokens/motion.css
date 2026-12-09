@@ -1,0 +1,29 @@
+/* Wells motion primitives. Components opt in by applying these classes. */
+:root {
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.2, 1.15, .35, 1);
+  --duration-fast: 160ms;
+  --duration-base: 240ms;
+  --duration-slow: 360ms;
+}
+@keyframes wells-rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes wells-sheet-enter {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes wells-accent-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  45% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
+}
+.wells-rise-in { animation: wells-rise-in var(--duration-base) var(--ease-out) both; }
+.wells-sheet-enter { animation: wells-sheet-enter var(--duration-base) var(--ease-out) both; }
+.wells-pressable { transition: transform var(--duration-fast) var(--ease-out); }
+.wells-pressable:active { transform: scale(.98); }
+.wells-accent-pulse { animation: wells-accent-pulse 900ms var(--ease-out) 1; }
+@media (prefers-reduced-motion: reduce) {
+  .wells-rise-in, .wells-sheet-enter, .wells-accent-pulse { animation: none !important; }
+  .wells-pressable { transition: none !important; }
+}

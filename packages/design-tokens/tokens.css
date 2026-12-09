@@ -1,146 +1,168 @@
+/* Wells shared design tokens — Phase 0 foundation.
+   App-specific palettes are selected by data-app + data-theme on <html>.
+   Legacy aliases remain available while the apps migrate in later phases. */
 :root {
-  --color-background: #fbfaf7;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f3f1eb;
-  --color-text: #262522;
-  --color-text-muted: #746f66;
-  --color-border: #e5e1d8;
-  --color-primary: #315f72;
-  --color-primary-hover: #264b5b;
-  --color-accent: #c8874d;
-  --color-success: #5d8067;
-  --color-warning: #b8893e;
-  --color-danger: #b45b56;
+  color-scheme: light;
+
+  /* Core semantic roles */
+  --ground: #F8F4EC;
+  --raised: #FFFCF7;
+  --raised-2: #F0EBE0;
+  --ink: #2A2420;
+  --ink-2: #6B5E52;
+  --ink-3: #9A8B7A;
+  --rule: #E5DCD0;
+  --accent: #6C536C;
+  --on-accent: #FFFCF7;
+  --accent-warm: #C39562;
+
+  /* Shared geometry / chrome */
+  --space-unit: 4px;
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --nav-h: 64px;
+  --mini-player-h: 0px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --content-pad-bottom: calc(var(--nav-h) + var(--mini-player-h) + 24px + var(--safe-bottom));
+  --toast-offset: calc(var(--nav-h) + var(--mini-player-h) + 24px + var(--safe-bottom));
+  --shadow-raised: 0 1px 2px rgba(42, 36, 32, .06), 0 8px 24px rgba(42, 36, 32, .06);
+
+  /* Typography tokens (the family migration is Phase 1). */
   --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-reading: "Literata Variable", "Literata", "Source Serif 4", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --font-serif: "Literata Variable", "Literata", "Source Serif 4", Georgia, serif;
   --font-display: var(--font-reading);
-  --display-weight: 600;
-  --display-tracking: -0.01em;
-  --display-transform: none;
-  --color-on-primary: #ffffff;
-  --color-on-accent: #1f1a14;
-  --nav-active-bg: var(--color-surface-muted);
-  --nav-active-fg: var(--color-primary);
-  --reading-dim: var(--color-text);
-  --radius-card: 12px;
-  --radius-panel: 16px;
-  --radius-pill: 999px;
-  --shadow-raised: 0 1px 2px rgba(38, 37, 34, 0.06), 0 4px 12px rgba(38, 37, 34, 0.05);
+
+  /* Compatibility aliases used by the existing EarShelf components. */
+  --color-background: var(--ground);
+  --color-surface: var(--raised);
+  --color-surface-muted: var(--raised-2);
+  --color-text: var(--ink);
+  --color-text-muted: var(--ink-2);
+  --color-border: var(--rule);
+  --color-primary: var(--accent);
+  --color-primary-hover: color-mix(in srgb, var(--accent) 86%, var(--ink));
+  --color-on-primary: var(--on-accent);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-success: #4D7A5A;
+  --color-warning: #A97814;
+  --color-danger: #B3261E;
+  --nav-active-bg: var(--raised-2);
+  --nav-active-fg: var(--ink);
+  --reading-dim: var(--ink-2);
+  --radius-card: var(--radius-sm);
+  --radius-panel: var(--radius-md);
 }
 
-/* earshelf has three looks. Light is cream and ink with a red accent ("jacket"); dark is black with yellow ("console");
-   blue is cobalt with cream ("poster"). Change colours here, not in components. */
-[data-app="earshelf"] {
-  --color-background: #ecece7;
-  --color-surface: #f6f6f2;
-  --color-surface-muted: #e0e0d9;
-  --color-text: #1b1b19;
-  --color-text-muted: #5f5f58;
-  --color-border: #cfcfc6;
-  --color-primary: #1b1b19;
-  --color-primary-hover: #35352f;
-  --color-on-primary: #f6f6f2;
-  --color-accent: #c42f14;
-  --color-on-accent: #ffffff;
-  --color-success: #4d7a5a;
-  --color-warning: #a97814;
-  --color-danger: #b3261e;
-  --nav-active-bg: #1b1b19;
-  --nav-active-fg: #f6f6f2;
-  --reading-dim: #5f5f58;
-  --font-display: var(--font-serif);
-  --shadow-raised: 0 1px 2px rgba(27, 27, 25, 0.08), 0 6px 16px rgba(27, 27, 25, 0.08);
+/* EarShelf: the blue Poster is the first-run/default look. */
+:root[data-app="earshelf"] {
+  --ground: #0B34B5;
+  --raised: #1240C4;
+  --raised-2: #1C4AD0;
+  --ink: #F4F2EA;
+  --ink-2: #B4C0EE;
+  --ink-3: #7A8FD0;
+  --rule: #4666D0;
+  --accent: #FFC72C;
+  --on-accent: #0B34B5;
+  --accent-warm: #FFC72C;
+  --color-primary: var(--ink);
+  --color-primary-hover: #FFFFFF;
+  --color-on-primary: #0B34B5;
+  --color-success: #8FE0A8;
+  --color-warning: #FFC72C;
+  --color-danger: #FFB4A6;
+  --nav-active-bg: var(--ink);
+  --nav-active-fg: #0B34B5;
+  --shadow-raised: 0 8px 22px rgba(4, 18, 88, .5);
+  color-scheme: dark;
 }
-
-[data-app="tapestry"] {
-  --color-primary: #6c536c;
-  --color-primary-hover: #584258;
-  --color-accent: #c39562;
-  --color-background: #fbf8f2;
-}
-
-/* Before the app has chosen a look, follow the device. */
-@media (prefers-color-scheme: dark) {
-  :root[data-app="earshelf"]:not([data-theme]) {
-    color-scheme: dark;
-    --color-background: #121212;
-    --color-surface: #1b1b1a;
-    --color-surface-muted: #262625;
-    --color-text: #f1eee6;
-    --color-text-muted: #a09c91;
-    --color-border: #2f2f2d;
-    --color-primary: #ffc933;
-    --color-primary-hover: #ffd75e;
-    --color-on-primary: #121212;
-    --color-accent: #ffc933;
-    --color-on-accent: #121212;
-    --color-success: #7fc79a;
-    --color-warning: #ffc933;
-    --color-danger: #ff8b7e;
-    --nav-active-bg: #3a3a37;
-    --nav-active-fg: #f1eee6;
-    --reading-dim: #a09c91;
-    --font-display: "Barlow Condensed", "Arial Narrow", var(--font-ui);
-    --display-weight: 700;
-    --display-tracking: 0.02em;
-    --display-transform: uppercase;
-    --shadow-raised: 0 2px 12px rgba(0, 0, 0, 0.55);
-  }
+:root[data-app="earshelf"][data-theme="light"] {
+  --ground: #ECECE7; --raised: #F6F6F2; --raised-2: #E0E0D9;
+  --ink: #1B1B19; --ink-2: #5F5F58; --ink-3: #8A8A82; --rule: #CFCFC6;
+  --accent: #C42F14; --on-accent: #FFFFFF; --accent-warm: #C42F14;
+  --color-primary: #1B1B19; --color-primary-hover: #35352F; --color-on-primary: #F6F6F2;
+  --color-success: #4D7A5A; --color-warning: #A97814; --color-danger: #B3261E;
+  --nav-active-bg: #1B1B19; --nav-active-fg: #F6F6F2;
+  --shadow-raised: 0 1px 2px rgba(27,27,25,.08), 0 6px 16px rgba(27,27,25,.08);
+  color-scheme: light;
 }
 :root[data-app="earshelf"][data-theme="dark"] {
+  --ground: #121212; --raised: #1B1B1A; --raised-2: #262625;
+  --ink: #F1EEE6; --ink-2: #A09C91; --ink-3: #6E6B63; --rule: #2F2F2D;
+  --accent: #FFC933; --on-accent: #121212; --accent-warm: #FFC933;
+  --color-primary: #FFC933; --color-primary-hover: #FFD75E; --color-on-primary: #121212;
+  --color-success: #7FC79A; --color-warning: #FFC933; --color-danger: #FF8B7E;
+  --nav-active-bg: #3A3A37; --nav-active-fg: #F1EEE6;
+  --shadow-raised: 0 2px 12px rgba(0,0,0,.55);
   color-scheme: dark;
-  --color-background: #121212;
-  --color-surface: #1b1b1a;
-  --color-surface-muted: #262625;
-  --color-text: #f1eee6;
-  --color-text-muted: #a09c91;
-  --color-border: #2f2f2d;
-  --color-primary: #ffc933;
-  --color-primary-hover: #ffd75e;
-  --color-on-primary: #121212;
-  --color-accent: #ffc933;
-  --color-on-accent: #121212;
-  --color-success: #7fc79a;
-  --color-warning: #ffc933;
-  --color-danger: #ff8b7e;
-  --nav-active-bg: #3a3a37;
-  --nav-active-fg: #f1eee6;
-  --reading-dim: #a09c91;
-  --font-display: "Barlow Condensed", "Arial Narrow", var(--font-ui);
-  --display-weight: 700;
-  --display-tracking: 0.02em;
-  --display-transform: uppercase;
-  --shadow-raised: 0 2px 12px rgba(0, 0, 0, 0.55);
 }
 :root[data-app="earshelf"][data-theme="blue"] {
+  --ground: #0B34B5; --raised: #1240C4; --raised-2: #1C4AD0;
+  --ink: #F4F2EA; --ink-2: #B4C0EE; --ink-3: #7A8FD0; --rule: #4666D0;
+  --accent: #FFC72C; --on-accent: #0B34B5; --accent-warm: #FFC72C;
+  --color-primary: #F4F2EA; --color-primary-hover: #FFFFFF; --color-on-primary: #0B34B5;
+  --color-success: #8FE0A8; --color-warning: #FFC72C; --color-danger: #FFB4A6;
+  --nav-active-bg: #F4F2EA; --nav-active-fg: #0B34B5;
+  --shadow-raised: 0 8px 22px rgba(4,18,88,.5);
   color-scheme: dark;
-  --color-background: #0b34b5;
-  --color-surface: #1240c4;
-  --color-surface-muted: #1c4ad0;
-  --color-text: #f4f2ea;
-  --color-text-muted: #b4c0ee;
-  --color-border: #4666d0;
-  --color-primary: #f4f2ea;
-  --color-primary-hover: #ffffff;
-  --color-on-primary: #0b34b5;
-  --color-accent: #ffc72c;
-  --color-on-accent: #10205f;
-  --color-success: #8fe0a8;
-  --color-warning: #ffc72c;
-  --color-danger: #ffb4a6;
-  --nav-active-bg: #f4f2ea;
-  --nav-active-fg: #0b34b5;
-  --reading-dim: #b4c0ee;
-  --font-ui: "Outfit Variable", "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-reading: "Outfit Variable", "Outfit", system-ui, sans-serif;
-  --font-display: "Outfit Variable", "Outfit", system-ui, sans-serif;
-  --display-weight: 600;
-  --display-tracking: -0.035em;
-  --shadow-raised: 0 8px 22px rgba(4, 18, 88, 0.5);
+}
+
+/* An explicit System choice continues to follow the device. */
+@media (prefers-color-scheme: dark) {
+  :root[data-app="earshelf"]:not([data-theme]) {
+    --ground: #121212; --raised: #1B1B1A; --raised-2: #262625;
+    --ink: #F1EEE6; --ink-2: #A09C91; --ink-3: #6E6B63; --rule: #2F2F2D;
+    --accent: #FFC933; --on-accent: #121212;
+    --color-primary: #FFC933; --color-primary-hover: #FFD75E; --color-on-primary: #121212;
+    --color-success: #7FC79A; --color-warning: #FFC933; --color-danger: #FF8B7E;
+    --nav-active-bg: #3A3A37; --nav-active-fg: #F1EEE6;
+    --shadow-raised: 0 2px 12px rgba(0,0,0,.55);
+    color-scheme: dark;
+  }
+}
+
+
+@media (prefers-color-scheme: light) {
+  :root[data-app="earshelf"]:not([data-theme]) {
+    --ground: #ECECE7; --raised: #F6F6F2; --raised-2: #E0E0D9;
+    --ink: #1B1B19; --ink-2: #5F5F58; --ink-3: #8A8A82; --rule: #CFCFC6;
+    --accent: #C42F14; --on-accent: #FFFFFF;
+    --color-primary: #1B1B19; --color-primary-hover: #35352F; --color-on-primary: #F6F6F2;
+    --nav-active-bg: #1B1B19; --nav-active-fg: #F6F6F2;
+    --shadow-raised: 0 1px 2px rgba(27,27,25,.08), 0 6px 16px rgba(27,27,25,.08);
+    color-scheme: light;
+  }
+}
+
+/* Tapestry: parchment is the default; the legacy Field palette remains available. */
+:root[data-app="tapestry"],
+:root[data-app="tapestry"][data-theme="light"] {
+  --ground: #F8F4EC; --raised: #FFFCF7; --raised-2: #F0EBE0;
+  --ink: #2A2420; --ink-2: #6B5E52; --ink-3: #9A8B7A; --rule: #E5DCD0;
+  --accent: #6C536C; --on-accent: #FFFCF7; --accent-warm: #C39562;
+  color-scheme: light;
+}
+:root[data-app="tapestry"][data-theme="dark"] {
+  --ground: #1A1714; --raised: #24201C; --raised-2: #2E2924;
+  --ink: #F3EDE4; --ink-2: #B8A99A; --ink-3: #7A6E62; --rule: #3A342E;
+  --accent: #C4A0C4; --on-accent: #1A1714; --accent-warm: #D4B07A;
+  color-scheme: dark;
+}
+:root[data-app="tapestry"][data-theme="field"] {
+  --ground: #6B1E3F; --raised: #551730; --raised-2: #7C3152;
+  --ink: #FFFFFF; --ink-2: #E9CBD7; --ink-3: #D7AFC0; --rule: #92496A;
+  --accent: #E8AE3E; --on-accent: #2A0F1B; --accent-warm: #F3C265;
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
