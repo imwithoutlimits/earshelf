@@ -226,3 +226,6 @@
 .type-body-sm { font-size: var(--text-body-sm); line-height: var(--leading-body); }
 .type-label { font-size: var(--text-label); line-height: 1.35; letter-spacing: .04em; }
 .type-mono { font-family: var(--font-mono); font-size: var(--text-mono); font-variant-numeric: tabular-nums; }
+
+/* Stable-width numerals for playback clocks, timers and numeric summaries. */
+.wells-tabular { font-variant-numeric: tabular-nums lining-nums; }
