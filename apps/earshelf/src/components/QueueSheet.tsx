@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, ArrowRight, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import { activeItems, queueSummary, type SmartMode } from '@wells/core';
 import { db } from '../db';
-import { formatDuration } from '../hooks';
+import { formatDuration, usePlayer } from '../hooks';
 import { queueBuild, queueClear, queueMove, queueRemove, queueRestore, queueRetry, queueStart, useQueue } from '../queue';
 import { ConfirmSheet } from './WellSheets';
 import { DocCover } from './DocCover';
@@ -20,6 +20,7 @@ const TARGETS: Array<{ min?: number; label: string }> = [{ label: 'Any length' }
 /** The listening queue: what plays next, in order, and a way to build one. Nothing here reorders by itself. */
 export function QueueSheet({ onClose }: { onClose: () => void }) {
   const q = useQueue();
+  const playback = usePlayer();
   const docs = useLiveQuery(() => db.docs.toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
   const wells = useLiveQuery(() => db.wells.filter((w) => w.kind !== 'smart').toArray(), [], []);
@@ -43,12 +44,11 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
 
       {items.length > 0 && (
         <>
-          <p className="hint" role="status">{sum.count} {sum.count === 1 ? 'item' : 'items'} · about {formatDuration(sum.minutes * 60)}</p>
-          <button className="btn primary wide" onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" aria-hidden /> {q.currentId ? 'Continue the queue' : 'Play the queue'}</button>
-          <ol className="queue-grid" aria-label="Queued books">
+          <p className="hint" role="status">{sum.count} {sum.count === 1 ? 'book' : 'books'} · about {formatDuration(sum.minutes * 60)}</p>
+          <ol className="queue-grid" aria-label="Books in your listening queue">
             {items.map((it, k) => {
               const d = byId.get(it.docId);
-              const playing = it.id === q.currentId;
+              const playing = it.id === q.currentId && playback.documentId === it.docId && (playback.status === 'playing' || playback.status === 'loading');
               const pr = pm.get(it.docId);
               const left = d ? formatDuration(d.durationMin * 60 * (1 - (pr?.completed ? 1 : pr?.total ? pr.index / Math.max(1, pr.total - 1) : 0))) : '';
               return (
@@ -72,6 +72,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
               );
             })}
           </ol>
+          <button className="btn primary wide" onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" aria-hidden /> {q.currentId ? 'Continue the queue' : 'Play the queue'}</button>
           <div className="row-end"><button className="btn" onClick={() => setConfirmClear(true)}><Trash2 size={16} aria-hidden /> Clear queue</button></div>
         </>
       )}
