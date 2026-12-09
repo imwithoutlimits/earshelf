@@ -17,8 +17,7 @@ export function RemindersCard() {
   const setCat = (c: ReminderCategory, patch: Partial<ReminderPrefs['categories'][ReminderCategory]>) => save({ ...p, categories: { ...p.categories, [c]: { ...p.categories[c], ...patch } } });
   const anyOn = REMINDER_CATEGORIES.some((c) => p.categories[c].enabled);
   return (
-    <div className="sec">
-      <div className="b">Reminders</div>
+    <div className="reminders-card-body">
       <p className="mut sm" style={{ marginTop: 4 }}>Gentle, and only the ones you choose. They show on Home when you open the app. Phone notifications are not switched on yet.</p>
       {REMINDER_CATEGORIES.map((c) => {
         const x = p.categories[c];
