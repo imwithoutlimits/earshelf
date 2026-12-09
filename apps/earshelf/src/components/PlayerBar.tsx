@@ -159,7 +159,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <button className="chip" aria-label="Replay paragraph" onClick={() => player.replayParagraph()}><RotateCcw size={15} /> Paragraph</button>
             <button className="chip" onClick={() => player.skipHeading()}><Skip size={15} /> Skip heading</button>
             <button className="chip" onClick={() => void addBookmark()}><Bookmark size={15} /> Bookmark</button>
-            <button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Transcript</button>
+            <button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Read</button>
           </div>
 
           <p className="fp-label">Speed</p>

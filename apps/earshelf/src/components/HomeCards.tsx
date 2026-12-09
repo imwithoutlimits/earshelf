@@ -76,7 +76,7 @@ export function RecoveryCard({ excludeId, onContinue }: { excludeId?: string; on
   const recs = useMemo(() => rankRecovery(docs, progress, rs, Date.now(), { exclude: new Set([...(excludeId ? [excludeId] : []), ...removed, ...hiddenQueued]) }), [docs, progress, rs, excludeId, removed, hiddenQueued.join('|')]);
   const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
   if (!recs.length) return null;
-  const top = recs.slice(0, 3);
+  const top = recs.slice(0, 7);
   return (
     <>
       <section className="rec-card" aria-label="Pick up where you left off">
