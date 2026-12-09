@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coalesceOutbox, makeStatusStore, makePullTable, settingsOf, queueOf } from './index.ts';
+import { canonicalSyncTable, coalesceOutbox, makeStatusStore, makePullTable, settingsOf, queueOf } from './index.ts';
 
 test('many edits to one record become one push of the latest operation', () => {
   const m = coalesceOutbox([{ id: 1, table: 'wells', recordId: 'a', op: 'put' }, { id: 2, table: 'wells', recordId: 'a', op: 'put' }, { id: 3, table: 'wells', recordId: 'a', op: 'delete' }, { id: 4, table: 'notes', recordId: 'a', op: 'put' }]);
@@ -26,4 +26,18 @@ test('settings and queue helpers work over any table-like object', async () => {
   const rows = new Map<string, { key: string; value: unknown }>(); const s = settingsOf({ get: async (k) => rows.get(k), put: async (r) => { rows.set(r.key, r); } });
   assert.equal(await s.getSetting('theme', 'dark'), 'dark'); await s.setSetting('theme', 'light'); assert.equal(await s.getSetting('theme', 'dark'), 'light');
   const added: unknown[] = []; await queueOf({ add: async (r) => { added.push(r); } })('wells', 'x'); assert.equal((added[0] as { op: string }).op, 'put');
+});
+
+test('legacy annotation sync table names normalize to the shared annotations handler', () => {
+  assert.equal(canonicalSyncTable('bookmarks'), 'annotations');
+  assert.equal(canonicalSyncTable('highlights'), 'annotations');
+  assert.equal(canonicalSyncTable('notes'), 'annotations');
+  assert.equal(canonicalSyncTable('documents'), 'documents');
+  const rows = [
+    { id: 1, table: canonicalSyncTable('bookmarks'), recordId: 'a', op: 'put' as const },
+    { id: 2, table: canonicalSyncTable('annotations'), recordId: 'a', op: 'put' as const },
+  ];
+  const merged = coalesceOutbox(rows);
+  assert.equal(merged.size, 1);
+  assert.deepEqual(merged.get('annotations:a')?.ids, [1, 2]);
 });

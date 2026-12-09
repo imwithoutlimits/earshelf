@@ -1,6 +1,12 @@
 /** The app-independent parts of offline sync: change queue, status, and paging changes down from the server. Each app supplies its own tables. */
 export interface OutboxRow { id?: number; table: string; recordId: string; op: 'put' | 'delete' }
 export interface Pending { table: string; recordId: string; op: 'put' | 'delete'; ids: number[] }
+/** Annotation records share one local store and one push handler. Older callers may still
+ * enqueue the legacy per-kind Supabase table names; normalize them before coalescing. */
+export function canonicalSyncTable(table: string): string {
+  return table === 'bookmarks' || table === 'highlights' || table === 'notes' ? 'annotations' : table;
+}
+
 /** Many edits to one record become one push of its latest state. */
 export function coalesceOutbox(rows: OutboxRow[]): Map<string, Pending> {
   const latest = new Map<string, Pending>();
