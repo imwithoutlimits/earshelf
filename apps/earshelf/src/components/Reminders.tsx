@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Bell } from 'lucide-react';
 import { DEFAULT_NOTIFY, type NotifyPrefs } from '@wells/core';
 import { useUser } from '../auth';
 import { useSetting } from '../hooks';
@@ -25,8 +24,7 @@ export function Reminders() {
   const test = async () => { setBusy(true); setMsg(null); const r = await sendTestPush(); setMsg(r.ok ? 'Sent. It should arrive in a few seconds.' : r.message); setBusy(false); };
 
   return (
-    <div className="card stack">
-      <h2 className="sub"><Bell size={18} aria-hidden /> Reminders</h2>
+    <div className="stack">
       <p className="hint">At most three a day, and none once you have listened: a morning daily read, a nudge to pick up where you left off, and an evening reminder when a streak is at risk. Nothing is sent at night, and fewer if you have been away.</p>
       {!supported && <p className="hint">This browser cannot show reminders. On an iPhone or iPad, add earshelf to your Home Screen and open it from there.</p>}
       {supported && !user && <p className="hint">Sign in to turn on reminders, so they follow you across your devices.</p>}

@@ -23,7 +23,7 @@ export function VaultsCard() {
       <h2 className="sub">Shared vaults</h2>
       <p className="hint">Share web articles and short notes with a partner, a book club or a study group. Only links and notes are shared, never your files or the text of your books.</p>
       {!pro && <UpgradeNote>Starting a shared vault is included with Pro. You can join one with an invite code on any plan.</UpgradeNote>}
-      <button className="btn podcast-button" onClick={() => setOpen(true)}>{pro ? 'Open shared vaults' : 'Join a vault with a code'}</button>
+      <button className="btn podcast-button vault-button" onClick={() => setOpen(true)}>{pro ? 'Open shared vaults' : 'Join a vault with a code'}</button>
       {open && (
         <Sheet label="Shared vaults" onClose={() => setOpen(false)}>
           <h2 className="sub">Shared vaults</h2>

@@ -37,7 +37,7 @@ export function PodcastCard() {
         : !st.feedUrl ? (
           <>
             <p className="hint">Turn your finished audiobook files into a private podcast that only you can follow. Nothing is public.</p>
-            <button className="btn primary" disabled={busy} onClick={() => void run(enablePodcast)}>Create my feed</button>
+            <button className="btn primary podcast-button" disabled={busy} onClick={() => void run(enablePodcast)}>Create my feed</button>
           </>
         ) : (
           <>
