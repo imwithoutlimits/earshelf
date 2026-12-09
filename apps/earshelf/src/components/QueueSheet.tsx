@@ -15,7 +15,7 @@ const MODES: Array<{ id: SmartMode; label: string; hint: string }> = [
   { id: 'new', label: 'Something new', hint: 'Not started yet' },
   { id: 'well', label: 'From a well', hint: 'In the well’s order' },
 ];
-const TARGETS: Array<{ min?: number; label: string }> = [{ label: 'Any length' }, { min: 10, label: '10 min' }, { min: 20, label: '20 min' }, { min: 30, label: '30 min' }, { min: 45, label: '45 min' }, { min: 60, label: '60 min' }];
+const TARGETS: Array<{ min?: number; label: string }> = [{ label: 'Any' }, { min: 10, label: '10 min' }, { min: 20, label: '20 min' }, { min: 30, label: '30 min' }, { min: 45, label: '45 min' }, { min: 60, label: '60 min' }];
 
 /** The listening queue: what plays next, in order, and a way to build one. Nothing here reorders by itself. */
 export function QueueSheet({ onClose }: { onClose: () => void }) {
@@ -83,7 +83,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
 
       <h3 className="sub">Build me a queue</h3>
       <div className="stack">
-        <div className="chip-row" role="group" aria-label="What to include">
+        <div className="seg-row fit" role="group" aria-label="What to include">
           {MODES.map((m) => <button key={m.id} className="chip-pill" aria-pressed={mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>{m.label}</button>)}
         </div>
         {mode === 'well' && (
@@ -91,11 +91,11 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
             <select value={wellId} onChange={(e) => setWellId(e.target.value)}><option value="">Choose a well…</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
           </label>
         )}
-        <div className="chip-row" role="group" aria-label="How long">
-          {TARGETS.map((t) => <button key={t.label} className="chip-pill" aria-pressed={target === t.min} onClick={() => setTarget(t.min)}>{t.label}</button>)}
+        <div className="seg-row fit" role="group" aria-label="How long">
+          {TARGETS.map((t) => <button key={t.label} className="chip-pill" aria-pressed={target === t.min} aria-label={t.min ? `${t.min} minutes` : 'Any length'} onClick={() => setTarget(t.min)}>{t.label}</button>)}
         </div>
         <p className="hint">{MODES.find((m) => m.id === mode)?.hint}. Your own order is never changed unless you choose Replace.</p>
-        <div className="row-end">
+        <div className="row-center">
           {items.length > 0 && <button className="btn" disabled={!canBuild} onClick={() => void build(false)}>Add to my queue</button>}
           <button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>{items.length > 0 ? 'Replace my queue' : 'Build queue'}</button>
         </div>

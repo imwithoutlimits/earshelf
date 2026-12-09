@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward, SkipForward as Skip } from 'lucide-react';
+import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward } from 'lucide-react';
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
 import { useState, type CSSProperties } from 'react';
 import type { SleepSetting } from '@wells/audio-player';
@@ -130,6 +130,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <p className="eyebrow">Now playing</p>
             <SleepMenu sleep={s.sleep} />
           </header>
+          <div className="fp-read-row"><button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Read</button></div>
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
           <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
           <p className="fp-section">{s.sectionTitle}</p>
@@ -157,9 +158,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           <div className="fp-actions">
             <button className="chip" aria-label="Replay sentence" onClick={() => player.replaySentence()}><RotateCcw size={15} /> Sentence</button>
             <button className="chip" aria-label="Replay paragraph" onClick={() => player.replayParagraph()}><RotateCcw size={15} /> Paragraph</button>
-            <button className="chip" onClick={() => player.skipHeading()}><Skip size={15} /> Skip heading</button>
             <button className="chip" onClick={() => void addBookmark()}><Bookmark size={15} /> Bookmark</button>
-            <button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Read</button>
           </div>
 
           <p className="fp-label">Speed</p>
