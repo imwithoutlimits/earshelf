@@ -1,25 +1,27 @@
 import { creemProductMap } from '../../../packages/billing/src/creem.ts';
 
 const e = (k: string, d = ''): string => process.env[k] ?? d;
+const num = (k: string, d: number): number => { const raw = e(k).trim(); if (!raw) return d; const n = Number(raw); return Number.isFinite(n) ? n : d; };
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 /** "kokoro:8880" is what is wanted, but people paste "http://kokoro:8880/" or ".../v1". All of those mean the same server. */
 export const hostPort = (s: string): string => s.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').replace(/\/v1$/i, '');
 
-// The free AI that ships with the server (the "ollama" service in deploy/docker-compose.yml). It is used only when nothing else is chosen:
-// a key or address you set yourself always wins, so nobody with an Anthropic or OpenAI key sees any change.
+// Ollama is retained for the existing embedding path and as an opt-in local generation fallback. Cloud providers are configured separately below.
 const ollama = e('OLLAMA_BASE_URL').replace(/\/$/, '');
 const aiKey = e('AI_API_KEY'), aiBase = e('AI_BASE_URL').replace(/\/$/, '');
 const aiProvider = e('AI_PROVIDER') || (aiBase ? 'openai-compatible' : aiKey ? 'anthropic' : ollama ? 'openai-compatible' : 'anthropic');
 const aiOllama = aiProvider === 'openai-compatible' && !aiKey && !aiBase && !!ollama;
 const embedOllama = !e('EMBED_API_KEY') && !e('EMBED_BASE_URL') && !!ollama;
 
-// Free AI providers that share the work (see ai/rotation.ts). A provider with no key is left out. Model names change often: set the *_MODEL values to whatever the provider's free tier currently offers.
+// Cloud AI providers. Only configured providers are eligible; Gemini is additionally gated by explicit per-user consent.
 const aiPool = [
-  { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: e('GROQ_API_KEY'), model: e('GROQ_MODEL', 'llama-3.3-70b-versatile') },
-  { id: 'google-ai-studio', label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: e('GOOGLE_AI_API_KEY'), model: e('GOOGLE_AI_MODEL', 'gemini-2.5-flash') },
-  { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: e('OPENROUTER_API_KEY'), model: e('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free') },
-  { id: 'ollama', label: 'Ollama (on your server)', base: ollama, key: '', model: e('OLLAMA_CHAT_MODEL', 'qwen2.5:3b') },
-].filter((p) => !!p.base && (p.id === 'ollama' || !!p.key));
+  { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: e('GROQ_API_KEY'), model: e('GROQ_MODEL', 'openai/gpt-oss-120b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GROQ_TIMEOUT_MS', 45000))) },
+  { id: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: e('GOOGLE_AI_API_KEY') || e('GEMINI_API_KEY'), model: e('GOOGLE_AI_MODEL') || e('GEMINI_MODEL', 'gemini-3.8-flash'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GOOGLE_AI_TIMEOUT_MS', 60000))) },
+  { id: 'cloudflare', label: 'Cloudflare Workers AI', base: e('CLOUDFLARE_ACCOUNT_ID') ? `https://api.cloudflare.com/client/v4/accounts/${e('CLOUDFLARE_ACCOUNT_ID')}/ai/v1` : '', key: e('CLOUDFLARE_AI_TOKEN') || e('CLOUDFLARE_API_TOKEN'), model: e('CLOUDFLARE_AI_MODEL', '@cf/qwen/qwen3.8-27b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('CLOUDFLARE_AI_TIMEOUT_MS', 60000))) },
+  { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: e('OPENROUTER_API_KEY'), model: e('OPENROUTER_MODEL', 'openrouter/free'), timeoutMs: Math.max(5_000, Math.min(180_000, num('OPENROUTER_TIMEOUT_MS', 60000))) },
+  // Kept for embeddings and optional private fallback; disabled for generation unless explicitly enabled.
+  { id: 'ollama', label: 'Ollama (local)', base: ollama, key: '', model: e('OLLAMA_CHAT_MODEL', 'qwen2.5:3b'), timeoutMs: 120_000 },
+].filter((p) => !!p.base && (p.id === 'ollama' ? e('AI_OLLAMA_FALLBACK') === 'true' : !!p.key));
 
 /** Extra open-source voice engines (any server that speaks the OpenAI /audio/speech format), numbered TTS_POOL_1_* to TTS_POOL_4_*. */
 const ttsPool = [1, 2, 3, 4].map((n) => {
@@ -63,9 +65,15 @@ export const config = {
   },
   ai: {
     provider: aiProvider, key: aiKey, model: e('AI_MODEL') || (aiOllama ? 'qwen2.5:3b' : 'claude-haiku-4-5-20251001'), base: aiBase || (aiOllama ? ollama : ''),
-    /** True when the only reason AI is on is the bundled Ollama: then Ollama is just one member of the pool below. */
+    /** Legacy configuration marker: the bundled Ollama URL is the default local endpoint, not a separately configured custom provider. */
     usesOllamaDefault: aiOllama,
     pool: aiPool,
     rotation: (e('AI_ROTATION') === 'failover' ? 'failover' : 'round-robin') as 'round-robin' | 'failover',
+    maxDailyUsd: Math.max(0, num('AI_MAX_DAILY_USD', 2)),
+    maxOutputTokens: Math.max(64, Math.min(20_000, num('AI_MAX_OUTPUT_TOKENS', 6000))),
+    maxInputChars: Math.max(10_000, Math.min(500_000, num('AI_MAX_INPUT_CHARS', 180000))),
+    maxConcurrent: Math.max(1, Math.min(32, num('AI_PROVIDER_CONCURRENCY', 4))),
+    dailyRequests: { groq: Math.max(0, num('AI_GROQ_DAILY_REQUESTS', 500)), gemini: Math.max(0, num('AI_GEMINI_DAILY_REQUESTS', 100)), cloudflare: Math.max(0, num('AI_CLOUDFLARE_DAILY_REQUESTS', 25)), openrouter: Math.max(0, num('AI_OPENROUTER_DAILY_REQUESTS', 40)), ollama: Math.max(0, num('AI_OLLAMA_DAILY_REQUESTS', 0)), anthropic: Math.max(0, num('AI_ANTHROPIC_DAILY_REQUESTS', 100)), default: Math.max(0, num('AI_DEFAULT_DAILY_REQUESTS', 100)) },
+    research: { tavilyKey: e('TAVILY_API_KEY'), braveKey: e('BRAVE_SEARCH_API_KEY'), maxResults: Math.min(8, Math.max(3, num('AI_RESEARCH_MAX_RESULTS', 6))), maxDailyCredits: Math.max(0, num('TAVILY_MAX_DAILY_CREDITS', 30)), braveMaxDailyRequests: Math.max(0, num('BRAVE_MAX_DAILY_REQUESTS', 30)) },
   },
 };

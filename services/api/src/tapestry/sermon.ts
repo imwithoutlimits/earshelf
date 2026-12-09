@@ -17,7 +17,7 @@ export async function buildDraft(ai: AiProvider, tone: DraftTone, length: DraftL
       task: `Write a ${tone === 'pastoral' ? 'warm, pastoral' : 'clear, teaching-focused'} message draft of about ${DRAFT_WORDS[length]} words. Give a short title (at most six words), an introduction of two or three sentences, one section for each group of related passages (heading of at most six words with no verse numbers, the refs it covers, and a body of several sentences that helps people notice and think about the text), and a closing of two or three sentences.`,
       reply: '{"title":string,"intro":string,"sections":[{"heading":string,"refs":[string],"body":string}],"closing":string}',
       passages: passages.map((p) => ({ ref: p.key, label: p.label, text: p.text.slice(0, 1500) })),
-    }), { maxTokens: length === 'short' ? 1100 : 1900 });
+    }), { maxTokens: length === 'short' ? 1100 : 1900, validate: (out) => { const rawDraft = parseJson<{ title?: unknown; intro?: unknown; sections?: unknown; closing?: unknown }>(out); return !!assembleDraft(rawDraft, tone, title || 'Message draft', refs, texts); } });
     return assembleDraft(parseJson(raw), tone, title || 'Message draft', refs, texts);
   } catch { return null; }
 }

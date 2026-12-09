@@ -1,5 +1,5 @@
 /**
- * Spreads AI requests over several providers (Groq, Google AI Studio, OpenRouter, a local Ollama, or a paid key you set yourself),
+ * Spreads AI requests over several providers (Groq, Google Gemini, Cloudflare Workers AI, OpenRouter, optional local Ollama, or a legacy provider key),
  * so one provider's free-tier limit never stops a feature. Pure logic: the HTTP calls live in provider.ts, so this is easy to test.
  *
  * - `round-robin` (default): each request starts with the next provider in the list, spreading the load.
@@ -7,10 +7,10 @@
  * - A provider that answers 429 (slow down) or fails is rested for a while and skipped. If everyone is resting, the one that
  *   comes back soonest is tried anyway, so a request is never refused only because of the rest timers.
  */
-export interface Completion { (system: string, user: string, opts?: { maxTokens?: number }): Promise<string> }
+export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean }): Promise<string> }
 export interface PoolMember { id: string; label: string; model: string; complete: Completion }
-export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[] }
-export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string }
+export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[]; lastProvider?: string; lastModel?: string }
+export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string; avgLatencyMs?: number; lastLatencyMs?: number; inputTokens?: number; outputTokens?: number; estimatedUsd?: number; requestsToday?: number }
 
 /** Thrown by a member so the rotation knows why it failed. */
 export class ProviderError extends Error {
@@ -21,8 +21,8 @@ export class ProviderError extends Error {
 /** How long to leave a provider alone after a failure. A bad request (400) is our fault, not the provider's, so it is not rested. */
 export function restFor(e: unknown): number {
   if (!(e instanceof ProviderError)) return 30_000; // network error or timeout
-  if (e.status === 400 || e.status === 404 || e.status === 422) return 0;
-  if (e.status === 401 || e.status === 403) return 10 * 60_000; // wrong or expired key: stop hammering it
+  if (e.status === 400 || e.status === 413 || e.status === 422) return 0;
+  if (e.status === 401 || e.status === 403 || e.status === 404) return 10 * 60_000; // wrong or expired key: stop hammering it
   if (e.status === 429) return Math.min(10 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000));
   return 30_000;
 }
@@ -38,8 +38,9 @@ export function parseRetryAfter(h: string | null | undefined, now = Date.now()):
 export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 'failover'; now?: () => number } = {}): PoolProvider {
   const now = o.now ?? Date.now;
   const mode = o.mode ?? 'round-robin';
-  const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '' }));
+  const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
   let cursor = 0;
+  let lastProvider = ''; let lastModel = '';
 
   const complete: Completion = async (system, user, opts) => {
     if (!members.length) throw new Error('No AI provider is set up.');
@@ -51,14 +52,24 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
     const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => state[a].until - state[b].until)[0]];
     let last: unknown = null;
     for (const i of tryOrder) {
+      const started = now();
       try {
-        const out = await members[i].complete(system, user, opts);
+        const memberOpts = opts ? { maxTokens: opts.maxTokens } : undefined;
+        let out = await members[i].complete(system, user, memberOpts);
         if (!out || !out.trim()) throw new ProviderError(`${members[i].label} sent an empty answer.`, 502);
-        state[i].ok++;
+        if (opts?.validate && !opts.validate(out)) {
+          // One same-provider repair attempt is cheaper and more coherent than immediately switching models.
+          const repairSystem = `${system}\n\nOUTPUT REPAIR: Your previous response failed the required output validation. Return a corrected response that satisfies the original requested structure exactly. Preserve supported substance; do not add commentary or markdown fences.`;
+          const repairUser = `Original request:\n${user}\n\nYour previous invalid response:\n${out.slice(0, 18_000)}\n\nReturn only the corrected response.`;
+          out = await members[i].complete(repairSystem, repairUser, memberOpts);
+          if (!out || !out.trim() || !opts.validate(out)) throw new ProviderError(`${members[i].label} could not repair its response format.`, 502);
+        }
+        lastProvider = members[i].id; lastModel = members[i].model;
+        state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;
         return out;
       } catch (e) {
         last = e;
-        state[i].failed++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
+        state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
         const rest = restFor(e);
         if (rest > 0) state[i].until = now() + rest;
       }
@@ -68,8 +79,10 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
 
   return {
     id: 'rotation',
+    get lastProvider() { return lastProvider; },
+    get lastModel() { return lastModel; },
     get model() { return members.map((m) => m.model).join(' | '); },
     complete,
-    stats: () => members.map((m, i) => ({ id: m.id, label: m.label, model: m.model, ok: state[i].ok, failed: state[i].failed, restingMs: Math.max(0, state[i].until - now()), lastError: state[i].lastError })),
+    stats: () => members.map((m, i) => ({ id: m.id, label: m.label, model: m.model, ok: state[i].ok, failed: state[i].failed, restingMs: Math.max(0, state[i].until - now()), lastError: state[i].lastError, avgLatencyMs: state[i].samples ? Math.round(state[i].totalMs / state[i].samples) : 0, lastLatencyMs: state[i].lastLatencyMs })),
   };
 }

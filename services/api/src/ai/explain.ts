@@ -34,7 +34,7 @@ export async function explain(ai: AiProvider, doc: ParsedDocument, blockId: stri
   const material = c.kind === 'table'
     ? `TABLE${c.caption ? ` (${c.caption})` : ''}\n${c.rows.map((r) => r.join(' | ')).join('\n')}\n\nSURROUNDING TEXT\n${c.nearby || '(none)'}`
     : `FIGURE CAPTION: ${c.caption}\n\nSURROUNDING TEXT\n${c.nearby || '(none)'}\n\nYou cannot see the image. Explain only what the caption and text say. Say plainly if they do not describe what the figure shows.`;
-  const raw = await ai.complete(SYSTEM, `Explain this ${c.kind} in plain spoken language: what it shows, the most important comparison or takeaway, and anything to be careful about. Under 180 words. Then list up to 4 key points.\nReply as JSON: {"explanation": string, "keyPoints": string[]}.\n\n${material}`, { maxTokens: 700 });
+  const raw = await ai.complete(SYSTEM, `Explain this ${c.kind} in plain spoken language: what it shows, the most important comparison or takeaway, and anything to be careful about. Under 180 words. Then list up to 4 key points.\nReply as JSON: {"explanation": string, "keyPoints": string[]}.\n\n${material}`, { maxTokens: 700, validate: (out) => { const v = parseJson<{ explanation?: unknown; keyPoints?: unknown }>(out); return typeof v?.explanation === 'string' && !!v.explanation.trim() && Array.isArray(v.keyPoints); } });
   const j = parseJson<{ explanation?: unknown; keyPoints?: unknown }>(raw);
   const text = typeof j?.explanation === 'string' ? j.explanation.trim() : '';
   if (!text) throw new Error('The AI did not return an explanation. Try again.');

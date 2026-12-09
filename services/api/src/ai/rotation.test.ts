@@ -55,6 +55,7 @@ test('an empty answer counts as a failure and the next provider answers', async 
 test('a bad request (400) is not rested, a wrong key (401) is rested for long', () => {
   assert.equal(restFor(new ProviderError('bad', 400)), 0);
   assert.ok(restFor(new ProviderError('key', 401)) >= 600_000);
+  assert.ok(restFor(new ProviderError('model not found', 404)) >= 600_000);
   assert.equal(restFor(new ProviderError('limit', 429, 5_000)), 15_000); // never shorter than 15 s
   assert.equal(restFor(new Error('fetch failed')), 30_000);
 });
@@ -63,4 +64,23 @@ test('Retry-After reads seconds and dates', () => {
   assert.equal(parseRetryAfter('12'), 12_000);
   assert.equal(parseRetryAfter(null), 0);
   assert.equal(parseRetryAfter(new Date(1_005_000).toUTCString(), 1_000_000) > 0, true);
+});
+
+
+test('invalid structured output is treated as a provider failure and fails over', async () => {
+  const a = member('a', async () => '{not-json');
+  const b = member('b', async () => '{"ok":true}');
+  const r = makeRotation([a, b], { mode: 'failover' });
+  assert.equal(await r.complete('s', 'u', { validate: (out) => { try { JSON.parse(out); return true; } catch { return false; } } }), '{"ok":true}');
+  assert.equal(a.calls, 2); assert.equal(b.calls, 1);
+});
+
+
+test('one controlled repair is attempted on the same provider before failing over', async () => {
+  let calls = 0;
+  const repairing = member('repairing', async () => ++calls === 1 ? 'not-json' : '{"repaired":true}');
+  const backup = member('backup', async () => '{"backup":true}');
+  const r = makeRotation([repairing, backup], { mode: 'failover' });
+  assert.equal(await r.complete('system', 'user', { validate: (out) => { try { return typeof JSON.parse(out).repaired === 'boolean'; } catch { return false; } } }), '{"repaired":true}');
+  assert.equal(repairing.calls, 2); assert.equal(backup.calls, 0);
 });
