@@ -90,8 +90,7 @@ export function Settings() {
             <>
               <p>{user.user.email}</p>
               <p className="hint" role="status">
-                {sync.state === 'syncing' ? 'Syncing…' : sync.state === 'offline' ? 'Offline. Changes will sync when you reconnect.' : sync.state === 'error' ? `Sync problem: ${sync.error}` : `Up to date · synced ${ago(sync.lastSyncedAt)}`}
-                {pending > 0 && ` · ${pending} ${pending === 1 ? 'change' : 'changes'} waiting`}
+                {sync.state === 'syncing' ? `Syncing…${pending > 0 ? ` · ${pending} ${pending === 1 ? 'change' : 'changes'} still waiting` : ''}` : sync.state === 'offline' ? 'Offline. Changes will sync when you reconnect.' : sync.state === 'error' ? `Sync problem: ${sync.error}` : pending > 0 ? `Saved on this device · synced ${ago(sync.lastSyncedAt)} · ${pending} ${pending === 1 ? 'change' : 'changes'} waiting to sync` : `Up to date · synced ${ago(sync.lastSyncedAt)}`}
               </p>
               <div className="row-end">
                 <button className="btn" onClick={() => void syncNow(true)} disabled={sync.state === 'syncing'}>Sync now</button>
@@ -114,8 +113,9 @@ export function Settings() {
 
       <VaultsCard />
 
-      <div className="card stack">
-        <h2 className="sub">Listening</h2>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary">
+        <h2 className="sub">Listening</h2></summary><div className="settings-group-body">
         <label className="field">Voice style
           <select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
             {VOICE_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.blurb}</option>)}
@@ -141,10 +141,11 @@ export function Settings() {
             {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m].name}</option>)}
           </select>
         </label>
-      </div>
+      </div></details>
 
-      <div className="card stack">
-        <h2 className="sub">What gets read aloud</h2>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary">
+        <h2 className="sub">What gets read aloud</h2></summary><div className="settings-group-body">
         <p className="hint">These choices sit on top of the reading mode. Leave them on "Follow the reading mode" to let each mode decide.</p>
         <label className="field">Citations like [3] or (Smith, 2020)
           <select value={nCitations} onChange={(e) => setNCitations(e.target.value)}>
@@ -162,22 +163,24 @@ export function Settings() {
             <option value="">Follow the reading mode</option><option value="skip">Skip them</option><option value="announce">Just say there is a table</option><option value="read">Read the rows</option>
           </select>
         </label>
-      </div>
+      </div></details>
 
       <Reminders />
 
-      <div className="card stack">
-        <h2 className="sub">Natural voices</h2>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary">
+        <h2 className="sub">Natural voices</h2></summary><div className="settings-group-body">
         <NaturalVoice />
-      </div>
+      </div></details>
 
       <div className="card stack">
         <h2 className="sub">Soundscape</h2>
         <SoundscapeControls />
       </div>
 
-      <div className="card stack">
-        <h2 className="sub">Appearance</h2>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary">
+        <h2 className="sub">Appearance</h2></summary><div className="settings-group-body">
         <fieldset className="field theme-field">
           <legend>Theme</legend>
           <div className="theme-picks">
@@ -190,10 +193,11 @@ export function Settings() {
             ))}
           </div>
         </fieldset>
-      </div>
+      </div></details>
 
-      <div className="card stack">
-        <h2 className="sub">Pronunciations</h2>
+      <details className="card stack settings-group">
+        <summary className="settings-group-summary">
+        <h2 className="sub">Pronunciations</h2></summary><div className="settings-group-body">
         {!canPron ? (
           <p className="locked"><Lock size={16} /> Custom pronunciations are included with {minimumPlanFor('pronunciation')}.</p>
         ) : (
@@ -208,7 +212,7 @@ export function Settings() {
             )}
           </>
         )}
-      </div>
+      </div></details>
 
       <div className="card stack">
         <h2 className="sub">Your data</h2>

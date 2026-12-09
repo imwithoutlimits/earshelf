@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, Check, FolderPlus, ListPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
+import { BookOpen, Check, FolderPlus, ListPlus, LayoutGrid, Library, List as ListIcon, MoreHorizontal, Pause, Play, Plus, Search as SearchIcon, Share2, Trash2, X } from 'lucide-react';
 import { useBackLayer } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
 import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
-import { formatDuration, player, usePlan, useSetting, type HomeLayout } from '../hooks';
+import { formatDuration, player, usePlayer, usePlan, useSetting, type HomeLayout } from '../hooks';
 import { Sheet } from '../components/Sheet';
 import { DocCover } from '../components/DocCover';
 import { DueCard } from './Review';
@@ -193,8 +193,11 @@ const LAYOUTS: Array<{ id: HomeLayout; label: string; Icon: typeof Library }> = 
 /** Pick up where you left off. One look for every theme: chapter, big title, progress by chapter, time left, Resume. */
 function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; onResume: () => void }) {
   const { doc, progress } = item;
+  const playback = usePlayer();
+  const active = playback.documentId === doc.id;
+  const playing = active && (playback.status === 'playing' || playback.status === 'loading');
   const f = progressFraction(doc, progress);
-  const left = doc.durationMin * 60 * (1 - f);
+  const left = active && playback.length ? playback.remainingSeconds : doc.durationMin * 60 * (1 - f);
   const chapter = useMemo(() => chapterAtFraction(doc.parsed, f), [doc.parsed, f]);
   const segments = Math.min(14, Math.max(4, chapter?.total ?? 10));
   return (
@@ -207,7 +210,7 @@ function Hero({ item, starting, onResume }: { item: LibItem; starting: boolean; 
         <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
         <span className="hero-actions">
           {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
-          <button className="resume-pill" disabled={starting} onClick={() => { player.prime(); onResume(); }}><Play size={18} fill="currentColor" aria-hidden /> {starting ? 'Starting…' : 'Resume'}</button>
+          <button className="resume-pill" disabled={starting || playing} onClick={() => { player.prime(); onResume(); }}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {starting || (active && playback.status === 'loading') ? 'Starting…' : playing ? 'Playing now' : 'Resume'}</button>
         </span>
       </div>
     </section>
