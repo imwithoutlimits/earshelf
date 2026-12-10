@@ -15,7 +15,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3, 12px);
-  min-height: 56px;
+  min-height: 52px;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -66,28 +66,36 @@
   font-size: var(--text-body-sm, 0.875rem);
 }
 
+/* Single-line pill track matching the reference view switcher */
 .ui-segmented-pill {
-  display: inline-flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: var(--space-1, 4px);
-  padding: var(--space-1, 4px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 2px;
+  padding: 4px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--raised-2, var(--color-surface-muted));
+  background: var(--ground, var(--color-background));
 }
 
 .ui-segmented-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--space-11, 44px);
-  padding: 0 var(--space-4, 16px);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius-pill, 999px);
   background: transparent;
   color: var(--ink, var(--color-text));
-  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition:
     background-color var(--duration-fast, 160ms) var(--ease-out, ease-out),
@@ -153,7 +161,7 @@
   transform: translateX(20px);
 }
 
-/* Four-zone Profile / Settings layout */
+/* Profile card */
 .settings-profile-card {
   gap: var(--space-4, 16px);
 }
@@ -199,10 +207,10 @@
   font-size: var(--text-label, 0.75rem);
   font-weight: 700;
   letter-spacing: 0.04em;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--raised-2, var(--color-surface-muted));
-  color: var(--accent, var(--color-accent));
+  background: var(--ground, var(--color-background));
+  color: var(--ink, var(--color-text));
 }
 
 .settings-identity-sync {
@@ -212,18 +220,72 @@
   margin-top: 4px;
 }
 
-.settings-header-actions,
-.settings-footer-actions {
+/* Real button design inside cards & standalone */
+.settings-pill-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--ground, var(--color-background));
+  color: var(--ink, var(--color-text));
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  border: 0;
+}
+
+.settings-pill-btn:hover {
+  background: color-mix(in srgb, var(--ground, var(--color-background)) 82%, var(--ink, var(--color-text)) 18%);
+}
+
+.settings-pill-btn--danger {
+  background: color-mix(in srgb, var(--color-danger, #d9534f) 20%, var(--ground, var(--color-background)));
+  color: #ffd5d2;
+}
+
+.settings-pill-btn--signout {
+  width: 100%;
+  min-height: 46px;
+  background: var(--surf, var(--color-surface));
+  color: var(--ink, var(--color-text));
+  border: 1px solid color-mix(in srgb, var(--ink, var(--color-text)) 16%, transparent);
+}
+
+.settings-header-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2, 8px);
 }
 
-.settings-theme-row {
+.settings-storage-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+  padding: 4px 0;
+}
+
+.settings-storage-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-weight: 600;
+}
+
+.settings-storage-val {
+  color: var(--ink-2, var(--color-text-muted));
+  font-size: 0.9rem;
+}
+
+.settings-signout-wrap {
+  margin-top: var(--space-2, 8px);
+}
+
+.settings-theme-box {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3, 12px);
 }
 
@@ -251,10 +313,17 @@
   padding-inline: 0;
 }
 
+@media (max-width: 420px) {
+  .ui-segmented-pill-btn {
+    padding: 0 4px;
+    font-size: 0.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-segmented-pill-btn,
   .ui-switch,
   .ui-switch-thumb {
     transition: none;
   }
-}
+    }
