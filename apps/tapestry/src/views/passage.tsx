@@ -155,15 +155,6 @@ export function Memorize({ k }: { k: string }) {
   const plan = usePlan(); const pro = hasFeature(plan, 'recall_scheduling');
   const nav = useNav(); const [p, setP] = useState<Passage | null>(null); const [level, setLevel] = useState(0); const [show, setShow] = useState(false); const memo = useLiveQuery(() => db.memo.get(k), [k], undefined);
   useEffect(() => { void loadPassage(k).then(setP); }, [k]);
-  useEffect(() => { if (reflectOnOpen) setWritingReflection(true); }, [reflectOnOpen, k]);
-  useEffect(() => {
-    if (!writingReflection) return;
-    const timer = window.setTimeout(() => {
-      noteRef.current?.focus({ preventScroll: true });
-      noteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 140);
-    return () => window.clearTimeout(timer);
-  }, [writingReflection]);
   // Plus: a guided audio loop. It reads the passage, pauses for you to say it, and hides more words each round.
   const canLoop = hasFeature(plan, 'memorize_loops');
   const [loop, setLoop] = useState<{ step: number; of: number; label: string } | null>(null); const loopToken = useRef(0);
