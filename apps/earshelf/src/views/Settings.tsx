@@ -4,7 +4,6 @@ import {
   AudioLines,
   BookOpen,
   Cloud,
-  Cpu,
   Database,
   Headphones,
   Languages,
@@ -71,6 +70,9 @@ type ActiveSheet =
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n > 1e8 ? 0 : 1)} MB`;
 const ago = (t?: number) =>
   !t ? 'never' : Date.now() - t < 60_000 ? 'just now' : `${Math.round((Date.now() - t) / 60_000)} min ago`;
+
+const compactThemeLabel = (id: ThemeSetting, fallback: string) =>
+  id === 'system' ? 'Auto' : fallback;
 
 export function Settings() {
   const user = useUser();
@@ -212,7 +214,7 @@ export function Settings() {
         <h1>You</h1>
       </header>
 
-      {/* Tier 1: Profile & Sanctuary Header */}
+      {/* Tier 1: Profile & Sanctuary Header (no Sync now button) */}
       <div className="card stack settings-profile-card">
         <div className="settings-identity">
           <div className="settings-avatar" aria-hidden="true">
@@ -234,19 +236,10 @@ export function Settings() {
         </div>
 
         <div className="settings-header-actions">
-          {supabase && user ? (
+          {(!supabase || !user) && (
             <button
               type="button"
-              className="btn wells-pressable"
-              onClick={() => void syncNow(true)}
-              disabled={sync.state === 'syncing'}
-            >
-              Sync now
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn wells-pressable"
+              className="settings-pill-btn wells-pressable"
               onClick={() => {
                 localStorage.removeItem('earshelf-local-only');
                 location.reload();
@@ -257,7 +250,7 @@ export function Settings() {
           )}
           <button
             type="button"
-            className="btn wells-pressable"
+            className="settings-pill-btn wells-pressable"
             onClick={() => setSheet('plan')}
           >
             Plan & billing
@@ -271,9 +264,9 @@ export function Settings() {
         )}
       </div>
 
-      {/* Tier 2: Atmosphere / Theme Selector */}
+      {/* Tier 2: Atmosphere / Theme Selector (single-line compact pill labels) */}
       <SettingsSection title="Appearance" description="Choose the room look for your listening space.">
-        <div className="settings-theme-row">
+        <div className="settings-theme-box">
           <span className="settings-theme-label">
             <Palette size={18} aria-hidden="true" />
             <span>Look</span>
@@ -281,7 +274,10 @@ export function Settings() {
           <SegmentedPill
             label="Theme"
             value={theme}
-            options={THEMES.map((t) => ({ value: t.id, label: t.label }))}
+            options={THEMES.map((t) => ({
+              value: t.id,
+              label: compactThemeLabel(t.id, t.label),
+            }))}
             onChange={(next) => setTheme(next)}
           />
         </div>
@@ -376,38 +372,28 @@ export function Settings() {
         </div>
       </SettingsSection>
 
-      {/* Tier 4: Data & Account Footer */}
+      {/* Tier 4A: Data & Storage Card with styled Delete all my content button */}
       <SettingsSection title="Your Data & Session">
-        <SettingsRow
-          icon={<Database size={18} />}
-          label="Device storage"
-          value={
-            usage
+        <div className="settings-storage-row">
+          <span className="settings-storage-meta">
+            <Database size={18} aria-hidden="true" />
+            <span>Device storage</span>
+          </span>
+          <span className="settings-storage-val">
+            {usage
               ? `${mb(usage.used)}${usage.quota ? ` / ${mb(usage.quota)}` : ''}`
-              : 'Unavailable'
-          }
-        />
+              : 'Unavailable'}
+          </span>
+        </div>
 
         {!confirm ? (
-          <div className="settings-footer-actions">
-            <button
-              type="button"
-              className="btn danger wells-pressable"
-              onClick={() => setConfirm(true)}
-            >
-              <Trash2 size={16} /> Delete all my content
-            </button>
-            {supabase && user && (
-              <button
-                type="button"
-                className="btn wells-pressable"
-                disabled={busy}
-                onClick={() => void signOut()}
-              >
-                Sign out
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            className="settings-pill-btn settings-pill-btn--danger wells-pressable"
+            onClick={() => setConfirm(true)}
+          >
+            <Trash2 size={16} /> Delete all my content
+          </button>
         ) : (
           <div className="error-box stack">
             <p>
@@ -417,12 +403,16 @@ export function Settings() {
               It can’t be undone.
             </p>
             <div className="row-end">
-              <button type="button" className="btn" onClick={() => setConfirm(false)}>
+              <button
+                type="button"
+                className="settings-pill-btn wells-pressable"
+                onClick={() => setConfirm(false)}
+              >
                 Keep my content
               </button>
               <button
                 type="button"
-                className="btn danger"
+                className="settings-pill-btn settings-pill-btn--danger wells-pressable"
                 disabled={busy}
                 onClick={() => void wipe()}
               >
@@ -438,6 +428,20 @@ export function Settings() {
           </p>
         )}
       </SettingsSection>
+
+      {/* Tier 4B: Separate Standalone Sign Out Button */}
+      {supabase && user && (
+        <div className="settings-signout-wrap">
+          <button
+            type="button"
+            className="settings-pill-btn settings-pill-btn--signout wells-pressable"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
+        </div>
+      )}
 
       {/* Modals / Sheets for Deep Settings */}
       {sheet === 'plan' && (
@@ -723,4 +727,4 @@ export function Settings() {
       )}
     </section>
   );
-                                              }
+}
