@@ -149,7 +149,7 @@
 }
 :root[data-app="earshelf"][data-theme="blue"] {
   --ground: #0B34B5; --raised: #1240C4; --raised-2: #1C4AD0;
-  --ink: #F4F2EA; --ink-2: #B4C0EE; --ink-3: #7A8FD0; --rule: #4666D0;
+  --ink: #F4F2EA; --ink-2: #B4C0EE; --ink-3: #A6B5EB; --rule: #4666D0;
   --accent: #FFC72C; --on-accent: #0B34B5; --accent-warm: #FFC72C;
   --color-primary: #F4F2EA; --color-primary-hover: #FFFFFF; --color-on-primary: #0B34B5;
   --color-success: #8FE0A8; --color-warning: #FFC72C; --color-danger: #FFB4A6;
@@ -158,7 +158,8 @@
   color-scheme: dark;
 }
 
-/* An explicit System choice continues to follow the device. */
+/* Theme contract: a missing preference boots into Poster blue (index.html also sets data-theme="blue").
+   Only an explicit "system" preference removes data-theme in App.tsx, allowing these media rules to follow the OS. */
 @media (prefers-color-scheme: dark) {
   :root[data-app="earshelf"]:not([data-theme]) {
     --ground: #121212; --raised: #1B1B1A; --raised-2: #262625;
