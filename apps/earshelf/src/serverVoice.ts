@@ -26,6 +26,12 @@ async function voiceSettings() {
 
 /** Tells the natural-voice layer which document is loaded in the player. */
 export async function registerDocument(doc: DocRecord, utterances: Utterance[], scale: number, narr: { overrides: NarrationOverrides; dialogueVoice: string }) {
+  if (doc.ephemeral) {
+    // The onboarding sample uses the device voice so it never consumes metered server TTS minutes.
+    active = null; loaded.clear(); loadedKey = ''; lastPrefetch = -1; aheadToken++; aheadRunning = false; aheadAgain = null;
+    player.setChunks([]);
+    return;
+  }
   const plan = await currentPlan();
   const prons = hasFeature(plan, 'pronunciation') ? (await db.pron.toArray()).filter((p) => !p.docId || p.docId === doc.id).map((p) => ({ term: p.term, say: p.say })) : [];
   active = { doc, utterances, plan: planStreamingChunks(utterances), scale, prons, narr };

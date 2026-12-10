@@ -20,6 +20,7 @@ export const closeRecap = () => set(null);
 async function offered(): Promise<Record<string, number>> { const v = await getSetting<unknown>(KEY, {}); return v && typeof v === 'object' ? (v as Record<string, number>) : {}; }
 
 export async function onBookProgress(docId: string, index: number, total: number, completed: boolean): Promise<void> {
+  if (docId.startsWith('sample-') || (await db.docs.get(docId))?.ephemeral) return;
   const seen = await offered();
   if (!completed) {
     // Started again from near the beginning: the next finish is a new one.

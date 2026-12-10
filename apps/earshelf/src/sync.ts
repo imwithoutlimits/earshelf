@@ -33,13 +33,13 @@ function watch<T>(table: import('dexie').Table<T, string>, remote: string, key: 
   table.hook('deleting', function (this: any, _pk: any, obj: T) { if (suppress || (only && !only(obj))) return; this.onsuccess = () => enqueue(remote, key(obj), 'delete'); });
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }
-watch(db.docs, 'documents', (o) => o.id);
-watch(db.progress, 'playback_progress', (o) => o.docId);
+watch(db.docs, 'documents', (o) => o.id, (o) => o.ephemeral !== true);
+watch(db.progress, 'playback_progress', (o) => o.docId, (o) => !o.docId.startsWith('sample-'));
 watch(db.wells, 'wells', (o) => o.id);
 watch(db.wellItems, 'well_items', (o) => o.id);
-watch(db.annotations, 'annotations', (o) => o.id);
+watch(db.annotations, 'annotations', (o) => o.id, (o) => !o.docId.startsWith('sample-'));
 watch(db.pron, 'document_pronunciations', (o) => o.id);
-watch(db.cards, 'review_cards', (o) => o.id);
+watch(db.cards, 'review_cards', (o) => o.id, (o) => !o.docId?.startsWith('sample-'));
 watch(db.settings, 'user_preferences', () => 'prefs', (o) => SYNCED_SETTINGS.includes(o.key));
 
 /* ---------- push ---------- */
@@ -49,6 +49,7 @@ const pushedContent = new Map<string, number>();
 async function pushDocument(id: string, deleted: boolean) {
   if (!supabase || !uid) return;
   const doc = deleted ? undefined : await db.docs.get(id);
+  if (doc?.ephemeral) return;
   if (!doc) { await supabase.from('documents').update({ deleted_at: new Date().toISOString() }).eq('id', id).eq('user_id', uid); return; }
   const path = `${uid}/${id}/content.json`;
   if (pushedContent.get(id) !== doc.updatedAt) {
@@ -76,7 +77,7 @@ async function pushDocument(id: string, deleted: boolean) {
 export async function ensureDocumentSynced(id: string) {
   if (!supabase || !uid) return;
   const doc = await db.docs.get(id);
-  if (doc && pushedContent.get(id) !== doc.updatedAt) await pushDocument(id, false);
+  if (doc && !doc.ephemeral && pushedContent.get(id) !== doc.updatedAt) await pushDocument(id, false);
 }
 
 const annTable = (k: AnnotationRecord['kind']) => (k === 'bookmark' ? 'bookmarks' : k === 'highlight' ? 'highlights' : 'notes');
@@ -313,12 +314,13 @@ export function syncNow(fullPull = true): Promise<void> {
 
 async function enqueueEverything() {
   const add = (table: string, ids: string[]) => db.outbox.bulkAdd(ids.map((recordId) => ({ table, recordId, op: 'put' as const, createdAt: Date.now() })));
-  await add('documents', (await db.docs.toCollection().primaryKeys()) as string[]);
+  const sampleIds = new Set((await db.docs.filter((doc) => doc.ephemeral === true).primaryKeys()) as string[]);
+  await add('documents', (await db.docs.filter((doc) => !doc.ephemeral).primaryKeys()) as string[]);
   await add('wells', (await db.wells.toCollection().primaryKeys()) as string[]);
   await add('well_items', (await db.wellItems.toCollection().primaryKeys()) as string[]);
-  await add('playback_progress', (await db.progress.toCollection().primaryKeys()) as string[]);
-  await add('annotations', (await db.annotations.toCollection().primaryKeys()) as string[]);
-  await add('review_cards', (await db.cards.toCollection().primaryKeys()) as string[]);
+  await add('playback_progress', (await db.progress.filter((row) => !row.docId.startsWith('sample-') && !sampleIds.has(row.docId)).primaryKeys()) as string[]);
+  await add('annotations', (await db.annotations.filter((row) => !row.docId.startsWith('sample-') && !sampleIds.has(row.docId)).primaryKeys()) as string[]);
+  await add('review_cards', (await db.cards.filter((row) => !row.docId || (!row.docId.startsWith('sample-') && !sampleIds.has(row.docId))).primaryKeys()) as string[]);
   await add('document_pronunciations', (await db.pron.toCollection().primaryKeys()) as string[]);
   await add('user_preferences', ['prefs']);
 }

@@ -25,21 +25,24 @@ export const useQueueNotice = (): string => useSyncExternalStore((cb) => { liste
 /* ---------- changing the queue ---------- */
 async function mutate<T>(fn: (q: ListeningQueue, now: number) => { queue: ListeningQueue; value: T }): Promise<T> {
   const orig = readQueue(await getSetting<unknown>(QUEUE_KEY, null));
-  const q = reconcileQueue(orig, new Set((await db.docs.toCollection().primaryKeys()) as string[]), Date.now());
+  const q = reconcileQueue(orig, new Set((await db.docs.filter((doc) => !doc.ephemeral).primaryKeys()) as string[]), Date.now());
   const { queue, value } = fn(q, Date.now());
   if (queue.rev !== orig.rev) await setSetting(QUEUE_KEY, queue); // saved only when something really changed
   return value;
 }
 
 export async function queueAdd(docId: string, source: QueueSource = 'manual'): Promise<string> {
+  if (docId.startsWith('sample-') || (await db.docs.get(docId))?.ephemeral) { const msg = 'The sample is for listening on its own and cannot be queued.'; say(msg); return msg; }
   const msg = await mutate((q, now) => { const r = addToQueue(q, docId, { now, id: uid(), source }); return { queue: r.queue, value: r.added ? 'Added to your listening queue.' : r.reason === 'full' ? 'Your queue is full (100 items). Remove one first.' : 'Already in your queue.' }; });
   say(msg); return msg;
 }
 export async function queueAddMany(docIds: string[]): Promise<string> {
-  const msg = await mutate((q, now) => { let cur = q, n = 0; for (const d of docIds) { const r = addToQueue(cur, d, { now, id: uid() }); if (r.added) { cur = r.queue; n++; } } return { queue: cur, value: n ? `Added ${n} ${n === 1 ? 'item' : 'items'} to your listening queue.` : 'Those are already in your queue.' }; });
+  const eligible = docIds.filter((id) => !id.startsWith('sample-'));
+  if (docIds.length > 0 && eligible.length === 0) { const msg = 'The sample is for listening on its own and cannot be queued.'; say(msg); return msg; }
+  const msg = await mutate((q, now) => { let cur = q, n = 0; for (const d of eligible) { const r = addToQueue(cur, d, { now, id: uid() }); if (r.added) { cur = r.queue; n++; } } return { queue: cur, value: n ? `Added ${n} ${n === 1 ? 'item' : 'items'} to your listening queue.` : 'Those are already in your queue.' }; });
   say(msg); return msg;
 }
-export async function queuePlayNext(docId: string): Promise<void> { await mutate((q, now) => ({ queue: playNext(q, docId, { now, id: uid() }), value: null })); say('It will play next.'); }
+export async function queuePlayNext(docId: string): Promise<void> { if (docId.startsWith('sample-') || (await db.docs.get(docId))?.ephemeral) { say('The sample is for listening on its own and cannot be queued.'); return; } await mutate((q, now) => ({ queue: playNext(q, docId, { now, id: uid() }), value: null })); say('It will play next.'); }
 export const queueRemove = (itemId: string) => mutate((q, now) => ({ queue: removeItem(q, itemId, now), value: null }));
 export const queueMove = (itemId: string, dir: -1 | 1) => mutate((q, now) => ({ queue: moveItem(q, itemId, dir, now), value: null }));
 export const queueClear = () => mutate((q, now) => ({ queue: clearQueue(q, now), value: null }));
@@ -48,7 +51,7 @@ export const queueRetry = (itemId: string) => mutate((q, now) => ({ queue: retry
 
 /** Builds a queue for the person, only when they ask. `replace` swaps what is there (it can be undone); otherwise the picks go to the end. */
 export async function queueBuild(o: { mode: SmartMode; targetMin?: number; wellId?: string; replace: boolean }): Promise<number> {
-  const [docs, progress, rec] = await Promise.all([db.docs.toArray(), db.progress.toArray(), getSetting<unknown>(RECOVERY_KEY, null)]);
+  const [docs, progress, rec] = await Promise.all([db.docs.filter((doc) => !doc.ephemeral).toArray(), db.progress.toArray(), getSetting<unknown>(RECOVERY_KEY, null)]);
   const wellDocIds = o.wellId ? (await db.wellItems.where('wellId').equals(o.wellId).toArray()).sort((a, b) => a.position - b.position).map((i) => i.docId) : undefined;
   const n = await mutate((q, now) => {
     const base = o.replace ? clearQueue(q, now) : q;
@@ -70,13 +73,16 @@ export const setQueueStarter = (fn: StartFn | null) => { startDoc = fn; };
 
 /** Can this document be played right now? A natural voice needs a connection unless its audio was saved on this device. */
 async function whyNotPlayable(docId: string): Promise<string | null> {
-  if (!(await db.docs.get(docId))) return 'This document was deleted from your library.';
+  const doc = await db.docs.get(docId);
+  if (!doc) return 'This document was deleted from your library.';
+  if (doc.ephemeral) return 'The sample is for listening on its own and cannot be added to the queue.';
   if (!navigator.onLine && (await getSetting('useServerVoice', false)) && (await db.audio.where('docId').equals(docId).count()) === 0) return 'Needs a connection for the natural voice, and no audio is saved on this device.';
   return null;
 }
 
 /** Throws away the queue (it can be put back) and plays this one book now, as the first item of a new queue. */
 export async function queueReplaceWith(docId: string): Promise<void> {
+  if (docId.startsWith('sample-') || (await db.docs.get(docId))?.ephemeral) { say('The sample is for listening on its own and cannot be queued.'); return; }
   const item = await mutate((q, now) => {
     const added = addToQueue(clearQueue(q, now), docId, { now, id: uid() });
     const s = startQueue(added.queue, now);

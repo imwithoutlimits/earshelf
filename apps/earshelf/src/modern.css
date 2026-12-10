@@ -485,3 +485,21 @@ h1 { letter-spacing: -.01em; }
 .tiles.shelf .tile-menu { top: 10px; right: 10px; }
 .tiles.shelf .tile-menu svg { box-shadow: 0 1px 5px rgba(0,0,0,.18); }
 .tiles.shelf .tile.selected { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+
+/* Wells completion: sample controls remain secondary to the first document action. */
+.earshelf-first-run .empty-import-options { gap: 4px 14px; }
+.earshelf-first-run .empty-import-options .link-btn { min-height: 44px; color: var(--color-text-muted); }
+.sample-action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--color-accent) 42%, transparent); border-radius: 999px; background: transparent; color: var(--color-text); font: 600 .875rem/1.2 var(--font-ui); cursor: pointer; }
+.sample-action:active { transform: scale(.98); }
+.sample-action:disabled { opacity: .6; cursor: wait; }
+.sample-remove { display: block; margin: 2px auto 0; font-size: .8rem; }
+.sample-badge { display: inline-flex; vertical-align: middle; align-items: center; margin-left: 8px; padding: 3px 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 650 9px/1 var(--font-ui); letter-spacing: .08em; }
+:root[data-look="dark"] .wordmark,
+:root[data-look="dark"] .page-head h1 {
+  font-family: var(--font-display-condensed);
+  font-weight: 600;
+  letter-spacing: .015em;
+  text-transform: uppercase;
+}
+/* The reading family remains Literata in Console; condensed type is limited to short chrome titles. */

@@ -25,7 +25,10 @@ async function deviceId(): Promise<string> {
 
 /** What the reminders can say about the person's reading: the book in progress and one they have not started. */
 export async function readingSnapshot() {
-  const [progress, docs] = await Promise.all([db.progress.toArray(), db.docs.toArray()]);
+  const [allProgress, allDocs] = await Promise.all([db.progress.toArray(), db.docs.toArray()]);
+  const docs = allDocs.filter((doc) => !doc.ephemeral);
+  const visibleIds = new Set(docs.map((doc) => doc.id));
+  const progress = allProgress.filter((row) => visibleIds.has(row.docId));
   const byDoc = new Map(progress.map((p) => [p.docId, p]));
   const fraction = (p: { index: number; total: number }) => (p.total > 1 ? Math.min(1, p.index / (p.total - 1)) : 0);
   const current = progress

@@ -219,7 +219,8 @@ export function startListeningMeter(): () => void {
   const tick = () => {
     const now = Date.now();
     // A tab that was frozen in the background must not count the gap as listening.
-    if (player.getSnapshot().status === 'playing') pending += Math.min(2, (now - last) / 1000);
+    const snapshot = player.getSnapshot();
+    if (snapshot.status === 'playing' && !snapshot.documentId?.startsWith('sample-')) pending += Math.min(2, (now - last) / 1000);
     last = now;
     if (pending >= 10) void flush();
   };

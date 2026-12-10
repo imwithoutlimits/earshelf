@@ -37,14 +37,35 @@ export function buildRecord(imp: Imported, cleanup: CleanupOptions, readingMode:
   };
 }
 
-export async function saveImport(imp: Imported, cleanup: CleanupOptions, readingMode: ReadingMode, wellId?: string): Promise<string> {
-  const rec = buildRecord(imp, cleanup, readingMode);
+export async function saveImport(
+  imp: Imported,
+  cleanup: CleanupOptions,
+  readingMode: ReadingMode,
+  wellId?: string,
+  options: { ephemeral?: boolean } = {},
+): Promise<string> {
+  const ephemeral = options.ephemeral === true;
+  const rec = buildRecord(imp, cleanup, readingMode, ephemeral ? `sample-${uid()}` : undefined);
   const now = Date.now();
-  await db.transaction('rw', [db.docs, db.sources, db.wellItems, db.outbox], async () => {
-    await db.docs.add({ ...rec, createdAt: now, updatedAt: now });
+  await db.transaction('rw', [db.docs, db.sources, db.wellItems, db.outbox, db.progress, db.annotations, db.audio, db.cards], async () => {
+    await db.docs.add({ ...rec, ...(ephemeral ? { ephemeral: true } : {}), createdAt: now, updatedAt: now });
     await db.sources.put({ docId: rec.id, pages: imp.pages, fileName: imp.fileName, mime: imp.mime, blob: imp.blob });
-    if (wellId) await db.wellItems.add({ id: uid(), wellId, docId: rec.id, position: now });
-    await queueSync('documents', rec.id);
+    if (wellId && !ephemeral) await db.wellItems.add({ id: uid(), wellId, docId: rec.id, position: now });
+    if (!ephemeral) {
+      await queueSync('documents', rec.id);
+      // A real import ends the sample's lifecycle. Remove its local reading state and cached audio as well.
+      const samples = await db.docs.filter((d) => d.ephemeral === true).toArray();
+      for (const sample of samples) {
+        await Promise.all([
+          db.progress.delete(sample.id),
+          db.annotations.where('docId').equals(sample.id).delete(),
+          db.audio.where('docId').equals(sample.id).delete(),
+          db.cards.where('docId').equals(sample.id).delete(),
+          db.sources.delete(sample.id),
+          db.docs.delete(sample.id),
+        ]);
+      }
+    }
   });
   return rec.id;
 }

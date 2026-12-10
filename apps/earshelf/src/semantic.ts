@@ -25,8 +25,8 @@ export async function indexPending(): Promise<void> {
   running = true;
   try {
     // Reads index keys only, so it stays cheap even with large documents.
-    const ids = (await db.docs.orderBy('updatedAt').primaryKeys()) as string[];
-    const versions = (await db.docs.orderBy('updatedAt').keys()) as number[];
+    const ids = (await db.docs.orderBy('updatedAt').filter((doc) => !doc.ephemeral).primaryKeys()) as string[];
+    const versions = (await db.docs.orderBy('updatedAt').filter((doc) => !doc.ephemeral).keys()) as number[];
     for (let i = 0; i < ids.length; i++) {
       const key = `indexed:${ids[i]}`;
       if ((await getSetting<number>(key, 0)) === versions[i]) continue;

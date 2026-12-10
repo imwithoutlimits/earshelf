@@ -19,6 +19,8 @@ export interface DocRecord {
   tags: string[];
   /** The web address an article was added from, kept on this device so it can be shared as a link. */
   sourceUrl?: string;
+  /** Local-only demonstration document; never synced or counted against library limits. */
+  ephemeral?: boolean;
   parsed: ParsedDocument;
   createdAt: number;
   updatedAt: number;
@@ -86,7 +88,18 @@ export const db = new EarshelfDb();
 export const uid = (): string => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 export async function queueSync(table: string, recordId: string, op: 'put' | 'delete' = 'put') {
-  await db.outbox.add({ table: canonicalSyncTable(table), recordId, op, createdAt: Date.now() });
+  const canonical = canonicalSyncTable(table);
+  if (canonical === 'documents' && (recordId.startsWith('sample-') || (await db.docs.get(recordId))?.ephemeral)) return;
+  if (canonical === 'playback_progress' && recordId.startsWith('sample-')) return;
+  if (canonical === 'annotations') {
+    const annotation = await db.annotations.get(recordId);
+    if (annotation?.docId.startsWith('sample-')) return;
+  }
+  if (canonical === 'review_cards') {
+    const card = await db.cards.get(recordId);
+    if (card?.docId?.startsWith('sample-')) return;
+  }
+  await db.outbox.add({ table: canonical, recordId, op, createdAt: Date.now() });
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
@@ -137,13 +150,14 @@ export function matchesRule(rule: SmartRule, d: DocRecord, p: ProgressRecord | u
 
 export async function deleteDocument(id: string) {
   await db.transaction('rw', [db.docs, db.sources, db.progress, db.wellItems, db.annotations, db.pron, db.outbox], async () => {
+    const wasEphemeral = (await db.docs.get(id))?.ephemeral === true;
     await db.docs.delete(id);
     await db.sources.delete(id);
     await db.progress.delete(id);
     await db.wellItems.where('docId').equals(id).delete();
     await db.annotations.where('docId').equals(id).delete();
     await db.pron.where('docId').equals(id).delete();
-    await queueSync('documents', id, 'delete');
+    if (!wasEphemeral) await queueSync('documents', id, 'delete');
   });
 }
 

@@ -126,7 +126,7 @@ export default function App() {
   const recap = useRecapOffer();
   // Starting some other book while a queue is lined up: ask, so the person's queue is never changed by surprise.
   const waiting = activeItems(queue).some((i) => i.status === 'queued');
-  const requestStart = (docId: string) => { if (waiting && currentItem(queue)?.docId !== docId) setChoice(docId); else startListening(docId); };
+  const requestStart = (docId: string) => { if (!docId.startsWith('sample-') && waiting && currentItem(queue)?.docId !== docId) setChoice(docId); else startListening(docId); };
   // A reminder tapped while the app is already open arrives as a message from the service worker.
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -200,7 +200,7 @@ export default function App() {
         ))}
       </nav>
 
-      {importing && <ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); void db.docs.count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} />}
+      {importing && <ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} />}
     </div>
     </AuthContext.Provider>
   );
