@@ -17,7 +17,7 @@
 .btn { border: 0; background: var(--soft); }
 .btn.primary { background: var(--acc); box-shadow: 0 8px 22px color-mix(in srgb, var(--acc) 30%, transparent); }
 .pill { border: 0; background: var(--soft); min-height: 40px; padding: 0 16px; }
-.pill[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.pill[aria-pressed=true] { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent) inset; }
 .input, .ta { border: 0; background: var(--soft); }
 .input { border-radius: 99px; }
 .icon-btn.plain { color: var(--ink); }

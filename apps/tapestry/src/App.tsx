@@ -67,7 +67,7 @@ export function App() {
         </div>
         {stack.map((_, i) => <BackLayer key={i} onClose={() => setStack((s) => s.slice(0, -1))} />)}
         {top && <div className="overlay" role="region" aria-label={top.t}>
-          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
+          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} reflectOnOpen={top.reflectOnOpen} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
         </div>}
         {saving && <SaveSheet keys={saving} onClose={() => setSaving(null)} />}{newWell && <NewWellSheet onClose={() => setNewWell(false)} />}
         {onboarded === null && <Onboarding onDone={() => void db.settings.get('onboarded')} />}
