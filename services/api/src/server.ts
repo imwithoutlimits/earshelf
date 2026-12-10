@@ -17,7 +17,8 @@ import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from 
 import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
-import { buildResearchArticle, hasResearchSearch } from './ai/research.ts';
+import { hasResearchSearch, planResearchAssignment, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
+import { cancelResearchJob, createResearchJob, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, retryResearchProject, startResearchWorker } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
@@ -36,6 +37,7 @@ interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODES: ReadingMode[] = ['clean', 'complete', 'audiobook', 'study', 'accessibility'];
 const bad = (m: string) => new HttpError(400, 'bad_request', m);
+const researchAiUnits = (depth: ResearchDepth, hasReviewedBrief: boolean) => ({ quick: hasReviewedBrief ? 3 : 4, detailed: hasReviewedBrief ? 4 : 5, comprehensive: hasReviewedBrief ? 6 : 7 })[depth];
 
 const hits = new Map<string, number[]>();
 function limit(key: string, max: number, windowMs: number) {
@@ -170,16 +172,63 @@ const routes: Record<string, Route> = {
     });
   } },
 
-  'POST /v1/ai/research-article': { auth: true, run: async (c) => {
+  'POST /v1/research/outline': { auth: true, run: async (c) => {
     const prompt = String(c.body.prompt ?? '').trim();
-    if (prompt.length < 8 || prompt.length > 700) throw bad('Describe the article topic in 8 to 700 characters.');
+    if (prompt.length < 8 || prompt.length > 2000) throw bad('Describe the research question in 8 to 2,000 characters.');
+    const depth = (['quick', 'detailed', 'comprehensive'].includes(String(c.body.depth)) ? String(c.body.depth) : 'detailed') as ResearchDepth;
+    const context = { scope: String(c.body.scope ?? '').slice(0, 500), audience: String(c.body.audience ?? 'General reader').slice(0, 120), freshness: String(c.body.freshness ?? 'As appropriate to the topic').slice(0, 160), instructions: String(c.body.instructions ?? '').slice(0, 1200) };
     const plan = await c.plan(); requireFeature(plan, 'summaries');
     if (!hasResearchSearch()) throw new HttpError(503, 'research_unavailable', 'Web research is not configured on this server yet.');
     const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' });
     if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
-    limit(`ai-research:${c.user.id}`, 8, 3600_000); await consume(c.user.id, plan, 'ai_requests', 3);
-    try { const out = await buildResearchArticle(ai, prompt); void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind: 'research-article', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v1', input_ref: { prompt }, output: out } }).catch(() => {}); return out; }
-    catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(502, 'research_failed', e instanceof Error ? e.message : 'The research article could not be completed.'); }
+    limit(`research-outline:${c.user.id}`, 12, 3600_000); await consume(c.user.id, plan, 'ai_requests', 1);
+    try { return { brief: await planResearchAssignment(ai, prompt, depth, context), provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model }; }
+    catch (e) { throw new HttpError(502, 'research_plan_failed', e instanceof Error ? e.message : 'The research outline could not be prepared.'); }
+  } },
+  'POST /v1/research/jobs': { auth: true, run: async (c) => {
+    const prompt = String(c.body.prompt ?? '').trim();
+    if (prompt.length < 8 || prompt.length > 2000) throw bad('Describe the research question in 8 to 2,000 characters.');
+    const depth = (['quick', 'detailed', 'comprehensive'].includes(String(c.body.depth)) ? String(c.body.depth) : 'detailed') as ResearchDepth;
+    const scope = String(c.body.scope ?? '').slice(0, 500), audience = String(c.body.audience ?? 'General reader').slice(0, 120), freshness = String(c.body.freshness ?? 'As appropriate to the topic').slice(0, 160), instructions = String(c.body.instructions ?? '').slice(0, 1200);
+    const plan = await c.plan(); requireFeature(plan, 'summaries');
+    if (!hasResearchSearch()) throw new HttpError(503, 'research_unavailable', 'Web research is not configured on this server yet.');
+    const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' });
+    if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
+    limit(`ai-research:${c.user.id}`, 8, 3600_000);
+    let brief: ResearchBrief | undefined;
+    if (c.body.brief && typeof c.body.brief === 'object' && !Array.isArray(c.body.brief)) {
+      const raw = c.body.brief as Record<string, unknown>;
+      const sections = Array.isArray(raw.sections) ? raw.sections.filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && !Array.isArray(s)).slice(0, 12) : [];
+      const queries = Array.isArray(raw.searchQueries) ? raw.searchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length >= 5).slice(0, depth === 'quick' ? 2 : depth === 'detailed' ? 3 : 5) : [];
+      if (sections.length && queries.length) brief = { workingTitle: String(raw.workingTitle ?? prompt.slice(0, 120)).slice(0, 180), audience: String(raw.audience ?? audience).slice(0, 120), thesis: String(raw.thesis ?? '').slice(0, 1000), scope: String(raw.scope ?? scope).slice(0, 500), freshness: String(raw.freshness ?? freshness).slice(0, 160), searchQueries: queries, sections: sections.map((s) => ({ heading: String(s.heading ?? '').slice(0, 140), purpose: String(s.purpose ?? '').slice(0, 300) })).filter((s) => s.heading), assumptions: Array.isArray(raw.assumptions) ? raw.assumptions.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] };
+    }
+    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(depth, !!brief));
+    const created = await createResearchJob({ userId: c.user.id, prompt, depth, scope, audience, freshness, instructions, brief, allowGemini: c.allowGemini, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model });
+    return created;
+  } },
+  'GET /v1/research/projects': { auth: true, run: async (c) => ({ projects: await listResearchProjects(c.user.id) }) },
+  'GET /v1/research/project': { auth: true, run: async (c) => {
+    const id = c.query.get('id') ?? ''; if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
+    const project = await getResearchProject(c.user.id, id); if (!project) throw new HttpError(404, 'research_not_found', 'That research project could not be found.');
+    const job = await getLatestResearchJob(c.user.id, id); return { project, job };
+  } },
+  'GET /v1/research/job': { auth: true, run: async (c) => {
+    const id = c.query.get('id') ?? '', projectId = c.query.get('projectId') ?? '';
+    if (id && UUID.test(id)) return { job: await getResearchJob(c.user.id, id) };
+    if (projectId && UUID.test(projectId)) return { job: await getLatestResearchJob(c.user.id, projectId) };
+    throw bad('Missing or invalid research job id.');
+  } },
+  'POST /v1/research/cancel': { auth: true, run: async (c) => {
+    const id = String(c.body.jobId ?? ''); if (!UUID.test(id)) throw bad('Missing or invalid research job id.');
+    const rows = await cancelResearchJob(c.user.id, id); if (!rows.length) throw new HttpError(404, 'research_job_not_found', 'That active research job could not be found.'); return { job: rows[0] };
+  } },
+  'POST /v1/research/retry': { auth: true, run: async (c) => {
+    const id = String(c.body.projectId ?? ''); if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
+    const project = await getResearchProject(c.user.id, id); if (!project) throw new HttpError(404, 'research_not_found', 'That research project could not be found.');
+    const plan = await c.plan(); requireFeature(plan, 'summaries');
+    const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
+    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(project.depth, !!project.brief));
+    const created = await retryResearchProject(c.user.id, id, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created;
   } },
 
   'POST /v1/ai/summary': { auth: true, run: (c) => {
@@ -431,6 +480,7 @@ logStartupReport();
 startPodcastSweeper();
 startPushScheduler();
 startAdminTracking();
+startResearchWorker();
 
 process.on('uncaughtException', (e) => { console.error('uncaught', e); report(e, 'uncaughtException'); });
 process.on('unhandledRejection', (e) => { console.error('unhandled', e); report(e, 'unhandledRejection'); });
