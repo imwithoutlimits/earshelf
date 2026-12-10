@@ -1,3 +1,4 @@
+import { sharedTransitionName, withViewTransition } from '@wells/ui';
 import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward } from 'lucide-react';
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
 import { useState, type CSSProperties } from 'react';
@@ -104,14 +105,14 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <button className="tx-btn" onClick={() => player.forward(30)} aria-label="Jump ahead 30 seconds"><span aria-hidden>+30s</span></button>
             <button className="speed-pill" onClick={cycleSpeed} aria-label={`Speed ${s.rate} times. Tap to change`}><span aria-hidden>{s.rate}×</span></button>
             <button className="icon-btn" onClick={() => void addBookmark()} aria-label="Bookmark this sentence"><Bookmark size={22} /></button>
-            <button className="icon-btn" onClick={() => setOpen(true)} aria-label="Open full player"><ChevronUp size={22} /></button>
+            <button className="icon-btn" onClick={() => withViewTransition(() => setOpen(true))} aria-label="Open full player"><ChevronUp size={22} /></button>
           </div>
           {s.error && <p role="alert" className="error-text dock-error">{s.error}</p>}
         </div>
       ) : (
       <div className={`miniplayer wells-player-rise${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
         <span className="mini-progress" aria-hidden style={{ width: `${Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%` }} />
-        <button className="mini-main" onClick={() => setOpen(true)} aria-label="Open full player">
+        <button className="mini-main" onClick={(e) => { const title = e.currentTarget.querySelector('.mini-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('player-title', s.documentId!); withViewTransition(() => setOpen(true)); }} aria-label="Open full player">
           <span className="mini-title">{s.title}</span>
           <span className="mini-sub wells-tabular">{s.status === 'loading' ? 'Preparing audio…' : s.sectionTitle || (s.status === 'error' ? s.error : formatDuration(s.remainingSeconds) + ' left')}</span>
         </button>
@@ -132,7 +133,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           </header>
           <div className="fp-read-row"><button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Read</button></div>
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
-          <FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />
+          <div style={{ viewTransitionName: sharedTransitionName('player-title', s.documentId!) }}><FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} /></div>
           <p className="fp-section">{s.sectionTitle}</p>
           <NextUp docId={s.documentId!} />
           <LiveWave items={player.getItems()} className="fp-wave" />

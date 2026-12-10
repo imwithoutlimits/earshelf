@@ -106,6 +106,13 @@ body { font-size: var(--text-body); }
 .screen { padding-bottom: var(--content-pad-bottom); }
 .toast { bottom: var(--toast-offset); }
 
+/* A quiet stone-and-page illustration for the empty well; deliberately not a generic productivity motif. */
+.brand-illustration { display:block; width:min(100%, 280px); height:auto; margin:0 auto 10px; }
+.well-empty .brand-illustration { color:var(--ink); }
+.tapestry-splash { min-height:100svh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:#F8F4EC; color:#2A2420; text-align:center; }
+.tapestry-splash strong { font:600 30px/1 var(--f); letter-spacing:-.04em; }
+.tapestry-splash span:last-child { color:#6B5E52; font-size:14px; }
+.tapestry-splash-mark { width:64px; height:64px; display:block; }
 /* Wells Phase 2: calm onboarding and reflection entry. */
 .tapestry-onboarding h2 { margin: 4px 0 8px; }
 .tapestry-onboarding > .mut { max-width: 38ch; }

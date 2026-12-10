@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { sharedTransitionName } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Bookmark, Highlighter, List, MoreVertical, Play, Search, SlidersHorizontal, Sparkles, StickyNote, Volume2, X } from 'lucide-react';
 import { chapterFor, chapterStarts, searchDocument, cleanPages, listSections } from '@wells/core';
@@ -188,7 +189,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       <header className="reader-head">
         <div className="reader-bar">
           <button className="icon-btn" onClick={onBack} aria-label="Back to library"><ArrowLeft size={22} /></button>
-          <div className="reader-title">
+          <div className="reader-title" style={{ viewTransitionName: sharedTransitionName('document-title', docId) }}>
             <h1 className={look === 'light' ? '' : 'sr-only'}>{doc.title}</h1>
             <p className="reader-label">{look === 'light' ? [doc.author, `${doc.durationMin} min`, MODE_LABELS[doc.readingMode].name].filter(Boolean).join(' · ') : chapter ? (look === 'dark' ? `Ch ${chapter.index} / ${chapter.total} · ${chapter.title}` : `Chapter ${chapter.index} · ${chapter.title}`) : [doc.author, `${doc.durationMin} min`].filter(Boolean).join(' · ')}</p>
           </div>

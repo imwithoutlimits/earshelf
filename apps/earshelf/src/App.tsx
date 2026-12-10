@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity as ActivityIcon, Library as LibraryIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
-import { PlanHost, useBackLayer } from '@wells/ui';
+import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
@@ -117,7 +117,7 @@ export default function App() {
   // Moving to a new screen moves keyboard and screen-reader focus to it, instead of leaving it on the old button.
   useEffect(() => { if (firstRender.current) { firstRender.current = false; return; } if (searching && !reader && !reviewing) return; mainRef.current?.focus({ preventScroll: true }); }, [view, reader?.docId, reviewing, searching]);
 
-  const open = (docId: string, blockId?: string) => setReader({ docId, blockId });
+  const open = (docId: string, blockId?: string) => withViewTransition(() => setReader({ docId, blockId }));
   const startListening = (docId: string) => { setReader(null); setStarting(docId); setFullPlayer(true); };
   // The listening queue starts books through here, and a finished book hands over to the next one without popping the player open.
   const queue = useQueue(); const notice = useQueueNotice();
@@ -149,13 +149,13 @@ export default function App() {
   }, []);
   // The phone's Back button: closes what is on top (a book, search, review), then returns to Library from any other tab. Only from the
   // Library with nothing open does Back leave the app. (Sheets and the full player close themselves the same way.)
-  useBackLayer(view !== 'home', () => setView('home'));
-  useBackLayer(!!reader, () => setReader(null));
-  useBackLayer(reviewing, () => setReviewing(false));
-  useBackLayer(searching, () => setSearching(false));
-  const goTo = (id: View) => { setReader(null); setReviewing(false); setSearching(false); setView(id); };
+  useBackLayer(view !== 'home', () => withViewTransition(() => setView('home')));
+  useBackLayer(!!reader, () => withViewTransition(() => setReader(null)));
+  useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
+  useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
+  const goTo = (id: View) => withViewTransition(() => { setReader(null); setReviewing(false); setSearching(false); setView(id); });
 
-  if (!ready) return <div className="splash" role="status">Loading…</div>;
+  if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (supabase && !session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
@@ -175,7 +175,7 @@ export default function App() {
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
-        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => setReader(null)} onOpenPlayer={() => setFullPlayer(true)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
             {view === 'wells' && <Wells onOpen={open} />}

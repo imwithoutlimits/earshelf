@@ -8,6 +8,8 @@ import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
 import { formatDuration, player, usePlayer, usePlan, useSetting, type HomeLayout } from '../hooks';
 import { Sheet } from '../components/Sheet';
 import { DocCover } from '../components/DocCover';
+import { ShelfIllustration } from '../components/ShelfIllustration';
+import { sharedTransitionName } from '@wells/ui';
 import { DueCard } from './Review';
 import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
@@ -212,7 +214,7 @@ function Hero({ item, starting, onResume, onRead }: { item: LibItem; starting: b
         <span className="hero-actions">
           {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
           <button className="resume-pill" disabled={starting || loading} onClick={() => { if (active && (playback.status === 'playing' || playback.status === 'paused')) player.toggle(); else { player.prime(); onResume(); } }}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {starting || loading ? 'Starting…' : playing ? 'Pause' : 'Resume'}</button>
-          <button className="hero-read-btn" onClick={onRead}><BookOpen size={17} /> Read</button>
+          <button className="hero-read-btn" onClick={(e) => { const title = e.currentTarget.closest('.hero')?.querySelector('.hero-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onRead(); }}><BookOpen size={17} /> Read</button>
         </span>
       </div>
     </section>
@@ -228,7 +230,7 @@ function Row({ item, onOpen, onMenu, pick }: { item: LibItem; onOpen: () => void
   const press = useLongPress(pick.onLong);
   return (
     <li className={`list-row type-${typeKey(doc.sourceType)}${pick.selected ? ' selected' : ''}`}>
-      <button className="list-open" onClick={onOpen} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
+      <button className="list-open" onClick={(e) => { const title = e.currentTarget.querySelector('.list-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onOpen(); }} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
         {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
         <span className="list-bar" aria-hidden />
         <span className="list-text">
@@ -248,7 +250,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
   const press = useLongPress(pick.onLong);
   return (
     <li className={`tile tile-${layout}${pick.selected ? ' selected' : ''}`}>
-      <button className="tile-open" onClick={onOpen} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
+      <button className="tile-open" onClick={(e) => { const title = e.currentTarget.querySelector('.tile-title, .cover-title, .sr-only') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onOpen(); }} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
         <DocCover doc={doc} />
         {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
         <span className="tile-bar" aria-hidden><span style={{ width: `${f * 100}%` }} /></span>
@@ -310,7 +312,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
 
       {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
-          <BookOpen size={36} aria-hidden />
+          <ShelfIllustration />
           <h2>{firstRunSeen ? 'Nothing on the shelf yet.' : 'Your books, spoken.'}</h2>
           <p>{firstRunSeen ? 'Add a document and it will be ready to read or listen to, with your place saved on this device.' : 'Import a document. Listen. Pick up where you left off.'}</p>
           <button className="btn primary" onClick={() => { setFirstRunSeen(true); onImport(); }}><Plus size={18} /> {firstRunSeen ? 'Add a document' : 'Add your first document'}</button>

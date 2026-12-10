@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'earshelf',
         description: 'Import anything you need to read, and listen to it.',
         ...shareTarget,
-        theme_color: '#315f72',
-        background_color: '#0b38b5', // the icon's own colour, so a launcher never shows a white frame around it
+        theme_color: '#0B34B5',
+        background_color: '#0B34B5', // the icon's own colour, so a launcher never shows a white frame around it
         display: 'standalone',
         start_url: '/',
         icons: [
