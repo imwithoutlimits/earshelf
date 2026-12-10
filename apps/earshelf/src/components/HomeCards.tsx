@@ -10,7 +10,7 @@ import { QueueSheet } from './QueueSheet';
 import { Sheet } from './Sheet';
 
 const useLib = () => {
-  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
   return { docs, progress };
 };

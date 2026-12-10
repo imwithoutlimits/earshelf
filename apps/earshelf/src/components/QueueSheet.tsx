@@ -21,7 +21,7 @@ const TARGETS: Array<{ min?: number; label: string }> = [{ label: 'Any' }, { min
 export function QueueSheet({ onClose }: { onClose: () => void }) {
   const q = useQueue();
   const playback = usePlayer();
-  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
   const wells = useLiveQuery(() => db.wells.filter((w) => w.kind !== 'smart').toArray(), [], []);
   const [mode, setMode] = useState<SmartMode>('mix');

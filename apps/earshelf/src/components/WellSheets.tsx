@@ -16,7 +16,7 @@ export async function addDocsToWell(wellId: string, docIds: string[]): Promise<n
 
 /** Inside a well: tick as many books as you like from the library. Ticking adds at once and unticking removes, so there is nothing to confirm. */
 export function AddBooksSheet({ well, onClose }: { well: WellRecord; onClose: () => void }) {
-  const docs = useLiveQuery(() => db.docs.orderBy('createdAt').reverse().toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.orderBy('createdAt').reverse().filter((doc) => !doc.ephemeral).toArray(), [], []);
   const items = useLiveQuery(() => db.wellItems.where('wellId').equals(well.id).toArray(), [well.id], []);
   const [q, setQ] = useState('');
   const inWell = useMemo(() => new Map(items.map((i) => [i.docId, i.id])), [items]);

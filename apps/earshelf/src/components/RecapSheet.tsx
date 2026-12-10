@@ -11,7 +11,7 @@ import { Sheet } from './Sheet';
 /** "You finished this." A short, optional offer: nothing is made until you pick something. */
 export function RecapSheet({ docId }: { docId: string }) {
   const doc = useLiveQuery(() => db.docs.get(docId), [docId]);
-  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
   const rs = useRecoveryState();
   const [help, setHelp] = useState<HelpAction | null>(null);

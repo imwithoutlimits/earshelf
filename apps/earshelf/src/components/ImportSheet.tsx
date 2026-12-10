@@ -49,7 +49,7 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
   const guard = async (fn: () => Promise<void>) => {
     lastAction.current = fn;
     cancelled.current = false; setError(null);
-    const used = await db.docs.count();
+    const used = await db.docs.filter((doc) => doc.ephemeral !== true).count();
     if (!checkUsage(plan, 'documents', used).allowed) {
       setError(`Your ${plan} plan holds ${checkUsage(plan, 'documents', used).limit} documents and you have ${used}. Delete one, or upgrade to add more.`);
       return;

@@ -1,7 +1,7 @@
 import { sharedTransitionName, withViewTransition } from '@wells/ui';
 import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward } from 'lucide-react';
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { SleepSetting } from '@wells/audio-player';
 import { markLearningDay } from '../activitySync';
 import { db, queueSync, uid } from '../db';
@@ -69,6 +69,17 @@ function NextUp({ docId }: { docId: string }) {
 /** The mini player sits above the tabs on library screens. Inside the reader it becomes the full transport dock. The full player sheet is opened from either. */
 export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpenReader: (docId: string) => void; reading: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
   const s = usePlayer();
+  const activeDoc = useLiveQuery(() => s.documentId ? db.docs.get(s.documentId) : undefined, [s.documentId]);
+  const lastPulsedDoc = useRef<string | null>(null);
+  const [readyPulse, setReadyPulse] = useState(false);
+  useEffect(() => {
+    if (s.status !== 'playing' || !s.documentId || lastPulsedDoc.current === s.documentId) return;
+    lastPulsedDoc.current = s.documentId;
+    setReadyPulse(true);
+    const timer = window.setTimeout(() => setReadyPulse(false), 950);
+    return () => window.clearTimeout(timer);
+  }, [s.documentId, s.status]);
+  const isSample = !!s.documentId?.startsWith('sample-') || activeDoc?.ephemeral === true;
   const setOpen = onOpenChange;
   if (!s.documentId || !s.length) return null;
   const playing = s.status === 'playing' || s.status === 'loading';
@@ -78,7 +89,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
     const now = Date.now();
     const id = uid();
     await db.annotations.add({ id, docId: s.documentId, kind: 'bookmark', blockId: s.utterance.blockId, utteranceIndex: s.index, text: s.utterance.text, createdAt: now, updatedAt: now });
-    void markLearningDay('bookmark', now);
+    if (!isSample) void markLearningDay('bookmark', now);
     await queueSync('bookmarks', id);
   };
 
@@ -98,7 +109,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             style={{ '--pos': `${(s.index / Math.max(1, s.length - 1)) * 100}%` } as CSSProperties} />
           <div className="dock-times wells-tabular" aria-hidden><span>{clock(elapsed)}</span><span>−{clock(s.remainingSeconds)}</span></div>
           <div className="dock-controls">
-            <button className="play-btn" onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
+            <button className={`play-btn${readyPulse ? ' wells-accent-pulse' : ''}`} onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
               {playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
             </button>
             <button className="tx-btn" onClick={() => player.back(15)} aria-label="Jump back 15 seconds"><span aria-hidden>−15s</span></button>
@@ -110,14 +121,14 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           {s.error && <p role="alert" className="error-text dock-error">{s.error}</p>}
         </div>
       ) : (
-      <div className={`miniplayer wells-player-rise${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
+      <div className={`miniplayer wells-player-rise${readyPulse ? ' wells-accent-pulse' : ''}${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
         <span className="mini-progress" aria-hidden style={{ width: `${Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%` }} />
         <button className="mini-main" onClick={(e) => { const title = e.currentTarget.querySelector('.mini-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('player-title', s.documentId!); withViewTransition(() => setOpen(true)); }} aria-label="Open full player">
-          <span className="mini-title">{s.title}</span>
+          <span className="mini-title">{s.title}{isSample && <span className="sample-badge">SAMPLE</span>}</span>
           <span className="mini-sub wells-tabular">{s.status === 'loading' ? 'Preparing audio…' : s.sectionTitle || (s.status === 'error' ? s.error : formatDuration(s.remainingSeconds) + ' left')}</span>
         </button>
         <button className="icon-btn" onClick={() => player.back(15)} aria-label="Back 15 seconds"><Rewind size={20} /></button>
-        <button className="icon-btn primary" onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
+        <button className={`icon-btn primary${readyPulse ? ' wells-accent-pulse' : ''}`} onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
           {playing ? <Pause size={22} /> : <Play size={22} />}
         </button>
         <div className="progress-line" style={{ width: `${(s.index / Math.max(1, s.length - 1)) * 100}%` }} aria-hidden />
@@ -133,7 +144,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           </header>
           <div className="fp-read-row"><button className="chip" onClick={() => { setOpen(false); onOpenReader(s.documentId!); }}><FileText size={15} /> Read</button></div>
           <DocCover doc={{ id: s.documentId!, title: s.title }} className="fp-cover" />
-          <div style={{ viewTransitionName: sharedTransitionName('player-title', s.documentId!) }}><FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} /></div>
+          <div style={{ viewTransitionName: sharedTransitionName('player-title', s.documentId!) }}><FitText as="h2" className="fp-title" text={s.title} max={20} min={13} lines={3} />{isSample && <span className="sample-badge">SAMPLE</span>}</div>
           <p className="fp-section">{s.sectionTitle}</p>
           <NextUp docId={s.documentId!} />
           <LiveWave items={player.getItems()} className="fp-wave" />

@@ -36,7 +36,7 @@ export function HelpSheet({ docId, initial, onClose, onJump }: { docId: string; 
   const user = useUser();
   const canCompare = useHasFeature('cross_document_search');
   const doc = useLiveQuery(() => db.docs.get(docId), [docId]);
-  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const [section, setSection] = useState('');
   const [other, setOther] = useState('');
   const [busy, setBusy] = useState<HelpAction | null>(null);
