@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { PlayerController } from '@wells/audio-player';
 import { buildUtterances, pickWellStyle, sanitizeOverrides, scaledNarration } from '@wells/core';
@@ -12,6 +12,7 @@ import { nextProgress } from '@wells/core';
 import { syncListeningSoon, markLearningDay } from './activitySync';
 import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
+import { READER_SIZE, READER_WEIGHTS, clampNumber, readerVars, sizeToSave } from './readerType';
 
 export const player = new PlayerController();
 player.setVolume(1); // the phone's own volume buttons are the volume control
@@ -168,6 +169,21 @@ export const THEMES: Array<{ id: ThemeSetting; label: string }> = [
 export const THEME_COLOR: Record<Look, string> = { light: '#ecece7', dark: '#121212', blue: '#0b34b5' };
 
 /** The look actually on screen, so a screen can lay itself out differently for light, dark and blue. */
+/* ---------- reading text: size and weight (per person; the theme supplies the default until they choose) ---------- */
+export { READER_SIZE, READER_WEIGHTS };
+export function useReaderType() {
+  const [rawSize, setRawSize] = useSetting<number | null>('readerSize', null);
+  const [rawWeight, setRawWeight] = useSetting<number | null>('readerWeight', null);
+  return {
+    size: clampNumber(rawSize, READER_SIZE.min, READER_SIZE.max) ?? 1,
+    weight: clampNumber(rawWeight, 100, 900),
+    style: readerVars(rawSize, rawWeight) as CSSProperties, // only what the person chose is set; the theme supplies the rest
+    setSize: (v: number | null) => setRawSize(sizeToSave(v)),
+    setWeight: (v: number | null) => setRawWeight(v),
+    reset: () => { setRawSize(null); setRawWeight(null); },
+  };
+}
+
 export function useLook(): Look {
   const [theme] = useSetting<ThemeSetting>('theme', 'blue');
   const [dark, setDark] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);

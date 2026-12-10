@@ -10,7 +10,7 @@ import { canonicalSyncTable as canon, coalesceOutbox, makePullTable, makeStatusS
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 const PRODUCT = 'earshelf';
-export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol', 'listeningQueue', 'recoveryState'];
+export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol', 'listeningQueue', 'recoveryState', 'readerSize', 'readerWeight'];
 const iso = (ms: number | undefined) => (ms ? new Date(ms).toISOString() : null);
 const ms = (s: string | null | undefined) => (s ? Date.parse(s) : undefined);
 

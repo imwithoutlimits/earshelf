@@ -142,9 +142,9 @@ input[type=range]{width:100%;accent-color:var(--color-primary);min-height:32px}
 .reader-title h1{font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .reader-title p{font-size:.8rem;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .panel{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-card);padding:12px 14px;margin:12px 0;display:flex;flex-direction:column;gap:12px;max-height:60vh;overflow:auto}
-.reading-body{max-width:var(--content-reading-max);margin:var(--space-6) auto 0;font-family:var(--font-reading);font-size:1.15rem;line-height:1.8}
+.reading-body{max-width:var(--content-reading-max);margin:var(--space-6) auto 0;font-family:var(--font-reading);font-size:calc(1.15rem * var(--reader-scale, 1));font-weight:var(--reader-weight, 400);line-height:1.8}
 .reading-body h2,.reading-body h3,.reading-body h4{font-family:var(--font-reading);line-height:1.3;margin:2em 0 .6em;font-weight:650;cursor:pointer}
-.reading-body h2{font-size:1.5rem}.reading-body h3{font-size:1.25rem}.reading-body h4{font-size:1.1rem}
+.reading-body h2{font-size:calc(1.5rem * var(--reader-scale, 1))}.reading-body h3{font-size:calc(1.25rem * var(--reader-scale, 1))}.reading-body h4{font-size:calc(1.1rem * var(--reader-scale, 1))}
 .para,.quote,.li,.caption{margin:0 0 1.1em}
 .quote{border-left:3px solid var(--color-accent);padding-left:16px;font-style:italic}
 .li{display:flex;gap:12px;margin-bottom:.5em}

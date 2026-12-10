@@ -316,9 +316,10 @@ h1 { letter-spacing: -.01em; }
 .settings-group-summary h2 { margin: 0; }
 .settings-group-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
 .card .btn.podcast-button,
-.card .btn.vault-button { background: #fff !important; color: var(--color-primary) !important; border: 1px solid var(--color-border) !important; box-shadow: none !important; }
-.card .btn.podcast-button:hover,
-.card .btn.vault-button:hover { background: #f5f8ff !important; }
+.card .btn.vault-button { background: var(--color-primary); color: var(--color-on-primary); border: 0; box-shadow: none; }
+.card .btn.podcast-button:hover:not(:disabled),
+.card .btn.vault-button:hover:not(:disabled) { background: var(--color-primary-hover); color: var(--color-on-primary); }
+.card .btn.podcast-button:disabled { opacity: .6; }
 .profile-disclosure > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; }
 .profile-disclosure > summary::-webkit-details-marker { display: none; }
 .profile-disclosure > summary::after { content: '+'; font-size: 1.25rem; }
@@ -448,3 +449,39 @@ h1 { letter-spacing: -.01em; }
 .first-import-ready { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin: 8px 0 20px; padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-lg, 16px); background: var(--color-surface-raised, var(--color-surface)); }
 .first-import-ready h2 { margin: 4px 0; font: 500 1.35rem/1.2 var(--font-reading, var(--font-serif)); }
 .first-import-ready p { margin: 4px 0 0; color: var(--color-text-muted); }
+
+/* ---- reading text size control (Reader > Reading settings) ---- */
+.reader-size { display: flex; align-items: center; gap: 8px; }
+.reader-size input[type="range"] { flex: 1; }
+
+/* ---- dropdowns: one design everywhere (the shared Select from @wells/ui replaces the phone's own plain list) ---- */
+@keyframes ui-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+.ui-select-trigger { width: 100%; min-height: 44px; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: var(--r-sm); background: var(--surface-2); color: var(--color-text); font: inherit; font-size: 1rem; cursor: pointer; }
+.ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--surface-2) 80%, var(--color-text) 20%); }
+.ui-select-trigger:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.ui-select-trigger:disabled { opacity: .55; cursor: default; }
+.ui-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-chevron { flex: none; color: var(--color-text-muted); transition: transform 160ms ease-out; }
+.ui-select-trigger[aria-expanded="true"] .ui-select-chevron { transform: rotate(180deg); }
+.inline-form .ui-select-trigger { flex: 1; min-width: 140px; width: auto; }
+.goal .ui-select-trigger { width: auto; }
+.learning-book-select .ui-select-trigger { padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--r-md); background: var(--color-surface); font-size: .9rem; }
+.ui-select-pop { position: fixed; z-index: 120; display: flex; overflow: hidden; background: var(--raised-2, var(--color-surface)); border: 1px solid var(--rule, var(--color-border)); border-radius: var(--r-md, 16px); box-shadow: var(--shadow-raised, 0 8px 24px rgba(0, 0, 0, .35)); animation: ui-select-in 160ms ease-out both; }
+.ui-select-list { flex: 1; margin: 0; padding: 6px; list-style: none; overflow-y: auto; overscroll-behavior: contain; outline: none; color: var(--color-text); }
+.ui-select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 12px; border-radius: var(--r-sm); font-size: 1rem; line-height: 1.3; cursor: pointer; }
+.ui-select-option.active { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+.ui-select-option.selected { font-weight: 650; }
+.ui-select-option[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ui-select-check { flex: none; color: var(--color-accent); }
+@media (prefers-reduced-motion: reduce) { .ui-select-pop { animation: none; } .ui-select-chevron { transition: none; } }
+
+/* ---- the small shelf tiles get the same bordered card as the large grid ones ---- */
+.tiles.shelf { gap: 10px; }
+.tiles.shelf .tile { min-width: 0; padding: 6px; border: 1px solid var(--color-border); border-radius: var(--r-md); background: var(--color-surface); box-shadow: 0 3px 12px rgba(0,0,0,.045); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.tiles.shelf .tile:hover { border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border)); box-shadow: 0 7px 20px rgba(0,0,0,.08); transform: translateY(-1px); }
+.tiles.shelf .tile-open { gap: 6px; }
+.tiles.shelf .tile-open > .cover { border-radius: 10px; }
+.tiles.shelf .tile-bar { margin-top: 2px; }
+.tiles.shelf .tile-menu { top: 10px; right: 10px; }
+.tiles.shelf .tile-menu svg { box-shadow: 0 1px 5px rgba(0,0,0,.18); }
+.tiles.shelf .tile.selected { outline: 2px solid var(--color-accent); outline-offset: 2px; }
