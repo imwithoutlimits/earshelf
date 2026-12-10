@@ -19,12 +19,23 @@ function useAfter(flag: boolean, ms: number): boolean {
 }
 
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
-  const p = usePlayer(); const it = p.queue[p.index]; const slow = useAfter(p.loading, 1200); if (!it) return null;
+  const p = usePlayer(); const it = p.queue[p.index]; const slow = useAfter(p.loading, 1200);
+  const [readyPulse, setReadyPulse] = useState(false);
+  useEffect(() => {
+    if (!it || !p.playing || pulsedPassages.has(it.key)) return;
+    if (pulsedPassages.size >= 256) pulsedPassages.clear();
+    pulsedPassages.add(it.key); setReadyPulse(true);
+    const timer = window.setTimeout(() => setReadyPulse(false), 950);
+    return () => window.clearTimeout(timer);
+  }, [it?.key, p.playing]);
+  if (!it) return null;
   return (
-    <div className={`mini${p.loading ? ' is-preparing' : ''}${p.playing ? ' is-speaking' : ''}`}><button className="play" aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph /> : <PlayGlyph />}</button>
+    <div className={`mini wells-player-rise${readyPulse ? ' wells-accent-pulse' : ''}${p.loading ? ' is-preparing' : ''}${p.playing ? ' is-speaking' : ''}`}><button className="play" aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph /> : <PlayGlyph />}</button>
       <button className="grow" style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0 }} onClick={(e) => { const title = e.currentTarget.querySelector('.b') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('player-title', it.key); onOpen(); }} aria-label="Open player"><div className="b" style={{ fontSize: 15 }}>{it.title}</div><div className="sm mut">{slow ? 'Getting the voice ready…' : <>{it.wellName ? `${it.wellName} · ` : ''}{(p.queue[0]?.index ?? 0) + p.index + 1} of {(p.queue[0]?.index ?? 0) + p.queue.length}</>}</div></button></div>
   );
 }
+
+const pulsedPassages = new Set<string>();
 
 const SLEEP_OPTIONS: Array<[string, number | null]> = [['Off', null], ['5 minutes', 5], ['10 minutes', 10], ['15 minutes', 15], ['30 minutes', 30], ['45 minutes', 45], ['60 minutes', 60]];
 
@@ -42,6 +53,14 @@ function SleepSheet({ onClose, current }: { onClose: () => void; current: number
 
 export function PlayerView() {
   const tr = useTranslation(); const nav = useNav(); const p = usePlayer(); const it = p.queue[p.index];
+  const [readyPulse, setReadyPulse] = useState(false);
+  useEffect(() => {
+    if (!it || !p.playing || pulsedPassages.has(it.key)) return;
+    if (pulsedPassages.size >= 256) pulsedPassages.clear();
+    pulsedPassages.add(it.key); setReadyPulse(true);
+    const timer = window.setTimeout(() => setReadyPulse(false), 950);
+    return () => window.clearTimeout(timer);
+  }, [it?.key, p.playing]);
   const marked = useLiveQuery(() => (it ? db.bookmarks.where('ref').equals(it.key).count() : Promise.resolve(0)), [it?.key], 0);
   const [sleepOpen, setSleepOpen] = useState(false); const mark = useRef<HTMLElement>(null); const slow = useAfter(p.loading, 1200);
   const cut = p.charPos;
@@ -49,6 +68,7 @@ export function PlayerView() {
   if (!it) return <div className="screen"><button className="icon-btn plain" aria-label="Close player" onClick={nav.back}><Icon n="down" s={28} /></button><p className="mut">Nothing is playing. Choose a well or a passage to listen.</p></div>;
   const after = it.text.slice(cut); const m = /^(\s*)(\S+)/.exec(after); const word = m?.[2] ?? ''; const before = it.text.slice(0, cut) + (m?.[1] ?? ''); const rest = after.slice((m?.[0] ?? '').length); const off = p.queue[0]?.index ?? 0;
   const sleepLeft = p.sleepAt ? Math.max(1, Math.ceil((p.sleepAt - Date.now()) / 60_000)) : null;
+  const passageEnded = !p.playing && p.elapsed > 0 && p.progress >= 1 && p.repeat === 'off';
   const toggleMark = async () => { if (marked) await db.bookmarks.where('ref').equals(it.key).delete(); else { await db.bookmarks.add({ id: uid(), ref: it.key, createdAt: Date.now() }); await award('save_passage', it.key); } };
   const repeatLabel = p.repeat === 'off' ? 'Repeat' : p.repeat === 'all' ? 'Repeat all' : 'Repeat one';
   const controls: Array<{ key: string; glyph: ReactNode; label: string; aria: string; on: boolean; f: () => void }> = [
@@ -70,13 +90,14 @@ export function PlayerView() {
       <div className="row between" style={{ marginTop: 'auto' }}>
         <button className="icon-btn plain" aria-label="Replay sentence" onClick={() => player.replaySentence()}><Icon n="replay" s={28} /></button>
         <button className="icon-btn plain" aria-label="Back 15 seconds" onClick={() => player.skip(-15)}><Icon n="back" s={28} /></button>
-        <button className="play lg" aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph s={30} /> : <PlayGlyph s={30} />}</button>
+        <button className={`play lg${readyPulse ? ' wells-accent-pulse' : ''}`} aria-label={p.playing ? 'Pause' : 'Play'} onClick={() => player.toggle()}>{p.playing ? <PauseGlyph s={30} /> : <PlayGlyph s={30} />}</button>
         <button className="icon-btn plain" aria-label="Forward 30 seconds" onClick={() => player.skip(30)}><Icon n="fwd" s={28} /></button>
         <button className="icon-btn plain" aria-label="Next passage" onClick={() => player.next()}><Icon n="next" s={28} /></button>
       </div>
       <div className="row hair" style={{ paddingTop: 10 }}>
         {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g wells-tabular">{b.glyph}</span>{b.label}</button>)}
       </div>
+      {passageEnded && <button className="btn primary" onClick={() => nav.go({ t: 'passage', key: it.key, reflectOnOpen: true })}>Reflect on this passage</button>}
       <AmbientControls />
       {sleepOpen && <SleepSheet current={p.sleepAt} onClose={() => setSleepOpen(false)} />}
     </div>

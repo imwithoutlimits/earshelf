@@ -18,12 +18,21 @@ import { usePlan } from '../billing';
 import { MemoryGames } from './memoryGames';
 import { useNav } from '../nav';
 
-export function PassageView({ k, wellId }: { k: string; wellId?: string }) {
+export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; wellId?: string; reflectOnOpen?: boolean }) {
   const plan = usePlan(); const [cmpLocked, setCmpLocked] = useState(false); const [related, setRelated] = useState(false); const [orig, setOrig] = useState(false);
   const tr = useTranslation(); const [cmp, setCmp] = useState<Array<{ info: TranslationInfo; p: Passage | null }> | null>(null);
   const nav = useNav(); const [p, setP] = useState<Passage | null | undefined>(undefined); const [ctx, setCtx] = useState<Passage | null>(null); const [prompts, setPrompts] = useState<{ label: string; list: string[] } | null>(null); const [note, setNote] = useState(''); const noteRef = useRef<HTMLTextAreaElement>(null); const [writingReflection, setWritingReflection] = useState(false);
   const marked = useLiveQuery(() => db.bookmarks.where('ref').equals(k).count(), [k], 0); const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
   useEffect(() => { void loadPassage(k).then(setP); }, [k]);
+  useEffect(() => { if (reflectOnOpen) setWritingReflection(true); }, [reflectOnOpen, k]);
+  useEffect(() => {
+    if (!writingReflection) return;
+    const timer = window.setTimeout(() => {
+      noteRef.current?.focus({ preventScroll: true });
+      noteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [writingReflection, k]);
   const well = STARTER_WELLS.find((w) => w.id === wellId); const list = well?.prompts ?? GENERIC_PROMPTS.slice(0, 3);
   const ai = async () => { try { const r = await api.apiPost<{ label: string; prompts: string[] }>('/v1/tapestry/reflect', { ref: k }); setPrompts({ label: r.label, list: r.prompts }); } catch (e) { nav.toast(e instanceof Error ? e.message : 'Could not get prompts.'); } };
   const ref = parseRefKey(k);
@@ -47,7 +56,7 @@ export function PassageView({ k, wellId }: { k: string; wellId?: string }) {
       <VoiceLine />
       {ctx && <div className="sec"><div className="label">Whole chapter · {ctx.title}</div><p className="read" style={{ fontSize: 18, marginTop: 6 }}>{ctx.verses.map((v) => <span key={v.n}><sup>{v.n}</sup>{v.text} </span>)}</p></div>}
       <div className="sec"><div className="row between"><span className="b">Reflect</span><span className="sm tx">{prompts?.label ?? 'Editorial prompt'}</span></div>{(prompts?.list ?? list).map((x) => <p key={x} className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{x}</p>)}{supabase && api.apiUrl && <button className="btn" onClick={() => void ai()}>Suggest prompts with AI</button>}</div>
-      <div className={`sec tapestry-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => { setWritingReflection(true); window.setTimeout(() => { noteRef.current?.focus({ preventScroll: true }); noteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 140); }}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><button className="btn primary" style={{ marginTop: 8 }} disabled={!note.trim()} onClick={async () => { const now = Date.now(); await db.notes.add({ id: uid(), ref: k, body: note.trim(), createdAt: now, updatedAt: now }); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save reflection</button></>}</div>
+      <div className={`sec tapestry-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setWritingReflection(true)}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><button className="btn primary" style={{ marginTop: 8 }} disabled={!note.trim()} onClick={async () => { const now = Date.now(); await db.notes.add({ id: uid(), ref: k, body: note.trim(), createdAt: now, updatedAt: now }); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save reflection</button></>}</div>
       <p className="sm mut" style={{ marginTop: 16 }}>{tr.notice}</p>
       {cmp && <CompareSheet items={cmp} onClose={() => setCmp(null)} />}
       {orig && <OriginalSheet k={k} locked={!hasFeature(plan, 'interlinear')} onClose={() => setOrig(false)} />}
@@ -146,6 +155,15 @@ export function Memorize({ k }: { k: string }) {
   const plan = usePlan(); const pro = hasFeature(plan, 'recall_scheduling');
   const nav = useNav(); const [p, setP] = useState<Passage | null>(null); const [level, setLevel] = useState(0); const [show, setShow] = useState(false); const memo = useLiveQuery(() => db.memo.get(k), [k], undefined);
   useEffect(() => { void loadPassage(k).then(setP); }, [k]);
+  useEffect(() => { if (reflectOnOpen) setWritingReflection(true); }, [reflectOnOpen, k]);
+  useEffect(() => {
+    if (!writingReflection) return;
+    const timer = window.setTimeout(() => {
+      noteRef.current?.focus({ preventScroll: true });
+      noteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [writingReflection]);
   // Plus: a guided audio loop. It reads the passage, pauses for you to say it, and hides more words each round.
   const canLoop = hasFeature(plan, 'memorize_loops');
   const [loop, setLoop] = useState<{ step: number; of: number; label: string } | null>(null); const loopToken = useRef(0);

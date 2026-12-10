@@ -22,8 +22,11 @@ function MiniStars({ n, done }: { n: number; done: number }) {
   const k = Math.max(2, Math.min(n, 9)); const pts = Array.from({ length: k }, (_, i) => [4 + (i * 56) / (k - 1), 8 + ((i * 17 + 7) % 5) * 5]);
   return <svg width="64" height="36" viewBox="0 0 64 36" aria-hidden="true" style={{ flex: 'none' }}>{pts.slice(0, -1).map((p, i) => <line key={i} x1={p[0]} y1={p[1]} x2={pts[i + 1][0]} y2={pts[i + 1][1]} stroke="var(--dot)" strokeWidth=".75" opacity=".6" />)}{pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="2.6" fill={i < done ? 'var(--dot)' : 'var(--bg)'} stroke="var(--dot)" />)}</svg>;
 }
+let pinnedEntrancePlayed = false;
+
 export function Wells() {
   const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
+  
   const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const row = (id: string, name: string, n: number, mins: number, done: number, now: boolean) => (
@@ -34,6 +37,8 @@ export function Wells() {
   );
   const info = (id: string) => { const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: Math.max(1, Math.round((its.length * 24) / 60)) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
   const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
+  const animatePinned = pinnedRows.length > 0 && !pinnedEntrancePlayed;
+  useEffect(() => { if (pinnedRows.length > 0) pinnedEntrancePlayed = true; }, [pinnedRows.length]);
   // A pinned well is shown once, in Pinned at the top, and leaves the lists below. While choosing wells to act on, every well stays in the list so it can be ticked.
   const yours = sel ? mine : mine.filter((w) => !isPinned(w.id));
   const starters = STARTER_WELLS.filter((w) => !isPinned(w.id));
@@ -45,7 +50,7 @@ export function Wells() {
         <div className="row between"><h1 className="h1">Wells</h1><span className="row" style={{ gap: 8 }}>{mine.length > 0 && <button className="btn" onClick={() => setSel(new Set())}>Select</button>}<button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></span></div>
       )}
       {!sel && duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
-      {!sel && pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div>{pinnedRows}</>}
+      {!sel && pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div><div className={animatePinned ? 'wells-stagger' : undefined}>{pinnedRows}</div></>}
       {(yours.length > 0 || mine.length === 0) && <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>}
       {mine.length === 0 && <p className="mut sec">No wells of your own yet. Save a passage from search, copy a starter well, or make one from a feeling.</p>}
       {sel && yours.map((w) => { const on = sel.has(w.id); const n = items.filter((i) => i.wellId === w.id).length; return <button key={w.id} className="item" aria-pressed={on} style={{ width: '100%', textAlign: 'left', alignItems: 'center', outline: on ? '2px solid var(--acc)' : 'none' }} onClick={() => setSel((c) => { const x = new Set(c); if (x.has(w.id)) x.delete(w.id); else x.add(w.id); return x; })}><input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden style={{ width: 22, height: 22 }} /><div className="grow"><div className="well-name">{w.name}</div><div className="sm mut">{n} passages</div></div></button>; })}
