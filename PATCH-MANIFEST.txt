@@ -1,0 +1,41 @@
+Patch: EarShelf + Tapestry Wells design-system completion
+Base repository archive SHA-256: a470f7ce54038fb1aa76d4d9010bf544a28054a9474c0be8150531d60c2668ce
+Changed existing files: 30
+New files: 5
+Total patch files: 35
+Repository-relative paths:
+PATCH-MANIFEST.txt
+WELLS-DESIGN-COMPLETION.md
+apps/earshelf/THEME-BEHAVIOR.md
+apps/earshelf/index.html
+apps/earshelf/src/App.tsx
+apps/earshelf/src/components/HelpSheet.tsx
+apps/earshelf/src/components/HomeCards.tsx
+apps/earshelf/src/components/ImportSheet.tsx
+apps/earshelf/src/components/PlayerBar.tsx
+apps/earshelf/src/components/QueueSheet.tsx
+apps/earshelf/src/components/RecapSheet.tsx
+apps/earshelf/src/components/WellSheets.tsx
+apps/earshelf/src/db.ts
+apps/earshelf/src/hooks.ts
+apps/earshelf/src/modern.css
+apps/earshelf/src/pipeline.ts
+apps/earshelf/src/push.ts
+apps/earshelf/src/queue.ts
+apps/earshelf/src/recap.ts
+apps/earshelf/src/sample.ts
+apps/earshelf/src/semantic.ts
+apps/earshelf/src/serverVoice.ts
+apps/earshelf/src/sync.ts
+apps/earshelf/src/views/Activity.tsx
+apps/earshelf/src/views/Home.tsx
+apps/earshelf/src/views/Reader.tsx
+apps/earshelf/src/views/Search.tsx
+apps/tapestry/src/App.tsx
+apps/tapestry/src/modern.css
+apps/tapestry/src/nav.tsx
+apps/tapestry/src/views/passage.tsx
+apps/tapestry/src/views/player.tsx
+apps/tapestry/src/views/wells.tsx
+packages/design-tokens/POSTER-CONTRAST-REPORT.md
+packages/design-tokens/tokens.css
