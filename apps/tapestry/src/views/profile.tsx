@@ -1,31 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import {
-  BookOpenCheck,
-  Download,
-  Headphones,
-  Palette,
-  Shield,
-  Sparkles,
-  Users,
-  Volume2,
-  Wrench,
-} from 'lucide-react';
-import {
-  Sheet,
-  PlanSummary,
-  openPlans,
-  SettingsSection,
-  SettingsRow,
-  SegmentedPill,
-  ToggleSwitch,
-} from '@wells/ui';
+import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
 import { TRANSLATIONS } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { api, supabase } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
+import { Seg } from '../ui';
 import { openBillingPortal, usePlanDetails } from '../billing';
 import { TogetherList, TogetherSheet } from './together';
 import { ListeningSettings } from './listening';
@@ -42,13 +24,6 @@ type TapestrySheet =
   | 'translation'
   | 'offline'
   | 'admin';
-
-const TAPESTRY_THEMES: Array<{ value: string; label: string }> = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'field', label: 'Colour' },
-];
 
 export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
   const user = useUser();
@@ -114,53 +89,73 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const have = useLiveQuery(() => db.verses.filter((v) => v.tr === tr.id).count(), [tr.id], 0);
   const downloaded = useLiveQuery(() => getSetting(`downloaded:${tr.id}`, false), [tr.id], false);
 
-  const email = user?.user.email ?? 'Local device only';
+  const email = user?.user.email ?? '';
   const displayName =
     (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ??
     (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
     (email.includes('@') ? email.split('@')[0] : 'Reader');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'T';
-  const planBadge = String(planInfo?.paidPlan ?? planInfo?.plan ?? 'free').toUpperCase();
+  const planName = String(planInfo?.paidPlan ?? planInfo?.plan ?? 'free').toUpperCase();
 
   return (
-    <div className="screen settings-page wells-stagger">
+    <div className="screen">
       <h1 className="h1">Profile</h1>
 
-      {/* Zone 1: Profile & Plan Header */}
-      <div className="card stack settings-profile-card">
-        <div className="settings-identity">
-          <div className="settings-avatar" aria-hidden="true">
-            {monogram}
-          </div>
-          <div className="settings-identity-meta">
-            <div className="settings-identity-top">
-              <strong className="settings-identity-name">{displayName}</strong>
-              <span className="settings-plan-pill">{planBadge}</span>
+      {/* Profile & Plan Card */}
+      <div className="sec stack" style={{ marginTop: 18 }}>
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
+          <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
+            <div
+              aria-hidden="true"
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: '50%',
+                background: 'var(--soft)',
+                color: 'var(--tx)',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 700,
+                fontSize: 18,
+                flex: 'none',
+              }}
+            >
+              {monogram}
             </div>
-            <p className="hint settings-identity-sub">
-              {user
-                ? `${email} · Activity follows you across devices`
-                : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
-            </p>
+            <div style={{ minWidth: 0 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <span className="b" style={{ fontSize: 17 }}>{displayName}</span>
+                <span
+                  className="pill"
+                  style={{
+                    minHeight: 26,
+                    padding: '0 10px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: 'var(--acc)',
+                    color: 'var(--fg)',
+                  }}
+                >
+                  {planName}
+                </span>
+              </div>
+              <p className="sm mut">
+                {user
+                  ? `${email} · Activity follows you across devices`
+                  : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="settings-header-actions">
+        <div className="row" style={{ flexWrap: 'wrap', marginTop: 4 }}>
           {!user && supabase && (
-            <button
-              type="button"
-              className="settings-pill-btn wells-pressable"
-              onClick={() => setSignIn(true)}
-            >
+            <button type="button" className="btn primary" onClick={() => setSignIn(true)}>
               Sign in or create an account
             </button>
           )}
-          <button
-            type="button"
-            className="settings-pill-btn wells-pressable"
-            onClick={() => setSheet('plan')}
-          >
-            Plan & billing
+          <button type="button" className="btn" onClick={() => setSheet('plan')}>
+            Plan &amp; billing
           </button>
         </div>
 
@@ -169,107 +164,158 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         )}
       </div>
 
-      {/* Zone 2: Appearance */}
-      <SettingsSection title="Appearance" description="Choose the room look for your reading space.">
-        <div className="settings-theme-box">
-          <span className="settings-theme-label">
-            <Palette size={18} aria-hidden="true" />
-            <span>Look</span>
-          </span>
-          <SegmentedPill
-            label="Theme"
-            value={theme}
-            options={TAPESTRY_THEMES}
-            onChange={(next) => setTheme(next)}
-          />
-        </div>
-      </SettingsSection>
+      {/* Appearance */}
+      <div className="sec stack">
+        <div className="b">Appearance</div>
+        <p className="sm mut">Choose the room look for your reading space.</p>
+        <Seg
+          label="Theme"
+          value={theme as 'dark'}
+          onChange={setTheme}
+          options={[
+            ['system', 'System'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+            ['field', 'Colour'],
+          ]}
+        />
+      </div>
 
-      {/* Zone 3: Scripture, Listening, Together & AI */}
-      <SettingsSection title="Scripture, Listening & Together">
-        <SettingsRow
-          icon={<BookOpenCheck size={18} />}
-          label="Bible translation"
-          description={tr.name}
-          value={tr.abbreviation}
-          chevron
+      {/* Scripture, Listening & Together */}
+      <div className="sec" style={{ padding: 0, overflow: 'hidden' }}>
+        <button
+          type="button"
+          className="item"
+          style={{ borderTop: 0, padding: '14px 16px' }}
           onClick={() => setSheet('translation')}
-        />
-        <SettingsRow
-          icon={<Headphones size={18} />}
-          label="Listening"
-          description="Natural or phone voice, narration & speed"
-          value="Audio"
-          chevron
+        >
+          <div className="grow">
+            <div className="t">Bible translation</div>
+            <div className="sm mut">{tr.name}</div>
+          </div>
+          <span className="sm b" style={{ color: 'var(--tx)' }}>{tr.abbreviation} ›</span>
+        </button>
+
+        <button
+          type="button"
+          className="item"
+          style={{ padding: '14px 16px' }}
           onClick={() => setSheet('listening')}
-        />
-        <SettingsRow
-          icon={<Users size={18} />}
-          label="Together"
-          description="Share wells with a partner, family or small group"
-          value="Vaults"
-          chevron
+        >
+          <div className="grow">
+            <div className="t">Listening</div>
+            <div className="sm mut">Natural or phone voice, narration &amp; speed</div>
+          </div>
+          <span className="sm mut">Audio ›</span>
+        </button>
+
+        <button
+          type="button"
+          className="item"
+          style={{ padding: '14px 16px' }}
           onClick={() => setSheet('together')}
-        />
-        <SettingsRow
-          icon={<Volume2 size={18} />}
-          label="Reminders"
-          description="Daily Scripture, journeys, memorisation & reflection"
-          value="Schedule"
-          chevron
+        >
+          <div className="grow">
+            <div className="t">Together</div>
+            <div className="sm mut">Share wells with a partner, family or small group</div>
+          </div>
+          <span className="sm mut">Vaults ›</span>
+        </button>
+
+        <button
+          type="button"
+          className="item"
+          style={{ padding: '14px 16px' }}
           onClick={() => setSheet('reminders')}
-        />
-        <div className="settings-inline-toggle">
-          <ToggleSwitch
-            id="tapestry-gemini-toggle"
-            checked={geminiChoice === 'yes'}
-            onChange={setGeminiAllowed}
-            label="Google Gemini AI"
-            description="Allow sending passages & prompts to Gemini for AI features."
-          />
+        >
+          <div className="grow">
+            <div className="t">Reminders</div>
+            <div className="sm mut">Daily Scripture, journeys, memorisation &amp; reflection</div>
+          </div>
+          <span className="sm mut">Schedule ›</span>
+        </button>
+
+        <div className="row between" style={{ padding: '14px 16px', borderTop: '1px solid var(--line)' }}>
+          <div className="grow" style={{ paddingRight: 12 }}>
+            <div className="b" style={{ fontSize: 15 }}>Google Gemini AI</div>
+            <p className="sm mut" style={{ marginTop: 2 }}>
+              Allow sending passages &amp; prompts to Gemini for AI features.
+            </p>
+            <button
+              type="button"
+              className="link-btn sm"
+              style={{ minHeight: 32, marginTop: 4 }}
+              onClick={() => setSheet('aiPrivacy')}
+            >
+              Privacy details
+            </button>
+          </div>
+          <div className="pills" role="group" aria-label="Google Gemini AI">
+            <button
+              type="button"
+              className="pill"
+              aria-pressed={geminiChoice === 'yes'}
+              onClick={() => setGeminiAllowed(true)}
+            >
+              Allow
+            </button>
+            <button
+              type="button"
+              className="pill"
+              aria-pressed={geminiChoice !== 'yes'}
+              onClick={() => setGeminiAllowed(false)}
+            >
+              Off
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Offline & Admin */}
+      <div className="sec" style={{ padding: 0, overflow: 'hidden' }}>
+        <button
+          type="button"
+          className="item"
+          style={{ borderTop: 0, padding: '14px 16px' }}
+          onClick={() => setSheet('offline')}
+        >
+          <div className="grow">
+            <div className="t">Offline Scripture</div>
+            <div className="sm mut">
+              {downloaded ? `${tr.abbreviation} full Bible stored` : 'Passages kept automatically'}
+            </div>
+          </div>
+          <span className="sm mut">{have.toLocaleString()} verses ›</span>
+        </button>
+
+        {admin && (
           <button
             type="button"
-            className="link-btn settings-details-btn"
-            onClick={() => setSheet('aiPrivacy')}
-          >
-            <Shield size={14} aria-hidden="true" />
-            <span>Privacy details</span>
-          </button>
-        </div>
-      </SettingsSection>
-
-      {/* Zone 4: Offline Data, Admin & Session */}
-      <SettingsSection title="Offline & Session">
-        <SettingsRow
-          icon={<Download size={18} />}
-          label="Offline Scripture"
-          description={downloaded ? `${tr.abbreviation} full Bible stored` : 'Passages kept automatically'}
-          value={`${have.toLocaleString()} verses`}
-          chevron
-          onClick={() => setSheet('offline')}
-        />
-        {admin && (
-          <SettingsRow
-            icon={<Wrench size={18} />}
-            label="Owner setup"
-            description="Seed starter wells and Scripture translations"
-            value={setup === 'running' ? 'Loading…' : 'Admin'}
-            chevron
+            className="item"
+            style={{ padding: '14px 16px' }}
             onClick={() => setSheet('admin')}
-          />
+          >
+            <div className="grow">
+              <div className="t">Owner setup</div>
+              <div className="sm mut">Seed starter wells and Scripture translations</div>
+            </div>
+            <span className="sm mut">{setup === 'running' ? 'Loading…' : 'Admin ›'}</span>
+          </button>
         )}
-        {msg && (
-          <p role="status" className="sm mut">
-            {msg}
-          </p>
-        )}
-      </SettingsSection>
+      </div>
+
+      {msg && (
+        <p role="status" className="sm mut" style={{ marginTop: 10 }}>
+          {msg}
+        </p>
+      )}
 
       {supabase && user && (
-        <div className="settings-signout-wrap">
+        <div style={{ marginTop: 14 }}>
           <button
             type="button"
-            className="settings-pill-btn settings-pill-btn--signout wells-pressable"
+            className="btn"
+            style={{ width: '100%' }}
             onClick={() => void supabase?.auth.signOut()}
           >
             Sign out
@@ -277,11 +323,11 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </div>
       )}
 
-      {/* Modals / Sheets */}
+      {/* Sheets */}
       {sheet === 'plan' && (
         <Sheet label="Plan & billing" onClose={() => setSheet(null)}>
           <div className="stack">
-            <h2 className="sub">Plan & billing</h2>
+            <h2 className="sub">Plan &amp; billing</h2>
             <PlanSummary
               product="tapestry"
               info={planInfo}
@@ -408,17 +454,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
       {sheet === 'aiPrivacy' && (
         <Sheet label="AI privacy choice" onClose={() => setSheet(null)}>
           <div className="stack">
-            <div className="settings-sheet-head">
-              <Sparkles size={18} aria-hidden="true" />
-              <h2 className="sub">AI privacy choice</h2>
-            </div>
-            <ToggleSwitch
-              id="sheet-tapestry-gemini-toggle"
-              checked={geminiChoice === 'yes'}
-              onChange={setGeminiAllowed}
-              label="Allow Google Gemini on this device"
-              description="Toggle on or off anytime."
-            />
+            <h2 className="sub">AI privacy choice</h2>
             <AiPrivacyConsent userId={user?.user.id} />
           </div>
         </Sheet>
