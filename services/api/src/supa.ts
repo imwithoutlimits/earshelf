@@ -69,7 +69,7 @@ async function listPrefix(bucket: string, prefix: string, skip: string[] = []): 
 }
 
 /** Tables that carry a product column, shared by every app. */
-export const PRODUCT_TABLES = ['wells', 'playlists', 'audio_assets', 'playback_progress', 'bookmarks', 'highlights', 'notes', 'downloads', 'search_queries', 'recommendations', 'notifications', 'processing_jobs', 'ai_generations', 'user_preferences', 'usage_events', 'review_cards', 'xp_events', 'activity_days', 'listening_sessions', 'weekly_targets', 'badge_awards', 'weekly_insights', 'vault_comments', 'vault_items', 'vault_members', 'vaults', 'push_subscriptions', 'admin_user_seen'];
+export const PRODUCT_TABLES = ['wells', 'playlists', 'audio_assets', 'playback_progress', 'bookmarks', 'highlights', 'notes', 'downloads', 'search_queries', 'recommendations', 'notifications', 'processing_jobs', 'ai_generations', 'user_preferences', 'usage_events', 'review_cards', 'xp_events', 'activity_days', 'listening_sessions', 'weekly_targets', 'badge_awards', 'weekly_insights', 'vault_comments', 'vault_items', 'vault_members', 'vaults', 'push_subscriptions', 'admin_user_seen', 'research_projects', 'research_jobs', 'research_revisions', 'research_sources', 'research_claims'];
 /** Tables that only one app uses, so they are cleared only for that app. */
 const APP_ONLY_TABLES: Record<string, string[]> = { earshelf: ['documents', 'document_pronunciations', 'podcast_episodes', 'podcast_feeds'], tapestry: [] };
 
