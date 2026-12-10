@@ -125,7 +125,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
     const now = Date.now();
     const id = uid();
     await db.annotations.add({ id, docId, kind, blockId: u.blockId, utteranceIndex: i, text: u.text, body, createdAt: now, updatedAt: now });
-    void markLearningDay(kind === 'bookmark' ? 'bookmark' : kind === 'highlight' ? 'highlight' : 'note', now);
+    if (!doc.ephemeral) void markLearningDay(kind === 'bookmark' ? 'bookmark' : kind === 'highlight' ? 'highlight' : 'note', now);
     await queueSync(kind === 'bookmark' ? 'bookmarks' : kind === 'highlight' ? 'highlights' : 'notes', id);
   };
   const removeAnnotation = async (id: string) => { await db.annotations.update(id, { deletedAt: Date.now(), updatedAt: Date.now() }); await queueSync('annotations', id, 'delete'); };
@@ -192,6 +192,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
           <button className="icon-btn" onClick={onBack} aria-label="Back to library"><ArrowLeft size={22} /></button>
           <div className="reader-title" style={{ viewTransitionName: sharedTransitionName('document-title', docId) }}>
             <h1 className={look === 'light' ? '' : 'sr-only'}>{doc.title}</h1>
+            {doc.ephemeral && <span className="sample-badge">SAMPLE</span>}
             <p className="reader-label">{look === 'light' ? [doc.author, `${doc.durationMin} min`, MODE_LABELS[doc.readingMode].name].filter(Boolean).join(' · ') : chapter ? (look === 'dark' ? `Ch ${chapter.index} / ${chapter.total} · ${chapter.title}` : `Chapter ${chapter.index} · ${chapter.title}`) : [doc.author, `${doc.durationMin} min`].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="reader-mode-switch" role="group" aria-label="Listening and reading modes"><button type="button" className="reader-mode active" aria-pressed="true">Read</button><button type="button" className="reader-mode" onClick={onOpenPlayer}><Volume2 size={15} /> Listen</button></div>

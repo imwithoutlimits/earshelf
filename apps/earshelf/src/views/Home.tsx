@@ -18,10 +18,14 @@ import { QueueCard, RecoveryCard } from '../components/HomeCards';
 import { HelpSheet, type HelpAction } from '../components/HelpSheet';
 import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
+import { ensureSampleDocument, removeSampleDocument } from '../sample';
+
+let libraryEntrancePlayed = false;
 
 export function useLibrary() {
   return useLiveQuery(async () => {
-    const [docs, progress] = await Promise.all([db.docs.toArray(), db.progress.toArray()]);
+    const [allDocs, progress] = await Promise.all([db.docs.toArray(), db.progress.toArray()]);
+    const docs = allDocs.filter((doc) => !doc.ephemeral);
     const pm = new Map(progress.map((p) => [p.docId, p]));
     return docs.map((d) => ({ doc: d, progress: pm.get(d.id) })).sort((a, b) => (b.doc.lastPlayedAt ?? b.doc.createdAt) - (a.doc.lastPlayedAt ?? a.doc.createdAt));
   }, [], []);
@@ -277,6 +281,11 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const [helpAction, setHelpAction] = useState<HelpAction | null>(null);
   const [learningDocId, setLearningDocId] = useState('');
   const [note, setNote] = useState('');
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const playback = usePlayer();
+  const sampleDoc = useLiveQuery(() => db.docs.filter((doc) => doc.ephemeral === true).first(), [], undefined);
+  const animateLibrary = shown.length > 0 && !libraryEntrancePlayed;
+  useEffect(() => { if (shown.length > 0) libraryEntrancePlayed = true; }, [shown.length]);
   const selecting = selected !== null;
   useBackLayer(selecting, () => setSelected(null));
   const toggleSel = (id: string) => setSelected((cur) => { const n = new Set(cur ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -317,7 +326,15 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <p>{firstRunSeen ? 'Add a document and it will be ready to read or listen to, with your place saved on this device.' : 'Import a document. Listen. Pick up where you left off.'}</p>
           <button className="btn primary" onClick={() => { setFirstRunSeen(true); onImport(); }}><Plus size={18} /> {firstRunSeen ? 'Add a document' : 'Add your first document'}</button>
           {!firstRunSeen && <button className="link-btn" onClick={() => setFirstRunSeen(true)}>Continue without importing</button>}
-          {firstRunSeen && <div className="empty-import-options"><button className="btn" onClick={() => onImport('paste')}>Paste text</button><button className="btn" onClick={() => onImport('link')}>From a link</button><button className="btn" onClick={() => onImport('file')}>Scan a page</button></div>}
+          <div className="empty-import-options" aria-label="Other ways to begin">
+            <button className="link-btn" onClick={() => onImport('paste')}>Paste text</button>
+            <button className="link-btn" onClick={() => onImport('link')}>From a link</button>
+            <button className="link-btn" onClick={() => onImport('file')}>Scan a page</button>
+          </div>
+          <button className="sample-action" disabled={sampleLoading} onClick={() => { setSampleLoading(true); setFirstRunSeen(true); void ensureSampleDocument().then(onResume).catch(() => setNote('The sample could not be prepared. Please try again.')).finally(() => setSampleLoading(false)); }}>
+            {sampleLoading ? 'Preparing sample…' : sampleDoc ? 'Listen to the sample' : 'Try a 3-minute sample'}
+          </button>
+          {sampleDoc && <button className="link-btn sample-remove" onClick={() => { if (playback.documentId === sampleDoc.id) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void removeSampleDocument(); }}>Remove sample</button>}
         </div>
       ) : (
         <>
@@ -361,9 +378,9 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
             </div>
           )}
           {layout === 'list' ? (
-            <ul className="list-rows">{shown.map((it) => <Row key={it.doc.id} item={it} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}</ul>
+            <ul className={`list-rows${animateLibrary ? " wells-stagger" : ""}`}>{shown.map((it) => <Row key={it.doc.id} item={it} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}</ul>
           ) : (
-            <ul className={layout === 'grid' ? 'tiles grid' : 'tiles shelf'}>
+            <ul className={`${layout === 'grid' ? 'tiles grid' : 'tiles shelf'}${animateLibrary ? " wells-stagger" : ""}`}>
               {shown.map((it) => <Tile key={it.doc.id} item={it} layout={layout} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}
             </ul>
           )}

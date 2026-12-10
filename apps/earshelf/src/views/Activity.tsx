@@ -18,7 +18,7 @@ const LABEL = { bookmark: 'Bookmark', highlight: 'Highlight', note: 'Note' } as 
 async function exportAnnotations(format: 'md' | 'csv' | 'readwise') {
   const [anns, docs] = await Promise.all([db.annotations.filter((a) => !a.deletedAt).toArray(), db.docs.toArray()]);
   const byId = new Map(docs.map((d) => [d.id, d]));
-  const items: ExportItem[] = anns.map((a) => {
+  const items: ExportItem[] = anns.filter((a) => !a.docId.startsWith('sample-') && !byId.get(a.docId)?.ephemeral).map((a) => {
     const d = byId.get(a.docId);
     return { kind: a.kind, docTitle: d?.title ?? 'Deleted document', docAuthor: d?.author, section: d?.parsed.sections.find((s) => s.blockIds.includes(a.blockId))?.title, text: a.text, body: a.body, createdAt: a.createdAt };
   });

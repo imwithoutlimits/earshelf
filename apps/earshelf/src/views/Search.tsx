@@ -15,7 +15,7 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
   const user = useUser();
   const plan = usePlan();
   const caps = useCapabilities(!!user);
-  const docs = useLiveQuery(() => db.docs.toArray(), [], []);
+  const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<'words' | 'meaning' | 'ask'>('words');
