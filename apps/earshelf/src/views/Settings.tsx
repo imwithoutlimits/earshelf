@@ -1,6 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Lock, Trash2 } from 'lucide-react';
+import {
+  AudioLines,
+  BookOpen,
+  Cloud,
+  Cpu,
+  Database,
+  Headphones,
+  Languages,
+  Lock,
+  Mic,
+  Palette,
+  Podcast,
+  Shield,
+  Sparkles,
+  Trash2,
+  Users,
+  Volume2,
+} from 'lucide-react';
 import type { ReadingMode } from '@wells/core';
 import { minimumPlanFor } from '@wells/billing/src/plans.ts';
 import { db, deleteAllUserContent, uid } from '../db';
@@ -30,6 +47,7 @@ import {
   PlanSummary,
   openPlans,
   Select,
+  Sheet,
   SettingsSection,
   SettingsRow,
   SegmentedPill,
@@ -37,15 +55,26 @@ import {
 } from '@wells/ui';
 import { usePlanInfo } from '@wells/billing/src/react.tsx';
 
+type ActiveSheet =
+  | null
+  | 'plan'
+  | 'listening'
+  | 'readAloud'
+  | 'reminder'
+  | 'naturalVoices'
+  | 'soundscape'
+  | 'pronunciation'
+  | 'aiPrivacy'
+  | 'podcast'
+  | 'vaults';
+
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n > 1e8 ? 0 : 1)} MB`;
 const ago = (t?: number) =>
   !t ? 'never' : Date.now() - t < 60_000 ? 'just now' : `${Math.round((Date.now() - t) / 60_000)} min ago`;
 
-const AI_CONSENT_STORAGE_KEY = 'earshelf-gemini-consent';
-
 export function Settings() {
   const user = useUser();
-  usePlan();
+  const plan = usePlan();
   const planInfo = usePlanInfo(planStore);
   const sync = useSyncStatus();
   const pending = useLiveQuery(() => db.outbox.count(), [], 0);
@@ -62,15 +91,36 @@ export function Settings() {
   const [nCitations, setNCitations] = useSetting('narrCitations', '');
   const [nEquations, setNEquations] = useSetting('narrEquations', '');
   const [nTables, setNTables] = useSetting('narrTables', '');
+  const [ambientMode] = useSetting<string>('ambient', 'off');
+  const [pushEnabled] = useSetting<boolean>('pushEnabled', false);
 
-  const [geminiEnabled, setGeminiEnabled] = useState<boolean>(() => {
+  const consentKey = `earshelf-gemini-consent:${user?.user.id ?? 'device'}`;
+  const [geminiChoice, setGeminiChoice] = useState<string | null>(() => {
     try {
-      return localStorage.getItem(AI_CONSENT_STORAGE_KEY) === 'true';
+      return localStorage.getItem(consentKey);
     } catch {
-      return false;
+      return 'no';
     }
   });
+  useEffect(() => {
+    try {
+      setGeminiChoice(localStorage.getItem(consentKey));
+    } catch {
+      setGeminiChoice('no');
+    }
+  }, [consentKey]);
 
+  const setGeminiAllowed = (allowed: boolean) => {
+    const next = allowed ? 'yes' : 'no';
+    try {
+      localStorage.setItem(consentKey, next);
+    } catch {
+      // Ignore restricted storage
+    }
+    setGeminiChoice(next);
+  };
+
+  const [sheet, setSheet] = useState<ActiveSheet>(null);
   const prons = useLiveQuery(() => db.pron.toArray(), [], []);
   const [term, setTerm] = useState('');
   const [say, setSay] = useState('');
@@ -85,15 +135,6 @@ export function Settings() {
       setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 }),
     );
   }, [prons.length]);
-
-  const handleGeminiToggle = (next: boolean) => {
-    setGeminiEnabled(next);
-    try {
-      localStorage.setItem(AI_CONSENT_STORAGE_KEY, String(next));
-    } catch {
-      // Ignore storage write errors in restricted contexts
-    }
-  };
 
   const chooseProfile = (id: string) => {
     const p = VOICE_PROFILES.find((x) => x.id === id);
@@ -143,351 +184,232 @@ export function Settings() {
     }
   };
 
-  const themeOptions = THEMES.map((t) => ({
-    value: t.id,
-    label: t.label,
-  }));
+  const email = user?.user.email ?? 'Local device only';
+  const displayName =
+    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ??
+    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
+    (email.includes('@') ? email.split('@')[0] : 'Listener');
+  const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
 
   const syncStatusText =
     sync.state === 'syncing'
-      ? `Syncing…${pending > 0 ? ` · ${pending} ${pending === 1 ? 'change' : 'changes'} still waiting` : ''}`
+      ? `Syncing…${pending > 0 ? ` · ${pending} waiting` : ''}`
       : sync.state === 'offline'
-        ? 'Offline. Changes will sync when you reconnect.'
+        ? 'Offline · changes queue locally'
         : sync.state === 'error'
-          ? `Sync problem: ${sync.error}`
+          ? `Sync issue: ${sync.error}`
           : pending > 0
-            ? `Saved on this device · synced ${ago(sync.lastSyncedAt)} · ${pending} ${pending === 1 ? 'change' : 'changes'} waiting to sync`
-            : `Up to date · synced ${ago(sync.lastSyncedAt)}`;
+            ? `Saved locally · synced ${ago(sync.lastSyncedAt)} · ${pending} waiting`
+            : `Synced ${ago(sync.lastSyncedAt)}`;
+
+  const activeProfile = VOICE_PROFILES.find((p) => p.id === profile);
+  const readAloudOverrides = [nCitations, nEquations, nTables].filter(Boolean).length;
+  const planBadge = String(planInfo?.paidPlan ?? plan ?? 'free').toUpperCase();
 
   return (
-    <section className="page settings-page">
+    <section className="page settings-page wells-stagger">
       <header className="page-head">
-        <h1>Profile</h1>
+        <h1>You</h1>
       </header>
 
-      <SettingsSection title="Appearance" description="Switch the room look without leaving your place.">
-        <SegmentedPill
-          label="Theme"
-          value={theme}
-          options={themeOptions}
-          onChange={(nextTheme) => setTheme(nextTheme)}
-        />
-      </SettingsSection>
-
-      {supabase && (
-        <SettingsSection title="Account">
-          {user ? (
-            <>
-              <SettingsRow label={user.user.email ?? 'Signed in'} value={sync.state === 'syncing' ? 'Syncing' : undefined} />
-              <p className="hint" role="status">
-                {syncStatusText}
+      {/* Tier 1: Profile & Sanctuary Header */}
+      <div className="card stack settings-profile-card">
+        <div className="settings-identity">
+          <div className="settings-avatar" aria-hidden="true">
+            {monogram}
+          </div>
+          <div className="settings-identity-meta">
+            <div className="settings-identity-top">
+              <strong className="settings-identity-name">{displayName}</strong>
+              <span className="settings-plan-pill">{planBadge}</span>
+            </div>
+            <p className="hint settings-identity-sub">{email}</p>
+            {supabase && user && (
+              <p className="hint settings-identity-sync" role="status">
+                <Cloud size={14} aria-hidden="true" />
+                <span>{syncStatusText}</span>
               </p>
-              <div className="row-end">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void syncNow(true)}
-                  disabled={sync.state === 'syncing'}
-                >
-                  Sync now
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void signOut()}
-                  disabled={busy}
-                >
-                  Sign out
-                </button>
-              </div>
-            </>
+            )}
+          </div>
+        </div>
+
+        <div className="settings-header-actions">
+          {supabase && user ? (
+            <button
+              type="button"
+              className="btn wells-pressable"
+              onClick={() => void syncNow(true)}
+              disabled={sync.state === 'syncing'}
+            >
+              Sync now
+            </button>
           ) : (
-            <p className="hint">You are using earshelf on this device only. Sign in to sync.</p>
-          )}
-          {note && (
-            <p role="alert" className="error-text">
-              {note}
-            </p>
-          )}
-        </SettingsSection>
-      )}
-
-      <div className="card stack">
-        <h2 className="sub">Plan</h2>
-        <PlanSummary
-          product="earshelf"
-          info={planInfo}
-          signedIn={!!user}
-          onSeePlans={openPlans}
-          onManage={() =>
-            void openBillingPortal().catch((e) =>
-              setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
-            )
-          }
-          onSignIn={() => {
-            localStorage.removeItem('earshelf-local-only');
-            location.reload();
-          }}
-        />
-        {billNote && (
-          <p role="alert" className="error-text">
-            {billNote}
-          </p>
-        )}
-        <p className="hint">Your plan updates a moment after payment, once it is confirmed.</p>
-      </div>
-
-      <SettingsSection title="AI & Privacy" description="Binary consent for optional AI assistance.">
-        <ToggleSwitch
-          id="gemini-consent-switch"
-          checked={geminiEnabled}
-          onChange={handleGeminiToggle}
-          label="Allow Google Gemini for AI features"
-          description="Turn on to allow sending relevant text snippets to Gemini when you request AI help."
-        />
-        <AiPrivacyConsent userId={user?.user.id} />
-      </SettingsSection>
-
-      <PodcastCard />
-
-      <VaultsCard />
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">Listening</h2>
-        </summary>
-        <div className="settings-group-body stack">
-          <label className="field">
-            Voice style
-            <Select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
-              {VOICE_PROFILES.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {p.blurb}
-                </option>
-              ))}
-            </Select>
-            <span className="hint">
-              A style sets pace, pauses and reading mode. Choose the voice itself in Natural voices below.
-            </span>
-          </label>
-
-          <label className="field">
-            Speed: {rate}×
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.05}
-              value={rate}
-              onChange={(e) => chooseRate(Number(e.target.value))}
-            />
-          </label>
-
-          <ToggleSwitch
-            id="prepare-ahead-switch"
-            checked={ahead}
-            onChange={(nextAhead) => setAhead(nextAhead)}
-            label="Get the next parts ready while I listen"
-            description="Prepares a few upcoming parts locally (up to ~120 MB) so playback stays smooth. Turn off to save mobile data."
-          />
-
-          <label className="field">
-            Device voice (used when a natural voice is off)
-            <Select
-              value={voiceURI ?? ''}
-              onChange={(e) => {
-                const v = e.target.value || null;
-                setVoiceURI(v);
-                player.setVoice(v);
+            <button
+              type="button"
+              className="btn wells-pressable"
+              onClick={() => {
+                localStorage.removeItem('earshelf-local-only');
+                location.reload();
               }}
             >
-              <option value="">Device default</option>
-              {voices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-
-          <label className="field">
-            Pause length: {Math.round(pause * 100)}%
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.1}
-              value={pause}
-              onChange={(e) => setPause(Number(e.target.value))}
-            />
-          </label>
-
-          <label className="field">
-            Default reading mode
-            <Select value={mode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
-              {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => (
-                <option key={m} value={m}>
-                  {MODE_LABELS[m].name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-      </details>
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">What gets read aloud</h2>
-        </summary>
-        <div className="settings-group-body stack">
-          <p className="hint">
-            These choices sit on top of the reading mode. Leave them on &ldquo;Follow the reading mode&rdquo; to let each mode decide.
-          </p>
-          <label className="field">
-            Citations like [3] or (Smith, 2020)
-            <Select value={nCitations} onChange={(e) => setNCitations(e.target.value)}>
-              <option value="">Follow the reading mode</option>
-              <option value="skip">Skip them</option>
-              <option value="author-year">Read author and year</option>
-              <option value="full">Read them in full</option>
-            </Select>
-          </label>
-          <label className="field">
-            Equations
-            <Select value={nEquations} onChange={(e) => setNEquations(e.target.value)}>
-              <option value="">Follow the reading mode</option>
-              <option value="off">Skip them</option>
-              <option value="symbols">Say them in words</option>
-            </Select>
-            <span className="hint">Works on formulas written in LaTeX between dollar signs, such as $x^2$.</span>
-          </label>
-          <label className="field">
-            Tables
-            <Select value={nTables} onChange={(e) => setNTables(e.target.value)}>
-              <option value="">Follow the reading mode</option>
-              <option value="skip">Skip them</option>
-              <option value="announce">Just say there is a table</option>
-              <option value="read">Read the rows</option>
-            </Select>
-          </label>
-        </div>
-      </details>
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">Reminder</h2>
-        </summary>
-        <div className="settings-group-body">
-          <Reminders />
-        </div>
-      </details>
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">Natural voices</h2>
-        </summary>
-        <div className="settings-group-body">
-          <NaturalVoice />
-        </div>
-      </details>
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">Soundscape</h2>
-        </summary>
-        <div className="settings-group-body">
-          <SoundscapeControls />
-        </div>
-      </details>
-
-      <details className="card stack settings-group">
-        <summary className="settings-group-summary">
-          <h2 className="sub">Pronunciation</h2>
-        </summary>
-        <div className="settings-group-body stack">
-          {!canPron ? (
-            <p className="locked">
-              <Lock size={16} /> Custom pronunciations are included with {minimumPlanFor('pronunciation')}.
-            </p>
-          ) : (
-            <>
-              <form
-                className="stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!term.trim() || !say.trim()) return;
-                  void db.pron.add({ id: uid(), term: term.trim(), say: say.trim() });
-                  setTerm('');
-                  setSay('');
-                }}
-              >
-                <label className="field">
-                  Written as
-                  <input
-                    className="text-input"
-                    value={term}
-                    onChange={(e) => setTerm(e.target.value)}
-                    placeholder="e.g. NASA"
-                  />
-                </label>
-                <label className="field">
-                  Say it as
-                  <input
-                    className="text-input"
-                    value={say}
-                    onChange={(e) => setSay(e.target.value)}
-                    placeholder="e.g. nassa"
-                  />
-                </label>
-                <div className="row-end">
-                  <button
-                    className="btn primary"
-                    type="submit"
-                    disabled={!term.trim() || !say.trim()}
-                  >
-                    Add pronunciation
-                  </button>
-                </div>
-              </form>
-              {prons.length === 0 ? (
-                <p className="hint">No custom pronunciations yet.</p>
-              ) : (
-                <ul className="check-list">
-                  {prons.map((p) => (
-                    <li key={p.id}>
-                      <span>
-                        {p.term} → {p.say}
-                      </span>
-                      <button
-                        type="button"
-                        className="icon-btn small"
-                        aria-label={`Remove ${p.term}`}
-                        onClick={() => void db.pron.delete(p.id)}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
+              Sign in to sync
+            </button>
           )}
-        </div>
-      </details>
-
-      <div className="card stack">
-        <h2 className="sub">Your data</h2>
-        <p>
-          {usage
-            ? `${mb(usage.used)} used on this device${usage.quota ? ` of about ${mb(usage.quota)} available` : ''}.`
-            : 'Storage use is not available in this browser.'}
-        </p>
-        {!confirm ? (
-          <button type="button" className="btn danger" onClick={() => setConfirm(true)}>
-            <Trash2 size={16} /> Delete all my content
+          <button
+            type="button"
+            className="btn wells-pressable"
+            onClick={() => setSheet('plan')}
+          >
+            Plan & billing
           </button>
+        </div>
+
+        {note && supabase && (
+          <p role="alert" className="error-text">
+            {note}
+          </p>
+        )}
+      </div>
+
+      {/* Tier 2: Atmosphere / Theme Selector */}
+      <SettingsSection title="Appearance" description="Choose the room look for your listening space.">
+        <div className="settings-theme-row">
+          <span className="settings-theme-label">
+            <Palette size={18} aria-hidden="true" />
+            <span>Look</span>
+          </span>
+          <SegmentedPill
+            label="Theme"
+            value={theme}
+            options={THEMES.map((t) => ({ value: t.id, label: t.label }))}
+            onChange={(next) => setTheme(next)}
+          />
+        </div>
+      </SettingsSection>
+
+      {/* Tier 3A: Listening & Voice */}
+      <SettingsSection title="Listening & Voice">
+        <SettingsRow
+          icon={<Headphones size={18} />}
+          label="Listening & playback"
+          description={activeProfile ? activeProfile.name : 'Pace, pauses & reading mode'}
+          value={`${rate}× · ${MODE_LABELS[mode]?.name ?? mode}`}
+          chevron
+          onClick={() => setSheet('listening')}
+        />
+        <SettingsRow
+          icon={<Mic size={18} />}
+          label="Natural voices"
+          description="Server voice engine & sample preview"
+          value={ahead ? 'Pre-fetch on' : 'Data saver'}
+          chevron
+          onClick={() => setSheet('naturalVoices')}
+        />
+        <SettingsRow
+          icon={<AudioLines size={18} />}
+          label="Soundscape"
+          description="Ambient layer while reading"
+          value={ambientMode === 'off' ? 'Off' : ambientMode}
+          chevron
+          onClick={() => setSheet('soundscape')}
+        />
+        <SettingsRow
+          icon={<BookOpen size={18} />}
+          label="What gets read aloud"
+          description="Citations, equations & tables"
+          value={readAloudOverrides > 0 ? `${readAloudOverrides} custom` : 'Follow mode'}
+          chevron
+          onClick={() => setSheet('readAloud')}
+        />
+        <SettingsRow
+          icon={<Languages size={18} />}
+          label="Pronunciation"
+          description="Custom word overrides"
+          value={canPron ? `${prons.length} saved` : minimumPlanFor('pronunciation')}
+          chevron
+          onClick={() => setSheet('pronunciation')}
+        />
+      </SettingsSection>
+
+      {/* Tier 3B: Circles, Rhythm & AI Privacy */}
+      <SettingsSection title="Library, Rhythm & AI">
+        <SettingsRow
+          icon={<Podcast size={18} />}
+          label="Private podcast feed"
+          description="Follow finished audio in a podcast app"
+          value="Feed"
+          chevron
+          onClick={() => setSheet('podcast')}
+        />
+        <SettingsRow
+          icon={<Users size={18} />}
+          label="Shared vaults"
+          description="Articles and notes with a partner or group"
+          value="Vaults"
+          chevron
+          onClick={() => setSheet('vaults')}
+        />
+        <SettingsRow
+          icon={<Volume2 size={18} />}
+          label="Listening reminders"
+          description="Daily read, midday nudge & streak check"
+          value={pushEnabled ? 'On' : 'Off'}
+          chevron
+          onClick={() => setSheet('reminder')}
+        />
+        <div className="settings-inline-toggle">
+          <ToggleSwitch
+            id="you-gemini-toggle"
+            checked={geminiChoice === 'yes'}
+            onChange={setGeminiAllowed}
+            label="Google Gemini AI"
+            description="Allow sending excerpts to Gemini for AI features."
+          />
+          <button
+            type="button"
+            className="link-btn settings-details-btn"
+            onClick={() => setSheet('aiPrivacy')}
+          >
+            <Shield size={14} aria-hidden="true" />
+            <span>Privacy details</span>
+          </button>
+        </div>
+      </SettingsSection>
+
+      {/* Tier 4: Data & Account Footer */}
+      <SettingsSection title="Your Data & Session">
+        <SettingsRow
+          icon={<Database size={18} />}
+          label="Device storage"
+          value={
+            usage
+              ? `${mb(usage.used)}${usage.quota ? ` / ${mb(usage.quota)}` : ''}`
+              : 'Unavailable'
+          }
+        />
+
+        {!confirm ? (
+          <div className="settings-footer-actions">
+            <button
+              type="button"
+              className="btn danger wells-pressable"
+              onClick={() => setConfirm(true)}
+            >
+              <Trash2 size={16} /> Delete all my content
+            </button>
+            {supabase && user && (
+              <button
+                type="button"
+                className="btn wells-pressable"
+                disabled={busy}
+                onClick={() => void signOut()}
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         ) : (
-          <div className="error-box">
+          <div className="error-box stack">
             <p>
               {user
                 ? 'This permanently deletes every document, note, highlight, well, setting and generated audio from your account and this device. Your account and billing stay.'
@@ -509,12 +431,296 @@ export function Settings() {
             </div>
           </div>
         )}
+
         {note && !supabase && (
           <p role="alert" className="error-text">
             {note}
           </p>
         )}
-      </div>
+      </SettingsSection>
+
+      {/* Modals / Sheets for Deep Settings */}
+      {sheet === 'plan' && (
+        <Sheet label="Plan & billing" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Plan & billing</h2>
+            <PlanSummary
+              product="earshelf"
+              info={planInfo}
+              signedIn={!!user}
+              onSeePlans={() => {
+                setSheet(null);
+                openPlans();
+              }}
+              onManage={() =>
+                void openBillingPortal().catch((e) =>
+                  setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
+                )
+              }
+              onSignIn={() => {
+                localStorage.removeItem('earshelf-local-only');
+                location.reload();
+              }}
+            />
+            {billNote && (
+              <p role="alert" className="error-text">
+                {billNote}
+              </p>
+            )}
+            <p className="hint">Your plan updates a moment after payment, once it is confirmed.</p>
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'listening' && (
+        <Sheet label="Listening & playback" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Listening & playback</h2>
+            <label className="field">
+              Voice style
+              <Select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
+                {VOICE_PROFILES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — {p.blurb}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="field">
+              Speed: {rate}×
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={rate}
+                onChange={(e) => chooseRate(Number(e.target.value))}
+              />
+            </label>
+            <ToggleSwitch
+              id="sheet-prepare-ahead"
+              checked={ahead}
+              onChange={(nextAhead) => setAhead(nextAhead)}
+              label="Get the next parts ready while I listen"
+              description="Keeps a few upcoming parts on this device (up to ~120 MB). Turn off to save mobile data."
+            />
+            <label className="field">
+              Device voice (used when a natural voice is off)
+              <Select
+                value={voiceURI ?? ''}
+                onChange={(e) => {
+                  const v = e.target.value || null;
+                  setVoiceURI(v);
+                  player.setVoice(v);
+                }}
+              >
+                <option value="">Device default</option>
+                {voices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="field">
+              Pause length: {Math.round(pause * 100)}%
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={pause}
+                onChange={(e) => setPause(Number(e.target.value))}
+              />
+            </label>
+            <label className="field">
+              Default reading mode
+              <Select value={mode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
+                {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => (
+                  <option key={m} value={m}>
+                    {MODE_LABELS[m].name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'readAloud' && (
+        <Sheet label="What gets read aloud" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">What gets read aloud</h2>
+            <p className="hint">
+              These choices sit on top of the reading mode. Leave them on &ldquo;Follow the reading mode&rdquo; to let each mode decide.
+            </p>
+            <label className="field">
+              Citations like [3] or (Smith, 2020)
+              <Select value={nCitations} onChange={(e) => setNCitations(e.target.value)}>
+                <option value="">Follow the reading mode</option>
+                <option value="skip">Skip them</option>
+                <option value="author-year">Read author and year</option>
+                <option value="full">Read them in full</option>
+              </Select>
+            </label>
+            <label className="field">
+              Equations
+              <Select value={nEquations} onChange={(e) => setNEquations(e.target.value)}>
+                <option value="">Follow the reading mode</option>
+                <option value="off">Skip them</option>
+                <option value="symbols">Say them in words</option>
+              </Select>
+              <span className="hint">Works on formulas written in LaTeX between dollar signs, such as $x^2$.</span>
+            </label>
+            <label className="field">
+              Tables
+              <Select value={nTables} onChange={(e) => setNTables(e.target.value)}>
+                <option value="">Follow the reading mode</option>
+                <option value="skip">Skip them</option>
+                <option value="announce">Just say there is a table</option>
+                <option value="read">Read the rows</option>
+              </Select>
+            </label>
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'reminder' && (
+        <Sheet label="Listening reminders" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Reminder</h2>
+            <Reminders />
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'naturalVoices' && (
+        <Sheet label="Natural voices" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Natural voices</h2>
+            <NaturalVoice />
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'soundscape' && (
+        <Sheet label="Soundscape" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Soundscape</h2>
+            <SoundscapeControls />
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'pronunciation' && (
+        <Sheet label="Pronunciation" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <h2 className="sub">Pronunciation</h2>
+            {!canPron ? (
+              <p className="locked">
+                <Lock size={16} /> Custom pronunciations are included with {minimumPlanFor('pronunciation')}.
+              </p>
+            ) : (
+              <>
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!term.trim() || !say.trim()) return;
+                    void db.pron.add({ id: uid(), term: term.trim(), say: say.trim() });
+                    setTerm('');
+                    setSay('');
+                  }}
+                >
+                  <label className="field">
+                    Written as
+                    <input
+                      className="text-input"
+                      value={term}
+                      onChange={(e) => setTerm(e.target.value)}
+                      placeholder="e.g. NASA"
+                    />
+                  </label>
+                  <label className="field">
+                    Say it as
+                    <input
+                      className="text-input"
+                      value={say}
+                      onChange={(e) => setSay(e.target.value)}
+                      placeholder="e.g. nassa"
+                    />
+                  </label>
+                  <div className="row-end">
+                    <button
+                      className="btn primary"
+                      type="submit"
+                      disabled={!term.trim() || !say.trim()}
+                    >
+                      Add pronunciation
+                    </button>
+                  </div>
+                </form>
+                {prons.length === 0 ? (
+                  <p className="hint">No custom pronunciations yet.</p>
+                ) : (
+                  <ul className="check-list">
+                    {prons.map((p) => (
+                      <li key={p.id}>
+                        <span>
+                          {p.term} → {p.say}
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          aria-label={`Remove ${p.term}`}
+                          onClick={() => void db.pron.delete(p.id)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'aiPrivacy' && (
+        <Sheet label="AI privacy choice" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <div className="settings-sheet-head">
+              <Sparkles size={18} aria-hidden="true" />
+              <h2 className="sub">AI privacy choice</h2>
+            </div>
+            <ToggleSwitch
+              id="sheet-gemini-toggle"
+              checked={geminiChoice === 'yes'}
+              onChange={setGeminiAllowed}
+              label="Allow Google Gemini on this device"
+              description="Toggle on or off anytime."
+            />
+            <AiPrivacyConsent userId={user?.user.id} />
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'podcast' && (
+        <Sheet label="Private podcast feed" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <PodcastCard />
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'vaults' && (
+        <Sheet label="Shared vaults" onClose={() => setSheet(null)}>
+          <div className="stack">
+            <VaultsCard />
+          </div>
+        </Sheet>
+      )}
     </section>
   );
-}
+                                              }
