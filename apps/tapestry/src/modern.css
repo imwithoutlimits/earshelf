@@ -105,3 +105,16 @@ body { font-size: var(--text-body); }
 :root[data-app="tapestry"]:has(.mini) { --mini-player-h: 64px; }
 .screen { padding-bottom: var(--content-pad-bottom); }
 .toast { bottom: var(--toast-offset); }
+
+/* Wells Phase 2: calm onboarding and reflection entry. */
+.tapestry-onboarding h2 { margin: 4px 0 8px; }
+.tapestry-onboarding > .mut { max-width: 38ch; }
+.tapestry-onboarding .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.tapestry-onboarding .pill { min-height: 42px; }
+.well-empty { margin: 18px 0 4px; padding: 22px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surf); }
+.well-empty h2 { font: 500 1.35rem/1.2 var(--s); margin: 0 0 6px; }
+.well-empty p { max-width: 36ch; margin: 0 0 14px; }
+.tapestry-reflection { transition: background 240ms ease-out, border-color 240ms ease-out; }
+.tapestry-reflection.is-writing { border-color: var(--acc); }
+.tapestry-reflection .ta { width: 100%; min-height: 112px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .tapestry-reflection { transition: none; } }
