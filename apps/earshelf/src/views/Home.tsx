@@ -20,7 +20,6 @@ import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 import { ensureSampleDocument, removeSampleDocument } from '../sample';
 
-let libraryEntrancePlayed = false;
 
 export function useLibrary() {
   return useLiveQuery(async () => {
@@ -284,8 +283,6 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const [sampleLoading, setSampleLoading] = useState(false);
   const playback = usePlayer();
   const sampleDoc = useLiveQuery(() => db.docs.filter((doc) => doc.ephemeral === true).first(), [], undefined);
-  const animateLibrary = shown.length > 0 && !libraryEntrancePlayed;
-  useEffect(() => { if (shown.length > 0) libraryEntrancePlayed = true; }, [shown.length]);
   const selecting = selected !== null;
   useBackLayer(selecting, () => setSelected(null));
   const toggleSel = (id: string) => setSelected((cur) => { const n = new Set(cur ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -296,6 +293,10 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const tags = useMemo(() => tagCounts(lib.map((l) => l.doc)), [lib]);
   const activeTag = canTags && tagFilter && tags.some((t) => t.tag === tagFilter) ? tagFilter : null; // a tag nobody uses any more clears itself
   const shown = activeTag ? lib.filter((l) => l.doc.tags.includes(activeTag)) : lib;
+  // Animate the populated library only on its first mount, not on play/pause or layout changes.
+  const libraryEntrancePlayed = useRef(false);
+  const animateLibrary = shown.length > 0 && !libraryEntrancePlayed.current;
+  useEffect(() => { if (shown.length > 0) libraryEntrancePlayed.current = true; }, [shown.length]);
   const resume = lib.find((l) => l.progress && !l.progress.completed && l.progress.index > 0);
   const usage = checkUsage(plan, 'documents', lib.length);
   const limited = usage.limit >= 0; // a negative limit means unlimited
