@@ -10,104 +10,6 @@
   gap: var(--space-1, 4px);
 }
 
-.settings-profile-card {
-  gap: var(--space-4, 16px);
-}
-
-.settings-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3, 12px);
-}
-
-.settings-avatar {
-  width: 56px;
-  height: 56px;
-  flex-shrink: 0;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--accent, var(--color-accent));
-  color: var(--on-accent, var(--color-on-accent));
-  display: grid;
-  place-items: center;
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 700;
-}
-
-.settings-identity-meta {
-  min-width: 0;
-  flex: 1;
-}
-
-.settings-identity-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  flex-wrap: wrap;
-}
-
-.settings-identity-name {
-  font-size: var(--text-title, 1.25rem);
-  line-height: var(--leading-heading, 1.2);
-}
-
-.settings-plan-pill {
-  font-size: var(--text-label, 0.75rem);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--raised-2, var(--color-surface-muted));
-  color: var(--accent, var(--color-accent));
-}
-
-.settings-identity-sync {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.settings-header-actions,
-.settings-footer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2, 8px);
-}
-
-.settings-theme-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3, 12px);
-}
-
-.settings-theme-label,
-.settings-sheet-head {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2, 8px);
-  font-weight: 600;
-}
-
-.settings-inline-toggle {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2, 8px);
-  padding-top: var(--space-2, 8px);
-  border-top: 1px solid var(--rule, var(--color-border));
-}
-
-.settings-details-btn {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 0;
-}
-
-
 .ui-settings-row {
   display: flex;
   align-items: center;
@@ -249,6 +151,104 @@
 
 .ui-switch.is-on .ui-switch-thumb {
   transform: translateX(20px);
+}
+
+/* Four-zone Profile / Settings layout */
+.settings-profile-card {
+  gap: var(--space-4, 16px);
+}
+
+.settings-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+}
+
+.settings-avatar {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--accent, var(--color-accent));
+  color: var(--on-accent, var(--color-on-accent));
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.settings-identity-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-identity-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  flex-wrap: wrap;
+}
+
+.settings-identity-name {
+  font-size: var(--text-title, 1.25rem);
+  line-height: var(--leading-heading, 1.2);
+}
+
+.settings-plan-pill {
+  font-size: var(--text-label, 0.75rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--raised-2, var(--color-surface-muted));
+  color: var(--accent, var(--color-accent));
+}
+
+.settings-identity-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.settings-header-actions,
+.settings-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.settings-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+}
+
+.settings-theme-label,
+.settings-sheet-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  font-weight: 600;
+}
+
+.settings-inline-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  padding-top: var(--space-2, 8px);
+  border-top: 1px solid var(--rule, var(--color-border));
+}
+
+.settings-details-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
