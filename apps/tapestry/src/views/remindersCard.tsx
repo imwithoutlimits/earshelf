@@ -1,6 +1,6 @@
 import { REMINDER_COPY, REMINDER_CATEGORIES, type ReminderCategory, type ReminderPrefs } from '@wells/core';
 import { deviceZone, saveReminderPrefs, useReminderPrefs } from '../reminders';
-
+import { Select } from '@wells/ui';
 const LABEL: Record<ReminderCategory, [string, string]> = {
   daily: ['Daily Scripture', 'A quiet moment with Scripture.'],
   journey: ['Journey step', 'The next step of a journey you are on.'],
@@ -51,7 +51,7 @@ export function RemindersCard() {
             <input className="input" type="time" aria-label="Quiet until" value={p.quietUntil} onChange={(e) => e.target.value && save({ ...p, quietUntil: e.target.value })} style={{ maxWidth: 130, minHeight: 40 }} />
           </div>
           <label className="field-sm"><span className="label">Most reminders in a day</span>
-            <select value={p.maxPerDay} onChange={(e) => save({ ...p, maxPerDay: Number(e.target.value) })} aria-label="Most reminders in a day">{[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+            <Select value={p.maxPerDay} onChange={(e) => save({ ...p, maxPerDay: Number(e.target.value) })} aria-label="Most reminders in a day">{[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</Select>
           </label>
           <p className="sm mut" style={{ marginTop: 6 }}>Time zone: {p.tz === 'UTC' ? deviceZone() : p.tz}. {p.tz !== 'UTC' && p.tz !== deviceZone() && <button type="button" className="link-btn" style={{ minHeight: 0 }} onClick={() => save({ ...p, tz: deviceZone() })}>Use this device’s</button>}</p>
           <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>

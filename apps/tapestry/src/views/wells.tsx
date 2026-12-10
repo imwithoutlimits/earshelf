@@ -34,6 +34,9 @@ export function Wells() {
   );
   const info = (id: string) => { const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: Math.max(1, Math.round((its.length * 24) / 60)) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
   const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
+  // A pinned well is shown once, in Pinned at the top, and leaves the lists below. While choosing wells to act on, every well stays in the list so it can be ticked.
+  const yours = sel ? mine : mine.filter((w) => !isPinned(w.id));
+  const starters = STARTER_WELLS.filter((w) => !isPinned(w.id));
   return (
     <div className="screen">
       {sel ? (
@@ -42,14 +45,14 @@ export function Wells() {
         <div className="row between"><h1 className="h1">Wells</h1><span className="row" style={{ gap: 8 }}>{mine.length > 0 && <button className="btn" onClick={() => setSel(new Set())}>Select</button>}<button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></span></div>
       )}
       {!sel && duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
-      {pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div>{pinnedRows}</>}
-      <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>
+      {!sel && pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div>{pinnedRows}</>}
+      {(yours.length > 0 || mine.length === 0) && <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>}
       {mine.length === 0 && <p className="mut sec">No wells of your own yet. Save a passage from search, copy a starter well, or make one from a feeling.</p>}
-      {sel && mine.map((w) => { const on = sel.has(w.id); const n = items.filter((i) => i.wellId === w.id).length; return <button key={w.id} className="item" aria-pressed={on} style={{ width: '100%', textAlign: 'left', alignItems: 'center', outline: on ? '2px solid var(--acc)' : 'none' }} onClick={() => setSel((c) => { const x = new Set(c); if (x.has(w.id)) x.delete(w.id); else x.add(w.id); return x; })}><input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden style={{ width: 22, height: 22 }} /><div className="grow"><div className="well-name">{w.name}</div><div className="sm mut">{n} passages</div></div></button>; })}
-      {!sel && mine.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, Math.max(1, Math.round((its.length * 24) / 60)), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
+      {sel && yours.map((w) => { const on = sel.has(w.id); const n = items.filter((i) => i.wellId === w.id).length; return <button key={w.id} className="item" aria-pressed={on} style={{ width: '100%', textAlign: 'left', alignItems: 'center', outline: on ? '2px solid var(--acc)' : 'none' }} onClick={() => setSel((c) => { const x = new Set(c); if (x.has(w.id)) x.delete(w.id); else x.add(w.id); return x; })}><input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden style={{ width: 22, height: 22 }} /><div className="grow"><div className="well-name">{w.name}</div><div className="sm mut">{n} passages</div></div></button>; })}
+      {!sel && yours.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, Math.max(1, Math.round((its.length * 24) / 60)), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
       <div className="sec row"><div className="grow"><div className="sm tx b">Suggested by AI</div><div className="well-name">Make a well from a feeling</div><div className="sm mut">Describe what you need. You review every passage.</div></div><button className="btn primary" onClick={() => setDraft(true)}>Start</button></div>
-      <div className="label" style={{ margin: '18px 0 4px' }}>Starter wells</div>
-      {STARTER_WELLS.map((w) => row(w.id, w.name, w.items.length, estimateMinutes(w), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id))}
+      {starters.length > 0 && <div className="label" style={{ margin: '18px 0 4px' }}>Starter wells</div>}
+      {starters.map((w) => row(w.id, w.name, w.items.length, estimateMinutes(w), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id))}
       {draft && <DraftSheet onClose={() => setDraft(false)} />}
     </div>
   );

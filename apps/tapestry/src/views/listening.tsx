@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DRAMATIZED_NOTE, NARRATION_TRANSLATIONS } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { openPlans } from '@wells/ui';
+import { openPlans, Select } from '@wells/ui';
 import { useUser } from '@wells/auth';
 import { api } from '../api';
 import { SPEEDS, player, saveVoicePrefs, sharedAudio, unlockAudio, usePlayer, usePrefs } from '../audio';
@@ -63,16 +63,16 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
         {(plan !== 'free' ? engines : engines.filter((e) => e.id === 'kokoro')).length > 1 && (
           <label className="field-sm"><span className="label">Voice model</span>
-            <select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
+            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
               {engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-            </select>
+            </Select>
           </label>
         )}
         <label className="field-sm"><span className="label">Voice</span>
-          <select value={prefs.voice} onChange={(e) => void saveVoicePrefs({ voice: e.target.value })} aria-label="Voice">
+          <Select value={prefs.voice} onChange={(e) => void saveVoicePrefs({ voice: e.target.value })} aria-label="Voice">
             <option value="">Automatic</option>
             {(voices ?? []).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
+          </Select>
         </label>
         {voiceErr && <p className="sm mut" style={{ marginTop: 6 }}>{voiceErr}</p>}
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>In a dramatized reading the voice you pick is the narrator.</p>}

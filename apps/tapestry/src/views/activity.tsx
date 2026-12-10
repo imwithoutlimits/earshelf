@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BADGES, analytics, dayIndex, localDay, type ProductActivityEvent } from '@wells/activity';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -13,6 +13,7 @@ import { BadgeArt, PlayGlyph, UpgradeNote, Weave } from '../ui';
 import { useNav } from '../nav';
 import { wellView, progressOf } from '../data';
 import { queueFor } from './home';
+import { timelineEntry, type TimelineItem } from '../timeline';
 
 type LocalSummary = Awaited<ReturnType<typeof summary>>;
 type DayEvent = { day: string; kind: string; amount: number };
@@ -20,11 +21,23 @@ type ActivitySnapshot = Omit<LocalSummary, 'weekEvents' | 'insight'> & {
   weekEvents: DayEvent[]; activityEvents: DayEvent[]; timeline: ProductActivityEvent[];
   newBadges: string[]; insight: { text: string; source: string; label?: string }; badgeCatalog?: typeof BADGES;
 };
-type TimelineItem = { id: string; eventName: string; occurredAt: string; localDate: string; entityId?: string; properties?: Record<string, string | number | boolean | null> };
 type TimelineFilter = 'all' | 'scripture' | 'journeys' | 'memorisation' | 'listening' | 'milestones';
 
 const KIND: Record<string, string> = { save_passage: 'Saved passages', add_to_well: 'Added to Wells', create_well: 'Created Wells', order_well: 'Organised Wells', write_note: 'Created notes', listen_day: 'Listening days' };
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+/** One timeline entry, or null when it cannot be shown. One damaged record must never take the whole Activity tab down (see ../timeline). */
+const entry = (id: unknown, eventName: unknown, at: unknown, localDate: unknown, entityId?: unknown, properties?: TimelineItem['properties']) => timelineEntry((ms) => localDay(ms, tz()), id, eventName, at, localDate, entityId, properties);
+/** The cloud snapshot is only used when it has every part this screen reads; otherwise the on-device summary is shown. */
+const usableSnapshot = (x: unknown): x is ActivitySnapshot => {
+  const o = x as Partial<ActivitySnapshot> | null | undefined;
+  return !!o && typeof o === 'object' && !!o.thread && !!o.weekly && !!o.xp && !!o.badges && Array.isArray(o.badges.earned) && Array.isArray(o.weekEvents) && !!o.insight;
+};
+/** If the timeline ever fails to draw, only the timeline gives way, not the whole tab. */
+class TimelineGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <p className="sm mut" role="status" style={{ marginTop: 12 }}>Your timeline could not be shown right now. Your activity is safe.</p> : this.props.children; }
+}
 const eventCategory = (name: string): TimelineFilter => {
   if (name.startsWith('journey_')) return 'journeys';
   if (name === 'memorisation_reviewed') return 'memorisation';
@@ -63,7 +76,7 @@ export function Activity() {
   const [remoteLoading, setRemoteLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [filter, setFilter] = useState<TimelineFilter>('all');
-  const s = remote ?? local;
+  const s = usableSnapshot(remote) ? remote : local;
 
   useEffect(() => {
     let live = true, running = false;
@@ -98,33 +111,24 @@ export function Activity() {
 
   const localTimeline = useMemo<TimelineItem[]>(() => {
     const out: TimelineItem[] = [];
+    const add = (e: TimelineItem | null) => { if (e) out.push(e); };
     const xpNames: Record<string, string> = { save_passage: 'passage_saved', add_to_well: 'passage_added_to_well', create_well: 'well_created', order_well: 'well_ordered', write_note: 'note_created', listen_day: 'listening_day' };
-    for (const e of events) if (xpNames[e.kind]) out.push({ id: `local-xp-${e.id}`, eventName: xpNames[e.kind], occurredAt: new Date(e.at).toISOString(), localDate: e.day, entityId: e.ref || undefined, properties: { amount: e.amount, kind: e.kind } });
-    for (const l of listens) out.push({ id: `local-listen-${l.id}`, eventName: 'listening_session', occurredAt: new Date(l.at).toISOString(), localDate: l.day, properties: { seconds: l.seconds, minutes: Math.round(l.seconds / 60) } });
-    for (const m of memoRows) {
-  const reps = m.reps ?? 0;
-  if (reps > 0) {
-    out.push({
-      id: `local-memo-${m.ref}-${m.updatedAt}`,
-      eventName: 'memorisation_reviewed',
-      occurredAt: new Date(m.updatedAt).toISOString(),
-      localDate: localDay(m.updatedAt, tz()),
-      entityId: m.ref,
-      properties: { count: reps }
-    });
-  }
-    }
+    for (const e of events) if (xpNames[e.kind]) add(entry(`local-xp-${e.id}`, xpNames[e.kind], e.at, e.day, e.ref || undefined, { amount: e.amount, kind: e.kind }));
+    for (const l of listens) add(entry(`local-listen-${l.id}`, 'listening_session', l.at, l.day, undefined, { seconds: l.seconds, minutes: Math.round(l.seconds / 60) }));
+    for (const m of memoRows) if ((m.reps ?? 0) > 0) add(entry(`local-memo-${m.ref}-${m.updatedAt}`, 'memorisation_reviewed', m.updatedAt, undefined, m.ref, { count: m.reps ?? 0 }));
     const journeys = readJourneys(journeySetting?.value);
     for (const e of journeys.enrolments) {
-      out.push({ id: `local-journey-${e.id}-started`, eventName: 'journey_started', occurredAt: new Date(e.startedAt).toISOString(), localDate: e.startDate, entityId: e.journeyId });
-      for (const [day, at] of Object.entries(e.completedAtByDay ?? {})) out.push({ id: `local-journey-${e.id}-day-${day}`, eventName: 'journey_day_completed', occurredAt: new Date(at).toISOString(), localDate: localDay(at, tz()), entityId: e.journeyId, properties: { dayNumber: Number(day), completedDays: e.completedDays.length } });
-      if (e.status === 'completed' && e.completedAt) out.push({ id: `local-journey-${e.id}-completed`, eventName: 'journey_completed', occurredAt: new Date(e.completedAt).toISOString(), localDate: localDay(e.completedAt, tz()), entityId: e.journeyId, properties: { completedDays: e.completedDays.length } });
+      add(entry(`local-journey-${e.id}-started`, 'journey_started', e.startedAt, e.startDate, e.journeyId));
+      for (const [day, at] of Object.entries(e.completedAtByDay ?? {})) add(entry(`local-journey-${e.id}-day-${day}`, 'journey_day_completed', at, undefined, e.journeyId, { dayNumber: Number(day), completedDays: e.completedDays.length }));
+      if (e.status === 'completed') add(entry(`local-journey-${e.id}-completed`, 'journey_completed', e.completedAt, undefined, e.journeyId, { completedDays: e.completedDays.length }));
     }
     return out.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)).slice(0, 100);
   }, [events, listens, memoRows, journeySetting]);
 
   const timeline = useMemo(() => {
-    const serverItems = remote ? remote.timeline.map((e) => ({ id: e.eventId, eventName: e.eventName, occurredAt: e.occurredAt, localDate: e.localDate, entityId: e.entityId, properties: e.properties })) : null;
+    const serverItems = remote && Array.isArray(remote.timeline)
+      ? remote.timeline.map((e) => entry(e?.eventId, e?.eventName, Date.parse(e?.occurredAt), e?.localDate, e?.entityId, e?.properties)).filter((e): e is TimelineItem => !!e && typeof e.id === 'string' && typeof e.eventName === 'string')
+      : null;
     // Memorisation scheduling is device-local today; preserve those entries even when the cross-device server feed is available.
     const localMemorisation = localTimeline.filter((e) => e.eventName === 'memorisation_reviewed');
     const items = serverItems ? [...serverItems, ...localMemorisation] : localTimeline;
@@ -135,16 +139,18 @@ export function Activity() {
   const months = useMemo(() => {
     const groups = new Map<string, TimelineItem[]>();
     for (const item of timeline) {
-      const [year, month] = item.localDate.split('-').map(Number);
-      const key = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 15, 12));
+      const [year, month] = String(item.localDate).split('-').map(Number);
+      const when = new Date(year, month - 1, 15, 12);
+      if (!Number.isFinite(when.getTime())) continue;
+      const key = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(when);
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
     return [...groups.entries()];
   }, [timeline]);
 
   if (!s) return <div className="screen"><h1 className="h1">Activity</h1><div className="sec" role="status">Loading your activity…</div></div>;
-  const analyticsEvents = remote?.activityEvents ?? events.map((e) => ({ day: e.day, kind: e.kind, amount: e.amount }));
-  const by = new Map<string, number>(); (remote?.weekEvents ?? s.weekEvents).forEach((e) => by.set(e.kind, (by.get(e.kind) ?? 0) + e.amount));
+  const analyticsEvents = (usableSnapshot(remote) && Array.isArray(remote.activityEvents) ? remote.activityEvents : null) ?? events.map((e) => ({ day: e.day, kind: e.kind, amount: e.amount }));
+  const by = new Map<string, number>(); (s.weekEvents ?? []).forEach((e) => by.set(e.kind, (by.get(e.kind) ?? 0) + e.amount));
   const nextId = s.badges.next?.id;
   const listen = async () => { const w = (await wellView((await db.settings.get('currentWell'))?.value as string ?? 'courage-for-difficult-days')) ?? (await wellView('courage-for-difficult-days')); if (!w) return; const q = await queueFor(w, await progressOf(w.id)); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet.'); };
   const changeTarget = async (days: number) => {
@@ -191,7 +197,7 @@ export function Activity() {
       <div className="sec"><div className="b">Milestones</div><div className="row" style={{ marginTop: 12, alignItems: 'flex-start' }}>{BADGES.map((b) => { const earned = s.badges.earned.some((e) => e.id === b.id); const st = earned ? 'earned' : b.id === nextId ? 'next' : 'locked'; return <div key={b.id} className="grow stack" style={{ alignItems: 'center', gap: 6, textAlign: 'center' }}><BadgeArt strands={b.strands} state={st} progress={s.badges.progress} /><div className="b sm" style={{ lineHeight: 1.2 }}>{b.name}</div><div className="sm mut" style={{ fontSize: 12 }}>{st === 'next' ? `${s.thread.count} of ${b.days} days` : `${b.days} days`}</div></div>; })}</div>{s.badges.next && <p className="sm mut" style={{ marginTop: 12 }}>{s.badges.next.days - s.thread.count <= 1 ? `Tomorrow you could earn the ${s.badges.next.name}.` : `${s.badges.next.days - s.thread.count} more days to the ${s.badges.next.name}.`}</p>}</div>
       <div className="sec"><div className="row between"><span className="b">Weekly insight</span><span className="sm tx">Summary of your week</span></div><p className="serif" style={{ fontSize: 20, lineHeight: 1.4, marginTop: 10 }}>{s.insight.text}</p></div>
 
-      <section className="sec" aria-labelledby="growth-timeline-title">
+      <TimelineGuard><section className="sec" aria-labelledby="growth-timeline-title">
         <div className="row between"><span className="b" id="growth-timeline-title">Your spiritual growth timeline</span><span className="sm mut">Private to you</span></div>
         <p className="sm mut" style={{ marginTop: 6 }}>A record of activities and milestones, not a score or judgement.</p>
         <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
@@ -204,7 +210,7 @@ export function Activity() {
             <span className="grow"><span className="b" style={{ fontSize: 14 }}>{eventLabel(e)}</span><span className="sm mut" style={{ display: 'block', marginTop: 3 }}>{new Date(`${e.localDate}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span>
           </div>)}
         </div>)}
-      </section>
+      </section></TimelineGuard>
     </div>
   );
 }
