@@ -8,7 +8,7 @@ import { queueBuild, queueClear, queueMove, queueRemove, queueRestore, queueRetr
 import { ConfirmSheet } from './WellSheets';
 import { DocCover } from './DocCover';
 import { Sheet } from './Sheet';
-
+import { Select } from '@wells/ui';
 const MODES: Array<{ id: SmartMode; label: string; hint: string }> = [
   { id: 'mix', label: 'Pick for me', hint: 'Unfinished first, then new' },
   { id: 'continue', label: 'Continue', hint: 'Things you started' },
@@ -88,7 +88,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
         </div>
         {mode === 'well' && (
           <label className="field">Which well
-            <select value={wellId} onChange={(e) => setWellId(e.target.value)}><option value="">Choose a well…</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+            <Select value={wellId} onChange={(e) => setWellId(e.target.value)}><option value="">Choose a well…</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
           </label>
         )}
         <div className="seg-row fit" role="group" aria-label="How long">

@@ -10,7 +10,7 @@ import { useUser } from '../auth';
 import { Sheet } from './Sheet';
 import { UpgradeNote } from './UpgradeNote';
 import { useHasFeature } from '../hooks';
-
+import { Select } from '@wells/ui';
 export type HelpAction = 'explain' | 'keypoints' | 'example' | 'questions' | 'cards' | 'concepts' | 'compare';
 interface Citation { sectionTitle?: string; snippet: string; blockId: string; documentTitle?: string }
 interface Answer { found: boolean; answer: string; citations: Citation[] }
@@ -98,14 +98,14 @@ export function HelpSheet({ docId, initial, onClose, onJump }: { docId: string; 
         <>
           <p className="hint">{doc.title}</p>
           <label className="field">What to look at
-            <select value={section} onChange={(e) => { setSection(e.target.value); reset(); }}><option value="">The whole document</option>{sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select>
+            <Select value={section} onChange={(e) => { setSection(e.target.value); reset(); }}><option value="">The whole document</option>{sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</Select>
           </label>
           <div className="help-grid" role="group" aria-label="What would help">
             {ACTIONS.map((a) => <button key={a.id} className="help-card" disabled={!!busy || (a.id === 'compare' && !canCompare)} aria-busy={busy === a.id} onClick={() => void go(a.id)}><span className="help-title">{busy === a.id ? 'Working…' : a.label}</span><span className="help-hint">{a.hint}</span></button>)}
           </div>
           {!canCompare && <UpgradeNote>Compare this book with another one using Pro.</UpgradeNote>}
           <label className="field">Compare with
-            <select value={other} onChange={(e) => setOther(e.target.value)}><option value="">Choose a document…</option>{docs.filter((d) => d.id !== docId).map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</select>
+            <Select value={other} onChange={(e) => setOther(e.target.value)}><option value="">Choose a document…</option>{docs.filter((d) => d.id !== docId).map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</Select>
           </label>
           {error && <p role="alert" className="error-text">{error}</p>}
           {note && <p className="hint" role="status">{note}</p>}

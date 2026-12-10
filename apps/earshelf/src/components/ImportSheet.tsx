@@ -11,7 +11,7 @@ import { CleanupPanel } from './CleanupPanel';
 import { Sheet } from './Sheet';
 import { ocrUsed } from '../importers/ocr';
 import { useLiveQuery } from 'dexie-react-hooks';
-
+import { Select } from '@wells/ui';
 type Tab = 'file' | 'paste' | 'link';
 
 export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClose: () => void; onDone: (docId: string) => void; defaultWellId?: string; initial?: ShareIntent }) {
@@ -134,16 +134,16 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
             </label>
             <CleanupPanel report={report} options={effective} onChange={setCleanup} sections={sections} locked={locked} />
             <label className="field">Reading mode
-              <select value={mode ?? defaultMode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
+              <Select value={mode ?? defaultMode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
                 {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m].name}</option>)}
-              </select>
+              </Select>
               <span className="hint">{MODE_LABELS[mode ?? defaultMode].blurb}</span>
             </label>
             <label className="field">Add to well
-              <select value={wellId} onChange={(e) => setWellId(e.target.value)}>
+              <Select value={wellId} onChange={(e) => setWellId(e.target.value)}>
                 <option value="">None</option>
                 {wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-              </select>
+              </Select>
             </label>
             <div className="row-end">
               <button className="btn" onClick={() => { setImp(null); setReport(null); }}>Back</button>

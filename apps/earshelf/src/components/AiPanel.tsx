@@ -6,7 +6,7 @@ import { ensureDocumentSynced } from '../sync';
 import { useUser } from '../auth';
 import { player } from '../hooks';
 import type { DocRecord } from '../db';
-
+import { Select } from '@wells/ui';
 type Tab = 'summary' | 'ask' | 'quiz';
 const KINDS: Array<[string, string]> = [
   ['30s', '30-second overview'], ['2min', '2-minute summary'], ['5min', '5-minute summary'], ['10min', '10-minute briefing'], ['executive', 'Executive summary'], ['beginner', 'Beginner explanation'],
@@ -83,7 +83,7 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
       {tab === 'summary' && (
         <>
           <div className="inline-form">
-            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Summary type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <Select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Summary type">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
             <button className="btn primary" disabled={busy} onClick={() => void run(`${KINDS.find(([k]) => k === kind)?.[1] ?? 'Summary'}`, 'summary', `summary:${kind}`, () => apiPost<Summary>('/v1/ai/summary', { documentId: doc.id, kind }), setSummary)}>{busy ? 'Working…' : 'Create'}</button>
           </div>
           {summary && (

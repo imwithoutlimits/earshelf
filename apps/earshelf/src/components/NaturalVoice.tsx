@@ -9,7 +9,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { usePlan, usePlayer, useSetting } from '../hooks';
 import { downloadDocumentAudio, downloadStats, exportStatus, removeDownloads, startAudioExport, useCapabilities, useVoiceSpeed, useVoices as useServerVoices, type ExportStatus } from '../serverVoice';
-
+import { Select } from '@wells/ui';
 /**
  * The natural voice settings. In You it shows everything. Inside a book (`bookOnly`) the voice itself is NOT shown again, because it is the
  * same for every book and is chosen once in You: only what belongs to this one book (offline audio, the audiobook file) is.
@@ -82,18 +82,18 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
       <label className="check-row"><input type="checkbox" checked={on && canVoice} disabled={!canVoice} onChange={(e) => setOn(e.target.checked)} /> Use a natural voice when listening</label>
       <div className="inline-form">
         <label className="field grow">Engine
-          <select value={provider} onChange={(e) => setProvider(e.target.value)}>{(engines.length ? engines : caps.engines).map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</select>
+          <Select value={provider} onChange={(e) => setProvider(e.target.value)}>{(engines.length ? engines : caps.engines).map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</Select>
         </label>
         <label className="field grow">Voice
-          <select value={voice} onChange={(e) => setVoice(e.target.value)}>{voices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+          <Select value={voice} onChange={(e) => setVoice(e.target.value)}>{voices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
         </label>
       </div>
       {!hasFeature(plan, 'multi_speaker') ? <UpgradeNote>A second voice for dialogue is included with Plus.</UpgradeNote> : (
         <label className="field">Voice for quoted speech
-          <select value={dialogueVoice} onChange={(e) => setDialogueVoice(e.target.value)} disabled={!canVoice}>
+          <Select value={dialogueVoice} onChange={(e) => setDialogueVoice(e.target.value)} disabled={!canVoice}>
             <option value="">Same voice for everything</option>
             {voices.filter((v) => v.id !== voice).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
+          </Select>
           <span className="hint">Anything inside quotation marks is read in this voice. Best for fiction.</span>
         </label>
       )}
@@ -159,9 +159,9 @@ function ExportBox({ docId, allowed, podcast, ready }: { docId: string; allowed:
           {!job && (
             <div className="row-end">
               <label className="field grow">Format
-                <select value={format} onChange={(e) => setFormat(e.target.value as 'mp3' | 'm4b')}>
+                <Select value={format} onChange={(e) => setFormat(e.target.value as 'mp3' | 'm4b')}>
                   <option value="mp3">MP3 (plays everywhere)</option><option value="m4b">M4B (audiobook apps, remembers your place)</option>
-                </select>
+                </Select>
               </label>
               <button className="btn" disabled={!ready || busy} onClick={() => void start()}><FileAudio size={16} /> Create file</button>
             </div>
