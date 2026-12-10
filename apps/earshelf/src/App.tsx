@@ -5,7 +5,7 @@ import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
-import { ensureDefaultWells, getSetting } from './db';
+import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
 import { supabase } from './supabase';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
@@ -62,6 +62,7 @@ export default function App() {
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importMode, setImportMode] = useState<'file' | 'paste' | 'link'>('file');
   const [online, setOnline] = useState(navigator.onLine);
   const [theme] = useSetting<ThemeSetting>('theme', 'blue');
   const look = useLook();
@@ -112,7 +113,7 @@ export default function App() {
   }, []);
 
   const gateOpen = ready && (!supabase || !!session || localOnly);
-  useEffect(() => { if (share && gateOpen) { setImporting(true); history.replaceState(null, '', location.pathname); } }, [share, gateOpen]);
+  useEffect(() => { if (share && gateOpen) { setImportMode(share.kind === 'text' ? 'paste' : share.kind === 'url' ? 'link' : 'file'); setImporting(true); history.replaceState(null, '', location.pathname); } }, [share, gateOpen]);
   // Moving to a new screen moves keyboard and screen-reader focus to it, instead of leaving it on the old button.
   useEffect(() => { if (firstRender.current) { firstRender.current = false; return; } if (searching && !reader && !reviewing) return; mainRef.current?.focus({ preventScroll: true }); }, [view, reader?.docId, reviewing, searching]);
 
@@ -176,7 +177,7 @@ export default function App() {
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
-            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={() => setImporting(true)} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
+            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} />}
             {view === 'wells' && <Wells onOpen={open} />}
             {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
             {view === 'settings' && <Settings />}
@@ -199,7 +200,7 @@ export default function App() {
         ))}
       </nav>
 
-      {importing && <ImportSheet initial={share ?? undefined} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); open(id); }} />}
+      {importing && <ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); void db.docs.count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} />}
     </div>
     </AuthContext.Provider>
   );

@@ -28,13 +28,15 @@ const TABS: Array<[Tab, string]> = [['home', 'Home'], ['wells', 'Wells'], ['acti
 function Onboarding({ onDone }: { onDone: () => void }) {
   const [topic, setTopic] = useState<string>('Courage'); const [mins, setMins] = useState<'3' | '5' | '10'>('5'); const [reflect, setReflect] = useState<'scripture' | 'reflect'>('reflect');
   return (
-    <Sheet label="Welcome to Tapestry" onClose={() => void setSetting('onboarded', true)}>
-      <h2>What would you like to explore?</h2>
+    <Sheet label="Welcome to Tapestry" className="tapestry-onboarding" onClose={() => void setSetting('onboarded', true)}>
+      <p className="label">A QUIET PLACE TO RETURN TO SCRIPTURE</p>
+      <h2>Return to the text.</h2>
+      <p className="mut">Choose a theme and a little time. We’ll prepare a place to begin; you can change everything later.</p>
       <div className="pills">{TOPIC_CHIPS.map((t) => <button key={t} className="pill" aria-pressed={topic === t} onClick={() => setTopic(t)}>{t}</button>)}</div>
       <div><div className="label" style={{ marginBottom: 6 }}>How long do you usually have?</div><Seg label="Listening time" value={mins} onChange={setMins} options={[['3', '3 min'], ['5', '5 min'], ['10', '10 min']]} /></div>
       <div><div className="label" style={{ marginBottom: 6 }}>After each passage</div><Seg label="After the passage" value={reflect} onChange={setReflect} options={[['scripture', 'Scripture only'], ['reflect', 'Add a reflection']]} /></div>
       <p className="sm mut">Scripture text starts as the World English Bible. You can change translation in Profile. No account is needed to start.</p>
-      <button className="btn primary big" onClick={async () => { await setSetting('currentWell', CHIP_TO_WELL[topic]); await setSetting('listenMinutes', Number(mins)); await setSetting('after', reflect); await setSetting('onboarded', true); onDone(); }}>Begin</button>
+      <button className="btn primary big" onClick={async () => { await setSetting('currentWell', CHIP_TO_WELL[topic]); await setSetting('listenMinutes', Number(mins)); await setSetting('after', reflect); await setSetting('onboarded', true); onDone(); }}>Start listening</button>
     </Sheet>
   );
 }
