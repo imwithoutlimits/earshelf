@@ -31,8 +31,8 @@ export function Sheet({ onClose, label, className = '', children }: { onClose: (
   }, []);
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <section ref={ref} tabIndex={-1} className={`sheet ${className}`} role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}>
+    <div className="sheet-backdrop wells-fade-in" onClick={onClose}>
+      <section ref={ref} tabIndex={-1} className={`sheet wells-sheet-enter ${className}`} role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}>
         {children}
       </section>
     </div>

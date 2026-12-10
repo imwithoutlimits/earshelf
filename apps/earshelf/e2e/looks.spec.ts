@@ -157,3 +157,43 @@ test('the Wells tab uses the same drop icon as Tapestry', async ({ page }) => {
   const d = await page.getByRole('button', { name: 'Wells' }).last().locator('svg path').first().getAttribute('d');
   expect(d).toBe('M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z');
 });
+
+
+// Wells Phase 4: first-run, responsive geometry and reduced-motion coverage.
+test('first-run library welcome exposes the expected primary and secondary actions', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your books, spoken.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add your first document' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue without importing' })).toBeVisible();
+});
+
+test('the library has no viewport-level horizontal overflow at common device widths', async ({ page }) => {
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+    }));
+    expect(dimensions.document, `document overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport);
+    expect(dimensions.body, `body overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport);
+  }
+});
+
+test('reduced-motion preference disables Wells entrance animation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const duration = await page.locator('.earshelf-first-run').evaluate((el) => getComputedStyle(el).animationName);
+  expect(duration === 'none').toBeTruthy();
+});
+
+
+test('capture first-run mobile and desktop review surfaces', async ({ page }, testInfo) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Your books, spoken.' })).toBeVisible();
+    await testInfo.attach(`earshelf-first-run-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  }
+});

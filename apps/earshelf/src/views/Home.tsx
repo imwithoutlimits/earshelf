@@ -309,7 +309,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       )}
 
       {lib.length === 0 ? (
-        <div className={`empty earshelf-first-run${firstRunSeen ? ' is-returning' : ''}`}>
+        <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
           <BookOpen size={36} aria-hidden />
           <h2>{firstRunSeen ? 'Nothing on the shelf yet.' : 'Your books, spoken.'}</h2>
           <p>{firstRunSeen ? 'Add a document and it will be ready to read or listen to, with your place saved on this device.' : 'Import a document. Listen. Pick up where you left off.'}</p>
@@ -319,7 +319,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
         </div>
       ) : (
         <>
-          {readyFirstDoc && <section className="first-import-ready" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
+          {readyFirstDoc && <section className="first-import-ready wells-rise-in" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
           <DueCard onReview={onReview} />
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
           <QueueCard />

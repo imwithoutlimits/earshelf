@@ -95,7 +95,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             onChange={(e) => player.seekTo(Number(e.target.value))} aria-label="Position in document"
             aria-valuetext={`${formatDuration(s.remainingSeconds)} left`}
             style={{ '--pos': `${(s.index / Math.max(1, s.length - 1)) * 100}%` } as CSSProperties} />
-          <div className="dock-times" aria-hidden><span>{clock(elapsed)}</span><span>−{clock(s.remainingSeconds)}</span></div>
+          <div className="dock-times wells-tabular" aria-hidden><span>{clock(elapsed)}</span><span>−{clock(s.remainingSeconds)}</span></div>
           <div className="dock-controls">
             <button className="play-btn" onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
               {playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
@@ -109,11 +109,11 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
           {s.error && <p role="alert" className="error-text dock-error">{s.error}</p>}
         </div>
       ) : (
-      <div className="miniplayer" role="region" aria-label="Player">
+      <div className={`miniplayer wells-player-rise${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
         <span className="mini-progress" aria-hidden style={{ width: `${Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%` }} />
         <button className="mini-main" onClick={() => setOpen(true)} aria-label="Open full player">
           <span className="mini-title">{s.title}</span>
-          <span className="mini-sub">{s.status === 'loading' ? 'Preparing audio…' : s.sectionTitle || (s.status === 'error' ? s.error : formatDuration(s.remainingSeconds) + ' left')}</span>
+          <span className="mini-sub wells-tabular">{s.status === 'loading' ? 'Preparing audio…' : s.sectionTitle || (s.status === 'error' ? s.error : formatDuration(s.remainingSeconds) + ' left')}</span>
         </button>
         <button className="icon-btn" onClick={() => player.back(15)} aria-label="Back 15 seconds"><Rewind size={20} /></button>
         <button className="icon-btn primary" onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
@@ -143,7 +143,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             onChange={(e) => player.seekTo(Number(e.target.value))} aria-label="Position in document"
             aria-valuetext={`${formatDuration(s.remainingSeconds)} left`}
             style={{ '--pos': `${(s.index / Math.max(1, s.length - 1)) * 100}%` } as CSSProperties} />
-          <div className="fp-times"><span>{Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%</span><span>{formatDuration(s.remainingSeconds)} left</span></div>
+          <div className="fp-times wells-tabular"><span>{Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%</span><span>{formatDuration(s.remainingSeconds)} left</span></div>
 
           <div className="fp-controls">
             <button className="icon-btn" onClick={() => player.previous()} aria-label="Previous paragraph"><SkipBack size={24} /></button>
