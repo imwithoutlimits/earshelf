@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Search as SearchIcon, Share2, Sparkles, Trash2, X } from 'lucide-react';
-import { useBackLayer } from '@wells/ui';
+import { useBackLayer, Select } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
 import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
@@ -329,7 +329,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <section className="learning-tools" aria-label="Help me understand">
             <div className="learning-tools-head"><div><h2 className="sub">Make more of what you read</h2><p className="hint">Turn any book into clear ideas, practical skills and lasting knowledge.</p></div></div>
             <label className="learning-book-select">Choose a book
-              <select value={lib.some((x) => x.doc.id === learningDocId) ? learningDocId : (resume?.doc.id ?? lib[0]?.doc.id ?? '')} onChange={(e) => setLearningDocId(e.target.value)}>{lib.map((x) => <option key={x.doc.id} value={x.doc.id}>{x.doc.title}</option>)}</select>
+              <Select value={lib.some((x) => x.doc.id === learningDocId) ? learningDocId : (resume?.doc.id ?? lib[0]?.doc.id ?? '')} onChange={(e) => setLearningDocId(e.target.value)}>{lib.map((x) => <option key={x.doc.id} value={x.doc.id}>{x.doc.title}</option>)}</Select>
             </label>
             <div className="learning-tool-slider" aria-label="Ways to understand this book">
               {[

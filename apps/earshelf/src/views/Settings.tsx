@@ -15,7 +15,7 @@ import { useUser } from '../auth';
 import { ApiError, apiPost, apiUrl, supabase } from '../supabase';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
-import { PlanSummary, openPlans } from '@wells/ui';
+import { PlanSummary, openPlans, Select } from '@wells/ui';
 import { usePlanInfo } from '@wells/billing/src/react.tsx';
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n > 1e8 ? 0 : 1)} MB`;
@@ -120,9 +120,9 @@ export function Settings() {
         <summary className="settings-group-summary">
         <h2 className="sub">Listening</h2></summary><div className="settings-group-body">
         <label className="field">Voice style
-          <select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
+          <Select value={profile} onChange={(e) => chooseProfile(e.target.value)}>
             {VOICE_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.blurb}</option>)}
-          </select>
+          </Select>
           <span className="hint">A style sets pace, pauses and reading mode. Choose the voice itself in Natural voices below.</span>
         </label>
         <label className="field">Speed: {rate}×
@@ -131,18 +131,18 @@ export function Settings() {
         <label className="check-row"><input type="checkbox" checked={ahead} onChange={(e) => setAhead(e.target.checked)} /> Get the next parts ready while I listen</label>
         <p className="hint">With a natural voice, the next few minutes are prepared and kept on this device while you listen, so playback does not stop to wait. Only a few parts of the book you are listening to are kept, and they are cleared as you move on (never more than about 120 MB). Turn this off to save mobile data.</p>
         <label className="field">Device voice (used when a natural voice is off)
-          <select value={voiceURI ?? ''} onChange={(e) => { const v = e.target.value || null; setVoiceURI(v); player.setVoice(v); }}>
+          <Select value={voiceURI ?? ''} onChange={(e) => { const v = e.target.value || null; setVoiceURI(v); player.setVoice(v); }}>
             <option value="">Device default</option>
             {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="field">Pause length: {Math.round(pause * 100)}%
           <input type="range" min={0.5} max={2} step={0.1} value={pause} onChange={(e) => setPause(Number(e.target.value))} />
         </label>
         <label className="field">Default reading mode
-          <select value={mode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
+          <Select value={mode} onChange={(e) => setMode(e.target.value as ReadingMode)}>
             {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m].name}</option>)}
-          </select>
+          </Select>
         </label>
       </div></details>
 
@@ -151,20 +151,20 @@ export function Settings() {
         <h2 className="sub">What gets read aloud</h2></summary><div className="settings-group-body">
         <p className="hint">These choices sit on top of the reading mode. Leave them on "Follow the reading mode" to let each mode decide.</p>
         <label className="field">Citations like [3] or (Smith, 2020)
-          <select value={nCitations} onChange={(e) => setNCitations(e.target.value)}>
+          <Select value={nCitations} onChange={(e) => setNCitations(e.target.value)}>
             <option value="">Follow the reading mode</option><option value="skip">Skip them</option><option value="author-year">Read author and year</option><option value="full">Read them in full</option>
-          </select>
+          </Select>
         </label>
         <label className="field">Equations
-          <select value={nEquations} onChange={(e) => setNEquations(e.target.value)}>
+          <Select value={nEquations} onChange={(e) => setNEquations(e.target.value)}>
             <option value="">Follow the reading mode</option><option value="off">Skip them</option><option value="symbols">Say them in words</option>
-          </select>
+          </Select>
           <span className="hint">Works on formulas written in LaTeX between dollar signs, such as $x^2$.</span>
         </label>
         <label className="field">Tables
-          <select value={nTables} onChange={(e) => setNTables(e.target.value)}>
+          <Select value={nTables} onChange={(e) => setNTables(e.target.value)}>
             <option value="">Follow the reading mode</option><option value="skip">Skip them</option><option value="announce">Just say there is a table</option><option value="read">Read the rows</option>
-          </select>
+          </Select>
         </label>
       </div></details>
 

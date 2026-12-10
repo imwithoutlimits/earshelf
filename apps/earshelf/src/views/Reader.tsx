@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { sharedTransitionName } from '@wells/ui';
+import { sharedTransitionName, Select } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Bookmark, Highlighter, List, MoreVertical, Play, Search, SlidersHorizontal, Sparkles, StickyNote, Volume2, X } from 'lucide-react';
 import { chapterFor, chapterStarts, searchDocument, cleanPages, listSections } from '@wells/core';
@@ -8,7 +8,7 @@ import type { ReadingMode, Utterance, CleanupOptions } from '@wells/core';
 import { markLearningDay } from '../activitySync';
 import { db, queueSync, uid } from '../db';
 import { LiveWave } from '../components/LiveWave';
-import { MODE_LABELS, formatClock, loadIntoPlayer, player, useDocStyle, useHasFeature, useLook, useNarration, usePlayer, useUtterances } from '../hooks';
+import { MODE_LABELS, READER_SIZE, READER_WEIGHTS, formatClock, loadIntoPlayer, player, useDocStyle, useHasFeature, useLook, useNarration, usePlayer, useReaderType, useUtterances } from '../hooks';
 import { useUser } from '../auth';
 import { ApiError, apiPost } from '../supabase';
 import { ensureDocumentSynced } from '../sync';
@@ -33,6 +33,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const ps = usePlayer();
   const look = useLook();
   const [panel, setPanel] = useState<Panel>(null);
+  const type = useReaderType();
   const [follow, setFollow] = useState(true);
   const [selected, setSelected] = useState<number | null>(null);
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
@@ -245,10 +246,25 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       )}
       {panel === 'settings' && cleanup && (
         <div className="panel">
+          <div className="field" role="group" aria-label="Text size">
+            <span>Text size <span className="hint">{Math.round(type.size * 100)}%</span></span>
+            <div className="reader-size">
+              <button className="icon-btn" aria-label="Smaller text" disabled={type.size <= READER_SIZE.min + 0.001} onClick={() => type.setSize(type.size - READER_SIZE.step)}><span aria-hidden style={{ fontSize: '.85rem', fontWeight: 650 }}>A</span></button>
+              <input type="range" aria-label="Text size" min={READER_SIZE.min} max={READER_SIZE.max} step={READER_SIZE.step} value={type.size} onChange={(e) => type.setSize(Number(e.target.value))} />
+              <button className="icon-btn" aria-label="Larger text" disabled={type.size >= READER_SIZE.max - 0.001} onClick={() => type.setSize(type.size + READER_SIZE.step)}><span aria-hidden style={{ fontSize: '1.35rem', fontWeight: 650 }}>A</span></button>
+            </div>
+          </div>
+          <div className="field" role="group" aria-label="Text weight">
+            <span>Text weight</span>
+            <div className="chip-row">
+              {READER_WEIGHTS.map((w) => <button key={w.label} className="chip-pill" aria-pressed={type.weight === w.value} onClick={() => type.setWeight(w.value)} style={w.value ? { fontWeight: w.value } : undefined}>{w.label}</button>)}
+            </div>
+          </div>
+          {(type.size !== 1 || type.weight !== null) && <button className="link-btn" onClick={type.reset}>Reset text to the theme default</button>}
           <label className="field">Reading mode
-            <select value={doc.readingMode} onChange={(e) => void setMode(e.target.value as ReadingMode)}>
+            <Select value={doc.readingMode} onChange={(e) => void setMode(e.target.value as ReadingMode)}>
               {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => <option key={m} value={m}>{MODE_LABELS[m].name}</option>)}
-            </select>
+            </Select>
             <span className="hint">{MODE_LABELS[doc.readingMode].blurb}</span>
           </label>
           <CleanupPanel report={doc.report} options={cleanup} onChange={setCleanup} sections={sections} />
@@ -257,7 +273,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
         </div>
       )}
 
-      <div className={`reading-body reading${mine ? ' following' : ''}`}>
+      <div className={`reading-body reading${mine ? ' following' : ''}`} style={type.style}>
         {doc.parsed.blocks.map((b) => {
           const us = byBlock.get(b.id);
           const skipped = !us;

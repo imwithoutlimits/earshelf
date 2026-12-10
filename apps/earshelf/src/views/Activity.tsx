@@ -11,7 +11,7 @@ import { apiGet, apiPost } from '../supabase';
 import { useSetting } from '../hooks';
 import { DocCard, useLibrary } from './Home';
 import { DueCard } from './Review';
-
+import { Select } from '@wells/ui';
 const ICON = { bookmark: Bookmark, highlight: Highlighter, note: StickyNote } as const;
 const LABEL = { bookmark: 'Bookmark', highlight: 'Highlight', note: 'Note' } as const;
 
@@ -87,9 +87,9 @@ function Stats() {
         <div className="week-head">
           <h2 className="sub">Weekly learning goal</h2>
           <label className="goal">Goal
-            <select value={target} onChange={(e) => setTarget(Number(e.target.value))} aria-label="Days to learn each week">
+            <Select value={target} onChange={(e) => setTarget(Number(e.target.value))} aria-label="Days to learn each week">
               {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'day' : 'days'} a week</option>)}
-            </select>
+            </Select>
           </label>
         </div>
         <ul className="week-bars">

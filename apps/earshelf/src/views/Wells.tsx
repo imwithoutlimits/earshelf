@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Check, CheckSquare, Pin, PinOff, Plus, Search as SearchIcon, Sparkles, Trash2, X } from 'lucide-react';
-import { useBackLayer } from '@wells/ui';
+import { useBackLayer, Select } from '@wells/ui';
 import { db, matchesRule, SMART_WELL_TEMPLATES, uid, type WellRecord } from '../db';
 import { DocCard, useLibrary } from './Home';
 import { VOICE_PROFILES, usePinnedWells } from '../hooks';
@@ -95,10 +95,10 @@ export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
         {canAdd && !pick && <button className="btn primary wide" onClick={() => setAdding(true)}><Plus size={18} /> Add books</button>}
         {canAdd && (
           <label className="field">Voice style for this well
-            <select value={open.voiceProfile ?? ''} onChange={(e) => void db.wells.update(open.id, { voiceProfile: e.target.value || undefined })}>
+            <Select value={open.voiceProfile ?? ''} onChange={(e) => void db.wells.update(open.id, { voiceProfile: e.target.value || undefined })}>
               <option value="">Use my default</option>
               {VOICE_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.blurb}</option>)}
-            </select>
+            </Select>
             <span className="hint">Books you open from this well use these pauses. Your own listening speed is always kept.</span>
           </label>
         )}
@@ -145,10 +145,10 @@ export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
             <button className="btn primary" type="submit" disabled={!name.trim()}>Create</button>
           </form>
           <div className="inline-form">
-            <select value={smart} onChange={(e) => setSmart(e.target.value)} aria-label="Smart well template">
+            <Select value={smart} onChange={(e) => setSmart(e.target.value)} aria-label="Smart well template">
               <option value="">Or add a smart well…</option>
               {SMART_WELL_TEMPLATES.filter((t) => !wells.some((w) => w.rule === t.rule)).map((t) => <option key={t.rule} value={t.rule}>{t.name}</option>)}
-            </select>
+            </Select>
             <button className="btn" disabled={!smart} onClick={() => { const t = SMART_WELL_TEMPLATES.find((x) => x.rule === smart); if (t) void db.wells.add({ id: uid(), name: t.name, kind: 'smart', rule: t.rule, createdAt: Date.now() }); setSmart(''); setCreating(false); }}><Sparkles size={18} /> Add</button>
           </div>
         </div>
