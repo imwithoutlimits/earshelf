@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { rest } from './supa.ts';
+import { rest, storageUpload } from './supa.ts';
+import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure } from '../../../packages/core/src/index.ts';
 import { getAiProvider } from './ai/provider.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
 
 export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; created_at: string; updated_at: string }
-interface ResearchProjectRow { id: string; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
+interface ResearchProjectRow { id: string; document_id?: string | null; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
 let workerStarted = false;
 let workerBusy = false;
 
@@ -63,6 +64,26 @@ async function setStage(job: ResearchJobRow, stage: string, progress: number) {
   if (latest?.cancel_requested) throw new Error('RESEARCH_CANCELLED');
 }
 
+export async function ensureResearchLibraryDocument(userId: string, projectId: string, article: ResearchArticle, version: number): Promise<string> {
+  const project = one(await rest<Array<{ document_id: string | null }>>(`research_projects?id=eq.${projectId}&user_id=eq.${userId}&product=eq.earshelf&select=document_id`));
+  if (!project) throw new Error('Research project was not found while preparing its library document.');
+  const documentId = project.document_id ?? projectId;
+  const existingDocument = one(await rest<Array<{ id: string }>>(`documents?id=eq.${documentId}&user_id=eq.${userId}&deleted_at=is.null&select=id&limit=1`));
+  if (!existingDocument) {
+    const pages = [article.markdown];
+    const cleanup = { ...DEFAULT_CLEANUP };
+    const parsed = parseStructure(cleanPages(pages, cleanup), { title: article.title, sourceType: 'md' });
+    const report = analyze(pages);
+    const safeTitle = article.title.replace(/[^a-z0-9 -]/gi, '').trim().replace(/\s+/g, '-').slice(0, 72) || 'Research-article';
+    const sourceName = `${safeTitle}.md`;
+    const contentPath = `${userId}/${documentId}/content.json`;
+    await storageUpload('originals', contentPath, JSON.stringify({ parsed, pages, cleanup, report, researchProjectId: projectId, researchRevision: version }), 'application/json');
+    await rest('documents', { method: 'POST', body: { id: documentId, user_id: userId, title: article.title, author: null, source_type: 'md', language: null, word_count: parsed.wordCount, page_count: null, duration_min: estimateMinutes(parsed.wordCount), status: 'ready', reading_mode: 'clean', tags: ['research'], last_played_at: null, content_path: contentPath, cleanup, report, deleted_at: null, created_at: new Date().toISOString(), source_name: sourceName }, prefer: 'resolution=merge-duplicates,return=minimal' });
+  }
+  if (!project.document_id) await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { document_id: documentId }, prefer: 'return=minimal' });
+  return documentId;
+}
+
 async function processResearchJob(job: ResearchJobRow) {
   const project = one(await rest<ResearchProjectRow[]>(`research_projects?id=eq.${job.project_id}&user_id=eq.${job.user_id}&select=*`));
   if (!project) throw new Error('Research project was not found.');
@@ -82,7 +103,12 @@ async function processResearchJob(job: ResearchJobRow) {
   const claimRows = article.claims.map((claim) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', claim_text: claim.text, source_ids: claim.sourceIds, verification_status: claim.verificationStatus, verification_note: claim.verificationNote ?? null }));
   if (claimRows.length) await rest('research_claims', { method: 'POST', body: claimRows, prefer: 'return=minimal' });
   const now = new Date().toISOString();
-  await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { title: article.title, brief: article.brief, status: 'completed', stage: 'completed', progress: 100, article: storedArticle, active_revision: version, completed_at: now, updated_at: now, error: null }, prefer: 'return=minimal' });
+  // Persist the revision before creating the library document. If document creation fails,
+  // the project retains its verified article and a retry can safely create the linked document.
+  await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { title: article.title, brief: article.brief, status: 'running', stage: 'delivering', progress: 96, article: storedArticle, active_revision: version, updated_at: now, error: null }, prefer: 'return=minimal' });
+
+  const documentId = await ensureResearchLibraryDocument(job.user_id, project.id, storedArticle, version);
+  await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { document_id: documentId, status: 'completed', stage: 'completed', progress: 100, completed_at: now, updated_at: now, error: null }, prefer: 'return=minimal' });
   await rest(`research_jobs?id=eq.${job.id}`, { method: 'PATCH', body: { status: 'completed', stage: 'completed', progress: 100, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, updated_at: now }, prefer: 'return=minimal' });
   void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: job.user_id, product: 'earshelf', kind: 'research-article', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v2', input_ref: { projectId: project.id, prompt: project.prompt }, output: { title: article.title, sourceCount: article.sources.length, revision: version } } }).catch(() => {});
 }

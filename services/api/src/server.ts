@@ -18,7 +18,7 @@ import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
 import { hasResearchSearch, planResearchAssignment, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
-import { cancelResearchJob, createResearchJob, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, retryResearchProject, startResearchWorker } from './research.ts';
+import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, retryResearchProject, startResearchWorker } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
@@ -207,6 +207,13 @@ const routes: Record<string, Route> = {
     return created;
   } },
   'GET /v1/research/projects': { auth: true, run: async (c) => ({ projects: await listResearchProjects(c.user.id) }) },
+  'POST /v1/research/library-document': { auth: true, run: async (c) => {
+    const id = String(c.body.projectId ?? ''); if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
+    const project = await getResearchProject(c.user.id, id);
+    if (!project?.article || project.active_revision < 1) throw new HttpError(409, 'research_article_not_ready', 'This research article is not ready to add to your library yet.');
+    const documentId = await ensureResearchLibraryDocument(c.user.id, id, project.article, project.active_revision);
+    return { documentId };
+  } },
   'GET /v1/research/project': { auth: true, run: async (c) => {
     const id = c.query.get('id') ?? ''; if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
     const project = await getResearchProject(c.user.id, id); if (!project) throw new HttpError(404, 'research_not_found', 'That research project could not be found.');

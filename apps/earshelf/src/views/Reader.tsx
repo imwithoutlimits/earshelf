@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { sharedTransitionName, Select } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, Bookmark, Highlighter, List, MoreVertical, Play, Search, SlidersHorizontal, Sparkles, StickyNote, Volume2, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bookmark, ExternalLink, Highlighter, List, MoreVertical, Play, Search, SlidersHorizontal, Sparkles, StickyNote, Volume2, X } from 'lucide-react';
 import { chapterFor, chapterStarts, searchDocument, cleanPages, listSections } from '@wells/core';
 import { utteranceSeconds } from '@wells/audio-player';
 import type { ReadingMode, Utterance, CleanupOptions } from '@wells/core';
@@ -10,7 +10,7 @@ import { db, queueSync, uid } from '../db';
 import { LiveWave } from '../components/LiveWave';
 import { MODE_LABELS, READER_SIZE, READER_WEIGHTS, formatClock, loadIntoPlayer, player, useDocStyle, useHasFeature, useLook, useNarration, usePlayer, useReaderType, useUtterances } from '../hooks';
 import { useUser } from '../auth';
-import { ApiError, apiPost } from '../supabase';
+import { ApiError, apiGet, apiPost } from '../supabase';
 import { ensureDocumentSynced } from '../sync';
 import { searchMeaning, type MeaningHit } from '../semantic';
 import { useCapabilities } from '../serverVoice';
@@ -20,6 +20,10 @@ import { AiPanel } from '../components/AiPanel';
 import { registerDocument } from '../serverVoice';
 
 interface Explanation { kind: 'table' | 'figure'; explanation: string; keyPoints: string[]; note?: string }
+type ResearchSourceRecord = { source_id: string; title: string; url: string; published_date?: string | null; author?: string | null; publisher?: string; source_type?: string; evidence_quality?: string; excerpt?: string; rationale?: string; independent?: boolean; duplicate_of?: string | null };
+function ResearchSourcesDialog({ sources, loading, error, onClose }: { sources: ResearchSourceRecord[]; loading: boolean; error: string; onClose: () => void }) {
+  return <div className="research-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="research-source-dialog" role="dialog" aria-modal="true" aria-labelledby="reader-research-sources-title"><header><span className="research-kicker">RESEARCH EVIDENCE</span><button className="icon-btn" onClick={onClose} aria-label="Close research sources"><X size={20} /></button></header><h2 id="reader-research-sources-title">Sources for this article</h2><p className="hint">These records belong to the original Wells research project and revision.</p>{loading ? <p className="hint">Loading source records…</p> : error ? <p className="research-error" role="alert">{error}</p> : sources.length ? sources.map((source) => <article className="research-reader-source" key={source.source_id}><div><span className="research-source-number">{source.source_id}</span><strong>{source.title}</strong></div><small>{[source.author, source.publisher, source.source_type?.replaceAll('_', ' '), source.published_date].filter(Boolean).join(' · ')}</small><p>{source.excerpt || 'No excerpt was stored for this source.'}</p>{source.rationale && <p className="hint">Why used: {source.rationale}</p>}{source.duplicate_of && <p className="hint">Related to {source.duplicate_of}; not counted as independent evidence.</p>}<a href={source.url} target="_blank" rel="noreferrer">Open original source <ExternalLink size={14} /></a></article>) : <p className="hint">No source records were returned for this research revision.</p>}</section></div>;
+}
 const isFigure = (b: { type: string; text: string }) => b.type === 'caption' && /^(figure|fig\.)\s+\d+/i.test(b.text);
 
 type Panel = null | 'contents' | 'search' | 'settings' | 'ai' | 'menu';
@@ -33,6 +37,10 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const ps = usePlayer();
   const look = useLook();
   const [panel, setPanel] = useState<Panel>(null);
+  const [researchSourcesOpen, setResearchSourcesOpen] = useState(false);
+  const [researchSources, setResearchSources] = useState<ResearchSourceRecord[]>([]);
+  const [researchSourcesLoading, setResearchSourcesLoading] = useState(false);
+  const [researchSourcesError, setResearchSourcesError] = useState('');
   const type = useReaderType();
   const [follow, setFollow] = useState(true);
   const [selected, setSelected] = useState<number | null>(null);
@@ -117,6 +125,13 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
 
   const hits = useMemo(() => (doc && query.trim().length > 1 ? searchDocument(doc.parsed, query) : []), [doc, query]);
   if (!doc) return <div className="empty"><p>Loading document…</p></div>;
+  const openResearchSources = async () => {
+    if (!doc.researchProjectId) return;
+    setResearchSourcesOpen(true); setResearchSourcesLoading(true); setResearchSourcesError('');
+    try { const result = await apiGet<{ project: { sources?: ResearchSourceRecord[] } }>(`/v1/research/project?id=${encodeURIComponent(doc.researchProjectId)}`); setResearchSources(result.project.sources ?? []); }
+    catch (e) { setResearchSourcesError(e instanceof Error ? e.message : 'Could not load the research sources.'); }
+    finally { setResearchSourcesLoading(false); }
+  };
 
   const annFor = (i: number) => annotations.filter((a) => a.utteranceIndex === i);
   const addAnnotation = async (kind: 'bookmark' | 'highlight' | 'note', i: number, body?: string) => {
@@ -205,6 +220,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
 
       {panel === 'menu' && (
         <nav className="panel menu-panel" aria-label="More options">
+          {doc.researchProjectId && <button className="menu-item" onClick={() => { setPanel(null); void openResearchSources(); }}><BookOpen size={20} /> Research sources</button>}
           <button className="menu-item" onClick={() => setPanel('ai')}><Sparkles size={20} /> Summaries and questions</button>
           <button className="menu-item" onClick={() => setPanel('search')}><Search size={20} /> Search in this document</button>
           <button className="menu-item" onClick={() => { setCleanup(doc.cleanup); setPanel('settings'); }}><SlidersHorizontal size={20} /> Reading settings</button>
@@ -317,6 +333,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       </div>
 
       {!follow && playing && <button className="pill-btn" onClick={() => setFollow(true)}>Follow playback</button>}
+      {researchSourcesOpen && <ResearchSourcesDialog sources={researchSources} loading={researchSourcesLoading} error={researchSourcesError} onClose={() => setResearchSourcesOpen(false)} />}
 
       {selected !== null && utterances[selected] && (
         <div className="action-bar" role="toolbar" aria-label="Sentence actions">

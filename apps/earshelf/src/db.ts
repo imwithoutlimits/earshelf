@@ -21,6 +21,10 @@ export interface DocRecord {
   sourceUrl?: string;
   /** Local-only demonstration document; never synced or counted against library limits. */
   ephemeral?: boolean;
+  /** Links a generated library document to its durable Wells research project. */
+  researchProjectId?: string;
+  /** Immutable research revision represented by this document. */
+  researchRevision?: number;
   parsed: ParsedDocument;
   createdAt: number;
   updatedAt: number;

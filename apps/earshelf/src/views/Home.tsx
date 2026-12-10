@@ -19,6 +19,7 @@ import { HelpSheet, type HelpAction } from '../components/HelpSheet';
 import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 import { ensureSampleDocument, removeSampleDocument } from '../sample';
+import { ResearchEntry, ResearchHomeSection } from './ResearchWorkspace';
 
 
 export function useLibrary() {
@@ -265,7 +266,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
   );
 }
 
-export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onSearch: () => void }) {
+export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch, onResearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onSearch: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void }) {
   const lib = useLibrary();
   const plan = usePlan();
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
@@ -319,6 +320,9 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <button className="icon-btn" onClick={() => onImport()} aria-label="Add a document"><Plus size={26} /></button>
         </header>
       )}
+
+      {!selecting && <ResearchEntry onOpen={(tab = 'web') => onResearch(tab)} />}
+      {!selecting && <ResearchHomeSection onOpenProject={(projectId) => onResearch('web', projectId)} />}
 
       {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>

@@ -54,7 +54,7 @@ async function pushDocument(id: string, deleted: boolean) {
   const path = `${uid}/${id}/content.json`;
   if (pushedContent.get(id) !== doc.updatedAt) {
     const src = await db.sources.get(id);
-    const body = new Blob([JSON.stringify({ parsed: doc.parsed, pages: src?.pages ?? [], cleanup: doc.cleanup, report: doc.report })], { type: 'application/json' });
+    const body = new Blob([JSON.stringify({ parsed: doc.parsed, pages: src?.pages ?? [], cleanup: doc.cleanup, report: doc.report, researchProjectId: doc.researchProjectId, researchRevision: doc.researchRevision })], { type: 'application/json' });
     const up = await supabase.storage.from('originals').upload(path, body, { upsert: true, contentType: 'application/json' });
     if (up.error) throw up.error;
     pushedContent.set(id, doc.updatedAt);
@@ -210,11 +210,11 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
     if ((await db.docs.get(r.id)) && (await getSetting(`sync:doc:${r.id}`, '')) === r.updated_at) continue; // our own push coming back
     const dl = await supabase.storage.from('originals').download(r.content_path as string);
     if (dl.error || !dl.data) continue; // content not uploaded yet; the next pull retries because the cursor only moves past rows we applied
-    const c = JSON.parse(await dl.data.text()) as { parsed: DocRecord['parsed']; pages: string[]; cleanup: DocRecord['cleanup']; report: DocRecord['report'] };
+    const c = JSON.parse(await dl.data.text()) as { parsed: DocRecord['parsed']; pages: string[]; cleanup: DocRecord['cleanup']; report: DocRecord['report']; researchProjectId?: string; researchRevision?: number };
     const doc: DocRecord = {
       id: r.id, title: r.title, author: r.author ?? undefined, sourceType: r.source_type, language: r.language ?? undefined, wordCount: r.word_count ?? c.parsed.wordCount,
       pageCount: r.page_count ?? undefined, durationMin: r.duration_min ?? 1, readingMode: r.reading_mode, cleanup: c.cleanup, report: c.report, tags: r.tags ?? [], parsed: c.parsed,
-      createdAt: ms(r.created_at) ?? Date.now(), updatedAt: ms(r.updated_at) ?? Date.now(), lastPlayedAt: ms(r.last_played_at),
+      createdAt: ms(r.created_at) ?? Date.now(), updatedAt: ms(r.updated_at) ?? Date.now(), lastPlayedAt: ms(r.last_played_at), researchProjectId: c.researchProjectId, researchRevision: c.researchRevision,
     };
     await db.docs.put(doc);
     if (!(await db.sources.get(r.id))) await db.sources.put({ docId: r.id, pages: c.pages, fileName: r.source_name ?? `${r.title}.txt`, mime: 'text/plain' });

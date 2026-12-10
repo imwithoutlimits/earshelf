@@ -7,7 +7,7 @@ import { DocCard, useLibrary } from './Home';
 import { VOICE_PROFILES, usePinnedWells } from '../hooks';
 import { AddBooksSheet, ConfirmSheet, deleteWells, duplicateGroups, mergeDuplicateWells } from '../components/WellSheets';
 import { useLongPress } from '../components/longPress';
-import { ResearchEntry, ResearchWorkspace } from './ResearchWorkspace';
+import { ResearchEntry } from './ResearchWorkspace';
 
 function WellDoc({ doc, progress, selecting, picked, onOpen, onLong, onRemove }: { doc: Parameters<typeof DocCard>[0]['doc']; progress: Parameters<typeof DocCard>[0]['progress']; selecting: boolean; picked: boolean; onOpen: () => void; onLong: () => void; onRemove?: () => void }) {
   const press = useLongPress(onLong);
@@ -35,15 +35,13 @@ function WellRow({ w, count, pinned, selecting, picked, onOpen, onPin, onLong }:
   );
 }
 
-export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
+export function Wells({ onOpen, onResearch }: { onOpen: (docId: string) => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void }) {
   const wells = useLiveQuery(() => db.wells.toArray(), [], []);
   const items = useLiveQuery(() => db.wellItems.toArray(), [], []);
   const highlights = useLiveQuery(() => db.annotations.where('kind').equals('highlight').filter((a) => !a.deletedAt).toArray(), [], []);
   const lib = useLibrary();
   const { pinned, isPinned, toggle } = usePinnedWells();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [researchOpen, setResearchOpen] = useState(false);
-  const [researchTab, setResearchTab] = useState<'web' | 'library'>('web');
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -63,7 +61,6 @@ export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
   const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const hit = (t: string, needle: string) => !needle.trim() || plain(t).includes(plain(needle.trim()));
   useBackLayer(openId !== null, () => setOpenId(null)); // Back goes from a well to the list of wells
-  useBackLayer(researchOpen, () => setResearchOpen(false));
   useEffect(() => { setInQ(''); setPick(null); }, [openId]);
 
   const hlDocs = new Set(highlights.map((h) => h.docId));
@@ -74,7 +71,6 @@ export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
   };
 
   const open = wells.find((w) => w.id === openId);
-  if (researchOpen) return <ResearchWorkspace initialTab={researchTab} onBack={() => setResearchOpen(false)} />;
   if (open) {
     const all = docsIn(open);
     const docs = all.filter((l) => hit(`${l.doc.title} ${l.doc.author ?? ''}`, inQ));
@@ -132,7 +128,7 @@ export function Wells({ onOpen }: { onOpen: (docId: string) => void }) {
 
   return (
     <section className="page">
-      {!sel && <ResearchEntry onOpen={(tab = 'web') => { setResearchTab(tab); setResearchOpen(true); }} />}
+      {!sel && <ResearchEntry onOpen={(tab = 'web') => onResearch(tab)} />}
       {sel ? (
         <header className="page-head select-head" role="toolbar" aria-label="Selected wells">
           <button className="icon-btn" onClick={() => setSel(null)} aria-label="Cancel selection"><X size={22} /></button>
