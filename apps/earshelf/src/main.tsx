@@ -8,6 +8,7 @@ import './styles.css';
 import './look.css';
 import './modern.css';
 import '@wells/design-tokens/motion.css';
+import '@wells/ui/src/settings-primitives.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
