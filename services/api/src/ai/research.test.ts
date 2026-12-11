@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, type ResearchSource } from './research.ts';
+import { buildResearchArticle, dedupeResearchSources, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -17,7 +17,7 @@ test('research article uses a research outline, writes with source references, a
   const ai = fakeAi([
     JSON.stringify({ workingTitle: 'A useful article', audience: 'general', thesis: 'Evidence matters', searchQueries: ['current evidence about the topic', 'practical implications and limitations'], sections: [{ heading: 'Evidence', purpose: 'Explain findings' }], assumptions: [], researchGaps: [] }),
     JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: ['One study is observational.'] }),
+    JSON.stringify({ approved: true, issues: [], caveats: ['One study is observational.'], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The cited source supports this statement.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain the evidence and practical implications.', async (queries) => { assert.equal(queries.length, 2); assert.match(queries[0], /current evidence/); return sources; });
   assert.equal(ai.calls, 3);
@@ -53,7 +53,7 @@ test('evidence verification can reject a weak claim and retain a qualified claim
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: `# A useful article\n\n${first}\n\n${second}`, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'rejected', note: 'The source does not support this statement.' }, { claimIndex: 1, status: 'qualified', note: 'The evidence is observational and does not establish causation.' }] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'rejected', note: 'The source does not support this statement.', supportingEvidence: [] }, { claimIndex: 1, status: 'qualified', note: 'The evidence is observational and does not establish causation.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'Independent context, methodological limitations and alternative interpretations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
   assert.doesNotMatch(out.markdown, /not supported by the cited evidence/);
@@ -63,14 +63,21 @@ test('evidence verification can reject a weak claim and retain a qualified claim
   assert.match(out.claims[0].verificationNote ?? '', /observational/);
 });
 
-test('evidence verification can request additional research instead of approving unsupported evidence', async () => {
-  const markdown = `# A useful article\n\n${'A carefully worded claim with evidence and context. '.repeat(12)} [S1]`;
+test('evidence verification requests additional research and the engine searches again before delivery', async () => {
+  const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
+  const secondDraft = `# A useful article\n\n${'The primary evidence supports a careful conclusion. '.repeat(12)} [S2]`;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
-    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed for the reported figure.' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed for the reported figure.', supportingEvidence: [] }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Updated summary', markdown: secondDraft, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The primary source supports the statement.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'Independent context, methodological limitations and alternative interpretations.' }] }] }),
   ]);
-  await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /requested more research/);
+  let searches = 0;
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async (queries) => { searches++; if (searches > 1) assert.ok(queries.some((q) => /primary source/i.test(q))); return sources; });
+  assert.equal(searches, 2);
+  assert.equal(out.claims[0].verificationStatus, 'verified');
+  assert.equal(out.claims[0].supportingEvidence?.length, 1);
 });
 
 test('durable research mode requires an evaluation for every source and a review for every cited claim', async () => {
@@ -79,11 +86,21 @@ test('durable research mode requires an evaluation for every source and a review
     JSON.stringify({ workingTitle: 'Evidence-led findings', audience: 'Student', thesis: 'Evidence first', scope: 'Defined scope', freshness: 'Recent', searchQueries: ['subject evidence', 'subject independent review'], sections: [{ heading: 'Findings', purpose: 'Synthesis' }], assumptions: [] }),
     JSON.stringify({ sources: sources.map((s) => ({ id: s.id, sourceType: 'expert_commentary', quality: 'moderate', relevance: 0.8, rationale: 'Relevant independent analysis.', independent: true, duplicateOf: null })) }),
     JSON.stringify({ title: 'Evidence-led findings', summary: 'A cautious synthesis.', markdown, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The citation supports the statement.' }] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The citation supports the statement.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain the subject.', async () => sources, { evaluateSources: true, strictVerification: true });
   assert.equal(ai.calls, 4);
   assert.equal(out.sources[0].quality, 'moderate');
   assert.equal(out.sources[0].independent, true);
   assert.equal(out.claims[0].verificationStatus, 'verified');
+});
+
+
+test('source deduplication canonicalises tracking URLs and near-identical syndicated text', () => {
+  const rows: ResearchSource[] = [
+    { id: '', title: 'A primary report', url: 'https://www.example.org/report?utm_source=newsletter#top', publishedDate: null, content: 'The same substantive report about education outcomes and the evidence supporting policy choices.'.repeat(8) },
+    { id: '', title: 'A primary report copy', url: 'https://example.org/report?fbclid=123', publishedDate: null, content: 'The same substantive report about education outcomes and the evidence supporting policy choices.'.repeat(8) },
+    { id: '', title: 'An independent study', url: 'https://research.example.net/study', publishedDate: null, content: 'A separate study using a different method and a distinct sample to assess learning outcomes.'.repeat(8) },
+  ];
+  assert.equal(dedupeResearchSources(rows).length, 2);
 });
