@@ -794,7 +794,7 @@ h1 { letter-spacing: -.01em; }
 .settings-avatar-upload{position:relative;display:grid;place-items:center;overflow:hidden;cursor:pointer}
 .settings-avatar-upload img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .settings-avatar-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.settings-avatar-camera{position:absolute;right:0;bottom:0;width:30px;height:30px;display:grid;place-items:center;border:2px solid var(--color-surface);border-radius:50%;background:var(--color-accent);color:var(--color-background);pointer-events:none}
+.settings-avatar-camera{position:absolute;right:2px;bottom:2px;width:21px;height:21px;display:grid;place-items:center;border:2px solid var(--color-surface);border-radius:50%;background:var(--color-accent);color:var(--color-background);pointer-events:none}
 .profile-edit-form{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--color-border)}
 @media(min-width:900px){.app-topbar{margin-top:-40px;padding-inline:0}.content>.app-topbar{max-width:calc(var(--content-max) - 2 * var(--content-pad-desktop))}}
 /* The global bar owns sticky positioning now; page-level actions scroll normally beneath it. */
@@ -803,3 +803,5 @@ h1 { letter-spacing: -.01em; }
 
 /* Home research is a single compact notification; keep the reader resume card in the first fold. */
 .research-home-projects.research-home-carousel{margin:8px 0 12px;min-width:0}.research-home-carousel .research-section-heading{margin-bottom:6px}.research-home-carousel .research-section-heading h2{font-size:1.05rem;margin:2px 0}.research-home-carousel-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px}.research-home-carousel-track .research-project-row{flex:0 0 100%;scroll-snap-align:start;min-height:62px;padding:9px 11px}.research-home-carousel-controls{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:3px;color:var(--color-text-muted);font-size:.75rem}.research-home-carousel-controls .link-btn{min-width:28px;padding:2px 8px;font-size:1.2rem}
+
+.settings-profile-billing{display:flex;justify-content:center;border-top:1px solid var(--color-border);padding-top:12px;margin-top:12px}.settings-profile-billing .settings-pill-btn{min-width:min(100%,240px);justify-content:center}
