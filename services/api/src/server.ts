@@ -17,7 +17,7 @@ import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from 
 import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
-import { answerResearchFollowup, exploreResearchTopic, hasResearchSearch, planResearchAssignment, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
+import { answerResearchFollowup, exploreResearchTopic, hasResearchSearch, planResearchAssignment, researchDiagnostics, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
 import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, listResearchRevisions, retryResearchProject, updateResearchProject, startResearchWorker } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
@@ -172,6 +172,11 @@ const routes: Record<string, Route> = {
     });
   } },
 
+  'GET /v1/research/diagnostics': { auth: true, run: async (c) => {
+    const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' });
+    const report = researchDiagnostics(ai?.stats?.() as Array<Record<string, unknown>> | undefined);
+    return { ...report, geminiConsent: c.allowGemini === true, time: new Date().toISOString() };
+  } },
   'POST /v1/research/outline': { auth: true, run: async (c) => {
     const prompt = String(c.body.prompt ?? '').trim();
     if (prompt.length < 8 || prompt.length > 2000) throw bad('Describe the research question in 8 to 2,000 characters.');
@@ -203,7 +208,8 @@ const routes: Record<string, Route> = {
       if (sections.length && queries.length) brief = { workingTitle: String(raw.workingTitle ?? prompt.slice(0, 120)).slice(0, 180), audience: String(raw.audience ?? audience).slice(0, 120), thesis: String(raw.thesis ?? '').slice(0, 1000), scope: String(raw.scope ?? scope).slice(0, 500), freshness: String(raw.freshness ?? freshness).slice(0, 160), searchQueries: queries, sections: sections.map((s) => ({ heading: String(s.heading ?? '').slice(0, 140), purpose: String(s.purpose ?? '').slice(0, 300) })).filter((s) => s.heading), assumptions: Array.isArray(raw.assumptions) ? raw.assumptions.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] };
     }
     await consume(c.user.id, plan, 'ai_requests', researchAiUnits(depth, !!brief));
-    const created = await createResearchJob({ userId: c.user.id, prompt, depth, scope, audience, freshness, instructions, brief, allowGemini: c.allowGemini, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model });
+    const mode = (String(c.body.mode ?? '') === 'draft' || depth === 'quick') ? 'draft' as const : 'strict' as const;
+    const created = await createResearchJob({ userId: c.user.id, prompt, depth, scope, audience, freshness, instructions, brief, allowGemini: c.allowGemini, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, mode });
     return created;
   } },
   'GET /v1/research/projects': { auth: true, run: async (c) => ({ projects: await listResearchProjects(c.user.id) }) },

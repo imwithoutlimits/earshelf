@@ -11,11 +11,13 @@ let workerBusy = false;
 const workerId = randomUUID();
 
 const one = <T,>(rows: T[]): T | null => rows[0] ?? null;
-export async function createResearchJob(input: { userId: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; brief?: ResearchBrief; allowGemini: boolean; provider?: string; model?: string }) {
+export async function createResearchJob(input: { userId: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; brief?: ResearchBrief; allowGemini: boolean; provider?: string; model?: string; mode?: 'strict' | 'draft' }) {
   const id = randomUUID(); const jobId = randomUUID(); const now = new Date().toISOString();
+  const mode = input.mode ?? (input.depth === 'quick' ? 'draft' : 'strict');
+  const stampedInstructions = `[research-mode:${mode}]\n${input.instructions ?? ''}`.trim();
   const project = {
     id, user_id: input.userId, product: 'earshelf', title: input.brief?.workingTitle || input.prompt.slice(0, 120), prompt: input.prompt,
-    depth: input.depth, scope: input.scope, audience: input.audience, freshness: input.freshness, instructions: input.instructions,
+    depth: input.depth, scope: input.scope, audience: input.audience, freshness: input.freshness, instructions: stampedInstructions,
     status: 'queued', stage: 'queued', progress: 0, brief: input.brief ?? null, article: null, active_revision: 0, error: null, created_at: now, updated_at: now,
   };
   await rest('research_projects', { method: 'POST', body: project, prefer: 'return=minimal' });
@@ -113,10 +115,13 @@ async function processResearchJob(job: ResearchJobRow) {
   const project = one(await rest<ResearchProjectRow[]>(`research_projects?id=eq.${job.project_id}&user_id=eq.${job.user_id}&select=*`));
   if (!project) throw new Error('Research project was not found.');
   const ai = getAiProvider({ allowGemini: job.allow_gemini, task: 'research' });
-  if (!ai) throw new Error('AI features are not switched on for this server.');
+  if (!ai) throw new Error('AI features are not switched on for this server. Configure at least one of GROQ_API_KEY, GOOGLE_AI_API_KEY, CLOUDFLARE_AI_TOKEN, or OPENROUTER_API_KEY.');
+  const modeMatch = /\[research-mode:(draft|strict)\]/i.exec(project.instructions ?? '');
+  const mode = (modeMatch?.[1]?.toLowerCase() === 'draft' || project.depth === 'quick') ? 'draft' as const : 'strict' as const;
+  const cleanInstructions = (project.instructions ?? '').replace(/\[research-mode:(?:draft|strict)\]\s*/ig, '').trim();
   const article = await buildResearchArticle(ai, project.prompt, undefined, {
-    depth: project.depth, brief: project.brief ?? undefined,
-    context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: project.instructions, previousResearch: project.instructions.includes('Research update requested') ? project.article?.markdown : undefined }, evaluateSources: true, strictVerification: true,
+    depth: project.depth, mode, brief: project.brief ?? undefined,
+    context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: cleanInstructions, previousResearch: cleanInstructions.includes('Research update requested') ? project.article?.markdown : undefined }, evaluateSources: true, strictVerification: mode === 'strict',
     onBrief: async (brief) => { await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { brief, title: brief.workingTitle }, prefer: 'return=minimal' }); },
     onStage: (stage, progress) => setStage(job, stage, progress),
   });
