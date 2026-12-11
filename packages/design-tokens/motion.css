@@ -21,6 +21,7 @@
 .wells-sheet-enter { animation: wells-sheet-enter var(--duration-base) var(--ease-out) both; }
 .wells-player-rise { animation: wells-player-rise var(--duration-slow) var(--ease-spring) both; }
 .wells-accent-pulse { animation: wells-accent-pulse 900ms var(--ease-out) 1; }
+.wells-passage-done { opacity: .55; transform: scale(.985); transform-origin: left top; transition: opacity var(--duration-slow, 400ms) var(--ease-out, ease-out), transform var(--duration-slow, 400ms) var(--ease-out, ease-out); }
 .wells-pressable { transition: transform var(--duration-fast) var(--ease-out); }
 .wells-pressable:active { transform: scale(.98); }
 .wells-stagger > * { animation: wells-rise-in var(--duration-base) var(--ease-out) both; }
