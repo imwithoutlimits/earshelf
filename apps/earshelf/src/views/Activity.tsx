@@ -33,6 +33,40 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 const minutesText = (sec: number) => { const m = minutesOf(sec); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
 /** The learning thread includes meaningful progress, while the time tiles remain listening-only. */
+/** A dotted ring that fills as the week's learning days add up. Two rings of dots, each lighting up with a soft glow. */
+function RadialGoalRing({ done, target, minutesToday }: { done: number; target: number; minutesToday: string }) {
+  const totalDots = 36;
+  const ratio = Math.min(1, Math.max(0, target > 0 ? done / target : 0));
+  const litCount = Math.round(ratio * totalDots);
+  return (
+    <div className="radial-ring-wrap" role="img" aria-label={`${done} of ${target} learning days this week. Listening today: ${minutesToday}.`}>
+      <svg className="radial-ring-svg" viewBox="0 0 200 200" aria-hidden="true">
+        {Array.from({ length: totalDots }, (_, i) => {
+          const angle = (i / totalDots) * Math.PI * 2;
+          const isLit = i < litCount;
+          const outerR = 84;
+          const innerR = 72;
+          const cx1 = 100 + Math.cos(angle) * outerR;
+          const cy1 = 100 + Math.sin(angle) * outerR;
+          const cx2 = 100 + Math.cos(angle + Math.PI / totalDots) * innerR;
+          const cy2 = 100 + Math.sin(angle + Math.PI / totalDots) * innerR;
+          const innerLit = isLit && i % 2 === 0;
+          return (
+            <g key={i}>
+              <circle cx={cx1} cy={cy1} r={isLit ? 2.6 : 1.8} className={isLit ? 'radial-dot active' : 'radial-dot'} />
+              <circle cx={cx2} cy={cy2} r={innerLit ? 2.1 : 1.4} className={innerLit ? 'radial-dot active' : 'radial-dot'} />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="radial-ring-center" aria-hidden="true">
+        <span className="radial-ring-value wells-tabular">{minutesToday}</span>
+        <span className="radial-ring-sub">{done} of {target} days</span>
+      </div>
+    </div>
+  );
+}
+
 function Stats() {
   const local = useLiveQuery(() => db.listening.toArray(), [], []);
   const remote = useLiveQuery(() => db.remoteDays.toArray(), [], []);
@@ -67,6 +101,8 @@ function Stats() {
   const line = thread.todayDone ? 'You made progress today. Nice work.' : thread.count > 0 ? 'Make a little progress today to keep your learning streak going.' : 'Make a little progress today to start a learning streak.';
   return (
     <>
+      <RadialGoalRing done={weekly.done} target={target} minutesToday={minutesText(s.todaySeconds)} />
+
       <section className="streak" aria-label="Learning streak">
         <p className="streak-num" aria-label={`${thread.count} day learning streak`}>{thread.count}</p>
         <div className="streak-text">
