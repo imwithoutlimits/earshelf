@@ -35,7 +35,7 @@ function WellRow({ w, count, pinned, selecting, picked, onOpen, onPin, onLong }:
   );
 }
 
-export function Wells({ onOpen, onResearch }: { onOpen: (docId: string) => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void }) {
+export function Wells({ onOpen, onResearch }: { onOpen: (docId: string) => void; onResearch: (tab?: 'web' | 'library' | 'explore' | 'projects', projectId?: string) => void }) {
   const wells = useLiveQuery(() => db.wells.toArray(), [], []);
   const items = useLiveQuery(() => db.wellItems.toArray(), [], []);
   const highlights = useLiveQuery(() => db.annotations.where('kind').equals('highlight').filter((a) => !a.deletedAt).toArray(), [], []);

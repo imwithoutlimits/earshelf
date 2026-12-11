@@ -1,3 +1,4 @@
+import { ResearchHomeSection } from './ResearchWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowUpRight, BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
@@ -320,6 +321,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
       )}
 
       {!selecting && <button type="button" className="research-home-notice" onClick={() => onResearch('web')}><span className="research-notice-icon"><BookOpen size={21} /></span><span><strong>Curious about something?</strong><small>Explore a question and save what you discover.</small></span><ArrowUpRight size={19} /></button>}
+      {!selecting && <ResearchHomeSection onOpenProject={(projectId) => onResearch('web', projectId)} />}
 
       {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
