@@ -48,16 +48,28 @@ export function normalizeFirecrawlResults(input: unknown): ResearchSource[] {
     if (!value || typeof value !== 'object') return [];
     const row = value as {
       title?: unknown; url?: unknown; description?: unknown; markdown?: unknown;
-      metadata?: { publishedTime?: unknown; author?: unknown; ogSiteName?: unknown };
+      publishedDate?: unknown; publishedTime?: unknown; datePublished?: unknown;
+      metadata?: Record<string, unknown>;
     };
     if (typeof row.url !== 'string' || !/^https:\/\//i.test(row.url)) return [];
     const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : row.url;
     const content = typeof row.markdown === 'string' && row.markdown.trim()
       ? row.markdown : typeof row.description === 'string' ? row.description : '';
     const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    // Firecrawl v2 metadata can expose publication dates under different names
+    // depending on the page's Open Graph/article metadata. Preserve the first
+    // usable date rather than silently dropping it.
+    const dateCandidates = [
+      metadata.publishedTime, metadata.publishedDate, metadata.datePublished,
+      metadata['article:published_time'], metadata['og:article:published_time'],
+      row.publishedDate, row.publishedTime, row.datePublished,
+    ];
+    const publishedDate = dateCandidates.find((date): date is string =>
+      typeof date === 'string' && date.trim().length > 0,
+    ) ?? null;
     return [{
       id: '', title, url: row.url,
-      publishedDate: typeof metadata.publishedTime === 'string' ? metadata.publishedTime : null,
+      publishedDate,
       author: typeof metadata.author === 'string' ? metadata.author : null,
       publisher: typeof metadata.ogSiteName === 'string' ? metadata.ogSiteName : undefined,
       content: content.slice(0, 14_000),
