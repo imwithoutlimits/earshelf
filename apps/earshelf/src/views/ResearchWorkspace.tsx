@@ -73,11 +73,26 @@ export function ResearchHomeSection({ onOpenProject }: { onOpenProject: (project
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let live = true;
-    void apiGet<{ projects: ProjectSummary[] }>('/v1/research/projects').then((result) => { if (live) setProjects((result.projects ?? []).slice(0, 3)); }).catch(() => { /* Research is optional on Home; Wells still exposes the full workspace and its errors. */ }).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
+    let timer: number | undefined;
+    const refresh = async () => {
+      try { const result = await apiGet<{ projects: ProjectSummary[] }>('/v1/research/projects'); if (live) setProjects(result.projects ?? []); }
+      catch { /* Research is optional on Home; Wells remains the full workspace. */ }
+      finally { if (live) setLoading(false); }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    void refresh();
+    timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 8000);
+    window.addEventListener('focus', onVisible); document.addEventListener('visibilitychange', onVisible);
+    return () => { live = false; if (timer !== undefined) window.clearInterval(timer); window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
-  if (loading || !projects.length) return null;
-  return <section className="research-home-projects" aria-label="Continue your research"><div className="research-section-heading"><div><span className="research-kicker">YOUR KNOWLEDGE, GROWING</span><h2>Continue exploring</h2></div><span className="research-home-caption">Recent research</span></div><div className="research-project-list">{projects.map((item) => <button key={item.id} className="research-project-row" onClick={() => onOpenProject(item.id)}><span className="research-project-mark"><FileText size={18} /></span><span className="research-project-copy"><strong>{item.title}</strong><small>{item.depth} · {fmtDate(item.updated_at)} · {stages[item.stage] ?? stages[item.status] ?? item.status}</small>{(item.status === 'queued' || item.status === 'running') && <span className="research-mini-progress"><i style={{ width: `${item.progress}%` }} /></span>}</span><ChevronRight size={18} /></button>)}</div></section>;
+  const unfinished = projects.filter((item) => ['queued', 'running'].includes(item.status)).slice(0, 2);
+  const recent = projects.filter((item) => !['queued', 'running'].includes(item.status)).slice(0, 3);
+  if (loading || (!unfinished.length && !recent.length)) return null;
+  const renderProject = (item: ProjectSummary) => <button key={item.id} className="research-project-row" onClick={() => onOpenProject(item.id)}><span className="research-project-mark"><FileText size={18} /></span><span className="research-project-copy"><strong>{item.title}</strong><small>{item.depth} · {fmtDate(item.updated_at)} · {stages[item.stage] ?? stages[item.status] ?? item.status}</small>{['queued', 'running'].includes(item.status) && <span className="research-mini-progress"><i style={{ width: `${item.progress}%` }} /></span>}</span><ChevronRight size={18} /></button>;
+  return <section className="research-home-projects" aria-label="Continue your research">
+    {unfinished.length > 0 && <div className="research-home-group"><div className="research-section-heading"><div><span className="research-kicker">IN PROGRESS</span><h2>Pick up your research</h2></div><span className="research-home-caption">Live updates</span></div><div className="research-project-list">{unfinished.map(renderProject)}</div></div>}
+    {recent.length > 0 && <div className="research-home-group"><div className="research-section-heading"><div><span className="research-kicker">YOUR KNOWLEDGE, GROWING</span><h2>Continue exploring</h2></div><span className="research-home-caption">Recent research</span></div><div className="research-project-list">{recent.map(renderProject)}</div></div>}
+  </section>;
 }
 
 export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId, onOpenDocument, onListenDocument }: { onBack: () => void; initialTab?: ResearchTab; initialProjectId?: string; onOpenDocument?: (docId: string) => void; onListenDocument?: (docId: string) => void }) {
@@ -169,6 +184,9 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   };
   const retry = async () => {
     if (!project) return;
+    setError(''); setSaveError('');
+    setProject((current) => current ? { ...current, status: 'queued', stage: 'queued', progress: 0, error: null } : current);
+    setJob((current) => current ? { ...current, status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false } : current);
     try { const result = await apiPost<{ projectId: string; jobId: string }>('/v1/research/retry', { projectId: project.id }); setProject((current) => current ? { ...current, status: 'queued', stage: 'queued', progress: 0, error: null } : current); setProjectId(result.projectId); setJobId(result.jobId); setJob({ id: result.jobId, project_id: result.projectId, status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false }); setPollKey((key) => key + 1); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not retry this research.'); }
   };
