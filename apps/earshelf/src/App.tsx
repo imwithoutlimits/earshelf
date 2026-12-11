@@ -45,6 +45,9 @@ const NAV: Array<{ id: View; label: string; Icon: ComponentType<{ size?: number 
 
 export default function App() {
   const { session, ready } = useSession();
+  const account = session;
+  const accountName = (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
+  const avatarUrl = (account?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (account?.user.user_metadata as { picture?: string } | undefined)?.picture;
   const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('earshelf-local-only') === '1');
   const sync = useSyncStatus();
   const plan = usePlan();
@@ -160,6 +163,7 @@ export default function App() {
   useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
   useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
+  const openResearch = (tab: 'web' | 'library' = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (supabase && !session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
@@ -178,13 +182,14 @@ export default function App() {
       </nav>
 
       <main className="content" id="main" tabIndex={-1} ref={mainRef}>
+        <header className="app-topbar"><span className="app-wordmark">earshelf</span>{view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}</header>
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
-            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} onResearch={(tab = 'web', projectId) => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); }} />}
-            {view === 'wells' && <Wells onOpen={open} onResearch={(tab = 'web', projectId) => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); }} />}
+            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} onResearch={openResearch} />}
+            {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
             {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
             {view === 'settings' && <Settings />}
           </>

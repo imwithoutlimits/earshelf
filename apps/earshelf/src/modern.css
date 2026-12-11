@@ -769,3 +769,30 @@ h1 { letter-spacing: -.01em; }
 .pick-system .swatch {
   background: linear-gradient(90deg, #F5F2EB 50%, #0E0E10 50%);
 }
+
+
+/* Shared app identity bar: remains visible while every tab scrolls, in every look. */
+.app-topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;min-height:58px;margin:-16px calc(-1 * var(--page-pad-x)) 14px;padding:8px var(--page-pad-x);background:color-mix(in srgb,var(--color-background) 90%,transparent);backdrop-filter:blur(16px) saturate(1.15);-webkit-backdrop-filter:blur(16px) saturate(1.15);border-bottom:1px solid color-mix(in srgb,var(--color-border) 58%,transparent)}
+.app-wordmark{font:700 1.65rem/1 var(--font-display);letter-spacing:-.035em;color:var(--color-text)}
+.account-shortcut{width:40px;height:40px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--color-accent);color:var(--color-background);font-weight:750;border:2px solid color-mix(in srgb,var(--color-border) 70%,transparent)}
+.account-shortcut img{width:100%;height:100%;object-fit:cover}
+.welcome-copy{display:grid;gap:5px;margin:8px 0 14px}
+.welcome-copy h2{font:650 clamp(1.35rem,5vw,1.8rem)/1.16 var(--font-display);letter-spacing:-.025em}
+.welcome-copy>p:last-child{font-size:.9rem;color:var(--color-text-muted);line-height:1.45}
+.research-home-notice{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:13px 15px;border:1px solid var(--color-border);border-radius:var(--r-md);background:var(--color-surface);color:var(--color-text);box-shadow:0 5px 18px rgba(0,0,0,.06)}
+.research-notice-icon{width:40px;height:40px;display:grid;place-items:center;flex:none;border-radius:12px;background:var(--surface-2);color:var(--color-accent)}
+.research-home-notice>span:nth-child(2){display:grid;gap:3px;flex:1;min-width:0}
+.research-home-notice strong{font-size:.92rem;font-weight:650}
+.research-home-notice small{font-size:.78rem;line-height:1.35;color:var(--color-text-muted)}
+.settings-identity-centered{flex-direction:column;align-items:center;text-align:center;gap:10px}
+.settings-identity-centered .settings-identity-meta{align-items:center}
+.settings-identity-centered .settings-identity-top{justify-content:center}
+.settings-avatar-upload{position:relative;display:grid;place-items:center;overflow:hidden;cursor:pointer}
+.settings-avatar-upload img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.settings-avatar-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.settings-avatar-camera{position:absolute;right:0;bottom:0;width:30px;height:30px;display:grid;place-items:center;border:2px solid var(--color-surface);border-radius:50%;background:var(--color-accent);color:var(--color-background);pointer-events:none}
+.profile-edit-form{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--color-border)}
+@media(min-width:900px){.app-topbar{margin-top:-40px;padding-inline:0}.content>.app-topbar{max-width:calc(var(--content-max) - 2 * var(--content-pad-desktop))}}
+/* The global bar owns sticky positioning now; page-level actions scroll normally beneath it. */
+.home-head{position:relative;top:auto;z-index:1;margin:0 0 8px;padding:0;background:none}
+@media(min-width:900px){.sidenav .brand{display:none}}
