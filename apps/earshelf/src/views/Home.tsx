@@ -1,7 +1,7 @@
 import { ResearchHomeSection } from './ResearchWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowUpRight, BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
+import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useBackLayer, Select } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
@@ -320,8 +320,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
         <header className="home-head"><h1 className="sr-only">Library</h1></header>
       )}
 
-      {!selecting && <button type="button" className="research-home-notice" onClick={() => onResearch('web')}><span className="research-notice-icon"><BookOpen size={21} /></span><span><strong>Curious about something?</strong><small>Explore a question and save what you discover.</small></span><ArrowUpRight size={19} /></button>}
-      {!selecting && <ResearchHomeSection onOpenProject={(projectId) => onResearch('web', projectId)} />}
+      {!selecting && <ResearchHomeSection onExplore={() => onResearch('web')} onOpenProject={(projectId) => onResearch('web', projectId)} />}
 
       {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>

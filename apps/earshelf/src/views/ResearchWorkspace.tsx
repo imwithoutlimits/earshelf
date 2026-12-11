@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw } from 'lucide-react';
 import { apiGet, apiPost } from '../supabase';
@@ -68,30 +68,38 @@ function SourceDialog({ source, onClose, claims = [] }: { source: Source; onClos
   return <div className="research-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="research-source-dialog" role="dialog" aria-modal="true" aria-labelledby="research-source-title"><header><span className="research-source-number">{source.id}</span><button className="icon-btn" onClick={onClose} aria-label="Close source"><X size={20} /></button></header><h2 id="research-source-title">{source.title}</h2><p className="research-source-meta">{source.author ? `${source.author} · ` : ''}{source.publisher} · {type[source.sourceType] ?? 'Web source'} · {fmtDate(source.publishedDate)}</p><div className="research-source-rating"><span>{source.quality} evidence</span><span>{Math.round(source.relevance * 100)}% relevance</span><span>{source.independent ? 'Independent source' : 'Related / derivative source'}</span></div><h3>Relevant material</h3><p>{source.excerpt || 'No excerpt was available from the retrieved page.'}</p><h3>Why it was used</h3><p>{source.rationale}</p>{claims.some((claim) => claim.supportingEvidence?.some((e) => e.sourceId === source.id)) && <><h3>Claims supported in this article</h3>{claims.filter((claim) => claim.supportingEvidence?.some((e) => e.sourceId === source.id)).map((claim, index) => <div className="research-evidence-claim" key={index}><p>{claim.text}</p>{claim.supportingEvidence?.filter((e) => e.sourceId === source.id).map((e, i) => <blockquote key={i}>“{e.excerpt}”</blockquote>)}{claim.verificationNote && <small>{claim.verificationNote}</small>}</div>)}</>}{source.duplicateOf && <p className="research-note">This source may repeat material from {source.duplicateOf} and is not counted as fully independent evidence.</p>}<a className="btn primary wide" href={source.url} target="_blank" rel="noreferrer">Open original source <ExternalLink size={16} /></a><p className="research-source-url">{source.url}</p></section></div>;
 }
 
-export function ResearchHomeSection({ onOpenProject }: { onOpenProject: (projectId: string) => void }) {
+export function ResearchHomeSection({ onOpenProject, onExplore }: { onOpenProject: (projectId: string) => void; onExplore: () => void }) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [slide, setSlide] = useState(0);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    let live = true;
-    let timer: number | undefined;
+    let live = true; let timer: number | undefined;
     const refresh = async () => {
       try { const result = await apiGet<{ projects: ProjectSummary[] }>('/v1/research/projects'); if (live) setProjects(result.projects ?? []); }
-      catch { /* Research is optional on Home; Wells remains the full workspace. */ }
+      catch { /* Home research is optional; Wells remains available. */ }
       finally { if (live) setLoading(false); }
     };
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
-    void refresh();
-    timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 8000);
+    void refresh(); timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 8000);
     window.addEventListener('focus', onVisible); document.addEventListener('visibilitychange', onVisible);
     return () => { live = false; if (timer !== undefined) window.clearInterval(timer); window.removeEventListener('focus', onVisible); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
-  const unfinished = projects.filter((item) => ['queued', 'running'].includes(item.status)).slice(0, 2);
-  const recent = projects.filter((item) => !['queued', 'running'].includes(item.status)).slice(0, 3);
-  if (loading || (!unfinished.length && !recent.length)) return null;
+  const active = projects.filter((item) => ['queued', 'running'].includes(item.status));
+  const recent = projects.filter((item) => !['queued', 'running'].includes(item.status)).slice(0, 5);
+  const hasFreshResearch = projects.some((item) => Date.now() - new Date(item.updated_at).getTime() < 48 * 60 * 60 * 1000);
+  const showInvite = !loading && active.length === 0 && !hasFreshResearch;
+  const cards = active.length ? active : recent;
   const renderProject = (item: ProjectSummary) => <button key={item.id} className="research-project-row" onClick={() => onOpenProject(item.id)}><span className="research-project-mark"><FileText size={18} /></span><span className="research-project-copy"><strong>{item.title}</strong><small>{item.depth} · {fmtDate(item.updated_at)} · {stages[item.stage] ?? stages[item.status] ?? item.status}</small>{['queued', 'running'].includes(item.status) && <span className="research-mini-progress"><i style={{ width: `${item.progress}%` }} /></span>}</span><ChevronRight size={18} /></button>;
-  return <section className="research-home-projects" aria-label="Continue your research">
-    {unfinished.length > 0 && <div className="research-home-group"><div className="research-section-heading"><div><span className="research-kicker">IN PROGRESS</span><h2>Pick up your research</h2></div><span className="research-home-caption">Live updates</span></div><div className="research-project-list">{unfinished.map(renderProject)}</div></div>}
-    {recent.length > 0 && <div className="research-home-group"><div className="research-section-heading"><div><span className="research-kicker">YOUR KNOWLEDGE, GROWING</span><h2>Continue exploring</h2></div><span className="research-home-caption">Recent research</span></div><div className="research-project-list">{recent.map(renderProject)}</div></div>}
+  if (loading) return null;
+  if (showInvite) return <button type="button" className="research-home-notice" onClick={onExplore}><span className="research-notice-icon"><BookOpen size={21} /></span><span><strong>Curious about something?</strong><small>Explore a question and save what you discover.</small></span><ChevronRight size={19} /></button>;
+  if (!cards.length) return null;
+  const isActive = active.length > 0;
+  const moveCarousel = (direction: number) => { const node = carouselRef.current; if (node) node.scrollBy({ left: direction * node.clientWidth, behavior: 'smooth' }); };
+  return <section className="research-home-projects research-home-carousel" aria-label={isActive ? 'Pick up your research' : 'Recent research'}>
+    <div className="research-section-heading"><div><span className="research-kicker">{isActive ? 'IN PROGRESS' : 'YOUR KNOWLEDGE, GROWING'}</span><h2>{isActive ? 'Pick up your research' : 'Continue exploring'}</h2></div><span className="research-home-caption">{isActive ? 'Live updates' : 'Recent research'}</span></div>
+    <div ref={carouselRef} className="research-home-carousel-track" onScroll={(event) => { const node = event.currentTarget; setSlide(Math.min(cards.length - 1, Math.round(node.scrollLeft / Math.max(1, node.clientWidth)))); }}>{cards.map(renderProject)}</div>
+    {cards.length > 1 && <div className="research-home-carousel-controls"><button type="button" className="link-btn" onClick={() => moveCarousel(-1)} aria-label="Previous research">‹</button><span>{slide + 1} / {cards.length}</span><button type="button" className="link-btn" onClick={() => moveCarousel(1)} aria-label="Next research">›</button></div>}
   </section>;
 }
 
