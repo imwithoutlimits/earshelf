@@ -81,7 +81,7 @@ async function setStage(job: ResearchJobRow, stage: string, progress: number) {
   const now = new Date().toISOString();
   const lease = await rest<ResearchJobRow[]>(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { stage, progress, status: 'running', error: null, heartbeat_at: now, lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }, prefer: 'return=representation' });
   if (!lease.length) throw new Error('RESEARCH_LEASE_LOST');
-  await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { stage, progress, status: 'running', updated_at: now }, prefer: 'return=minimal' });
+  await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { stage, progress, status: 'running', error: null, updated_at: now }, prefer: 'return=minimal' });
   const latest = one(await rest<Array<{ cancel_requested: boolean }>>(`research_jobs?id=eq.${job.id}&select=cancel_requested`));
   if (latest?.cancel_requested) throw new Error('RESEARCH_CANCELLED');
 }
