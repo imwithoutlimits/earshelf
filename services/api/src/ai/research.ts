@@ -91,9 +91,9 @@ const QUALITY: EvidenceQuality[] = ['high', 'moderate', 'limited'];
 
 async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSource[]): Promise<ResearchSource[]> {
   const baseline = sources.map(classifySource);
-  const pack = baseline.map((s) => `[${s.id}] ${s.title}\nURL: ${s.url}\nDate: ${s.publishedDate ?? 'unknown'}\nContent: ${s.content.slice(0, 4200)}`).join('\n\n');
+  const pack = baseline.map((s) => `[${s.id}] ${s.title}\nURL: ${s.url}\nDate: ${s.publishedDate ?? 'unknown'}\nContent: ${s.content.slice(0, 2400)}`).join('\n\n');
   try {
-    const raw = await ai.complete(SYSTEM, `Evaluate each retrieved source, using only the metadata and excerpt supplied. Assess authority, relevance to the assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n${pack}`, { maxTokens: Math.min(2200, 500 + sources.length * 110), validate: (out) => {
+    const raw = await ai.complete(SYSTEM, `Evaluate each retrieved source, using only the metadata and excerpt supplied. Assess authority, relevance to the assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n${pack}`, { maxTokens: Math.min(1400, 400 + sources.length * 100), validate: (out) => {
       const v = parseJson<{ sources?: unknown }>(out); if (!Array.isArray(v?.sources) || v.sources.length !== sources.length) return false;
       const ids = v.sources.map((row) => row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined);
       if (new Set(ids).size !== sources.length || !sources.every((source) => ids.includes(source.id))) return false;
@@ -104,6 +104,7 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
       });
     } });
     const parsed = parseJson<{ sources: Array<{ id: string; sourceType: ResearchSourceType; quality: EvidenceQuality; relevance: number; rationale: string; independent: boolean; duplicateOf?: string | null }> }>(raw);
+    if (!parsed || !Array.isArray(parsed.sources) || parsed.sources.length !== sources.length) throw new Error('The source evaluator returned an invalid response format.');
     const byId = new Map(parsed?.sources.map((row) => [row.id, row]) ?? []);
     return baseline.map((source) => {
       const row = byId.get(source.id); if (!row) return source;
@@ -116,12 +117,27 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
       const quality = !verifiedDate && row.quality === 'high' ? 'moderate' : row.quality;
       return { ...source, publishedDate: verifiedDate, sourceType, quality, relevance: Math.max(0, Math.min(1, row.relevance)), rationale: `${row.rationale.slice(0, 380)}${sourceType !== row.sourceType ? ' Publication/source category was downgraded because the retrieved metadata did not independently validate it.' : ''}`, independent: row.independent, duplicateOf: row.duplicateOf ?? null };
     });
-  } catch (error) { throw new Error(`Source evaluation could not be completed reliably. ${error instanceof Error ? error.message : 'Please retry.'}`); }
+  } catch (error) {
+    // Do not let a provider's malformed JSON/repair timeout destroy an otherwise viable research job.
+    // Fall back transparently to conservative metadata classification; never imply that authority,
+    // independence or claim support was model-verified when it was not. The separate claim verifier
+    // still has to pass before an article can be delivered.
+    const reason = error instanceof Error ? error.message.slice(0, 180) : 'The source evaluator was unavailable.';
+    return baseline.map((source) => ({
+      ...source,
+      quality: source.quality === 'high' ? 'moderate' : 'limited',
+      relevance: 0.35,
+      independent: false,
+      duplicateOf: null,
+      rationale: `Conservative metadata-only assessment: automated source evaluation was unavailable (${reason}). Authority, publication details and independence have not been independently verified.`,
+    }));
+  }
 }
 
 async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[]): Promise<ResearchSource[]> {
   const results: ResearchSource[] = [];
-  for (let i = 0; i < sources.length; i += 8) results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 8)));
+  // Small batches reduce prompt size and JSON truncation risk on long detailed/comprehensive jobs.
+  for (let i = 0; i < sources.length; i += 4) results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 4)));
   return results;
 }
 
@@ -232,7 +248,7 @@ export async function buildResearchArticle(
   return {
     title: draft.title.trim(), summary: String(draft.summary ?? '').trim(), markdown, outline: brief.sections, brief, sourceEvidence: evaluated.map((source) => ({ id: source.id, content: source.content })),
     sources: evaluated.map((source) => ({ id: source.id, title: source.title, url: source.url, publishedDate: source.publishedDate, author: source.author ?? null, publisher: source.publisher ?? new URL(source.url).hostname.replace(/^www\./, ''), sourceType: source.sourceType ?? 'other', quality: source.quality ?? 'limited', relevance: source.relevance ?? 0.5, rationale: source.rationale ?? 'Included as supporting context.', excerpt: source.excerpt ?? source.content.slice(0, 520), independent: source.independent ?? true, duplicateOf: source.duplicateOf ?? null })),
-    claims, caveats: [...brief.assumptions, ...(draft.caveats ?? []), ...(verify.caveats ?? []), ...[...reviews.values()].filter((r) => r.status === 'qualified' && r.note).map((r) => `Qualified claim: ${r.note}`)].slice(0, 20), researchedAt: new Date().toISOString(),
+    claims, caveats: [...brief.assumptions, ...(draft.caveats ?? []), ...(verify.caveats ?? []), ...(evaluated.some((source) => source.rationale.startsWith('Conservative metadata-only assessment:')) ? ['Automated source evaluation was unavailable for some sources. Their classifications are conservative metadata-only assessments; authority and independence should be checked before relying on them.'] : []), ...[...reviews.values()].filter((r) => r.status === 'qualified' && r.note).map((r) => `Qualified claim: ${r.note}`)].slice(0, 20), researchedAt: new Date().toISOString(),
   };
 }
 

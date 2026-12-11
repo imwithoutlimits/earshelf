@@ -104,3 +104,17 @@ test('source deduplication canonicalises tracking URLs and near-identical syndic
   ];
   assert.equal(dedupeResearchSources(rows).length, 2);
 });
+
+test('source evaluation provider formatting failures fall back transparently without falsely validating authority', async () => {
+  const markdown = `# A useful article\n\n${'The retrieved evidence supports a cautious explanation with clear limitations. '.repeat(8)} [S1]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    'not valid JSON',
+    JSON.stringify({ title: 'A useful article', summary: 'A cautious summary.', markdown, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statement.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { evaluateSources: true, strictVerification: true });
+  assert.match(out.sources[0].rationale, /metadata-only assessment/);
+  assert.equal(out.sources[0].independent, false);
+  assert.ok(out.caveats.some((caveat) => /automated source evaluation was unavailable/i.test(caveat)));
+});
