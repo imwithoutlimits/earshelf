@@ -7,7 +7,7 @@ import { getTranslation, loadPassage, setProgress } from './data';
 
 export interface QItem { key: string; title: string; text: string; wellId?: string; wellName?: string; index?: number }
 export interface PlayerState {
-  queue: QItem[]; index: number; playing: boolean; waiting: boolean; elapsed: number; total: number; progress: number; charPos: number; rate: number;
+  queue: QItem[]; index: number; playing: boolean; waiting: boolean; /** goes up by one each time a passage ends */ ended: number; elapsed: number; total: number; progress: number; charPos: number; rate: number;
   silence: boolean; repeat: 'off' | 'one' | 'all'; shuffle: boolean; sleepAt: number | null; voiceless: boolean;
   /** Which voice is reading right now. */
   engine: 'device' | 'natural';
@@ -86,7 +86,7 @@ export const MIN_RATE = 0.5, MAX_RATE = 2;
 export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 
 class Player {
-  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
+  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
   private subs = new Set<() => void>(); private timer: ReturnType<typeof setInterval> | null = null; private gap: ReturnType<typeof setTimeout> | null = null;
   private ahead: Promise<void> = Promise.resolve(); private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
@@ -259,7 +259,8 @@ class Player {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
     el?.pause(); this.nat = null;
-    const gapMs = this.s.silence ? Math.min(5000, 3000 + words(it?.text ?? '') * 40) : 400; // the quiet after a passage: 3 to 5 seconds this.set({ waiting: true, loading: false });
+    const gapMs = this.s.silence ? Math.min(5000, 3000 + words(it?.text ?? '') * 40) : 400; // the quiet after a passage: 3 to 5 seconds
+    this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
   }
   private advance(dir: 1 | -1, auto = false) {
@@ -280,6 +281,8 @@ class Player {
     if (natural) el?.pause(); else { this.token++; if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }
     this.flushListen(); this.set({ playing: false, waiting: false, loading: false, sleepAt: force ? null : this.s.sleepAt }); this.startChar = this.s.charPos;
   }
+  /** After the quiet beat was held (paused while waiting), carries on to the next passage. Does nothing if there is nothing waiting. */
+  continueAfterBeat() { if (this.resumeAdvance) { this.resumeAdvance = false; this.advance(1); } }
   toggle() {
     if (this.s.playing) { this.pause(); return; }
     if (!this.item) return;

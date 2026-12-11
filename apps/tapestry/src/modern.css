@@ -143,3 +143,6 @@ body { font-size: var(--text-body); }
 .ui-select-option[aria-disabled="true"] { opacity: .45; cursor: default; }
 .ui-select-check { flex: none; color: var(--tx); }
 @media (prefers-reduced-motion: reduce) { .ui-select-pop { animation: none; } .ui-select-chevron { transition: none; } }
+
+/* ---- the beat after a passage: the field that rises beside the softened text ---- */
+.tapestry-beat { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
