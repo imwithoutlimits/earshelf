@@ -43,7 +43,18 @@ export function dedupeResearchSources(items: ResearchSource[]) { const kept: Res
 /** Normalize the public Firecrawl v2 search response into EarShelf's shared source shape. */
 export function normalizeFirecrawlResults(input: unknown): ResearchSource[] {
   const root = input && typeof input === 'object' ? input as { data?: unknown } : {};
-  const rows = Array.isArray(input) ? input : Array.isArray(root.data) ? root.data : [];
+  const data = root.data;
+  // Firecrawl v2 may return a flat data array or category buckets such as
+  // { data: { web: [...], news: [...] } }. Normalize both through one path.
+  const rows: unknown[] = Array.isArray(input)
+    ? input
+    : Array.isArray(data)
+      ? data
+      : data && typeof data === 'object'
+        ? Object.values(data as Record<string, unknown>).flatMap((category) =>
+            Array.isArray(category) ? category : [],
+          )
+        : [];
   return rows.flatMap((value): ResearchSource[] => {
     if (!value || typeof value !== 'object') return [];
     const row = value as {
