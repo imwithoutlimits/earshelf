@@ -774,9 +774,13 @@ h1 { letter-spacing: -.01em; }
 /* Shared app identity bar: remains visible while every tab scrolls, in every look. */
 .app-topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;min-height:58px;margin:-16px calc(-1 * var(--page-pad-x)) 14px;padding:8px var(--page-pad-x);background:color-mix(in srgb,var(--color-background) 90%,transparent);backdrop-filter:blur(16px) saturate(1.15);-webkit-backdrop-filter:blur(16px) saturate(1.15);border-bottom:1px solid color-mix(in srgb,var(--color-border) 58%,transparent)}
 .app-wordmark{font:700 1.65rem/1 var(--font-display);letter-spacing:-.035em;color:var(--color-text)}
+.app-topbar-actions{display:flex;align-items:center;gap:8px}
+.app-topbar-action{width:40px;height:40px;display:grid;place-items:center}
+.app-topbar .account-shortcut{margin-left:4px}
 .account-shortcut{width:40px;height:40px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--color-accent);color:var(--color-background);font-weight:750;border:2px solid color-mix(in srgb,var(--color-border) 70%,transparent)}
 .account-shortcut img{width:100%;height:100%;object-fit:cover}
-.welcome-copy{display:grid;gap:5px;margin:8px 0 14px}
+.welcome-copy{display:grid;gap:5px;margin:8px 0 14px;max-height:140px;opacity:1;overflow:hidden;transition:opacity .35s ease,max-height .4s ease,margin .4s ease}
+.welcome-copy.is-hidden{max-height:0;opacity:0;margin-top:0;margin-bottom:0;pointer-events:none}
 .welcome-copy h2{font:650 clamp(1.35rem,5vw,1.8rem)/1.16 var(--font-display);letter-spacing:-.025em}
 .welcome-copy>p:last-child{font-size:.9rem;color:var(--color-text-muted);line-height:1.45}
 .research-home-notice{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:13px 15px;border:1px solid var(--color-border);border-radius:var(--r-md);background:var(--color-surface);color:var(--color-text);box-shadow:0 5px 18px rgba(0,0,0,.06)}

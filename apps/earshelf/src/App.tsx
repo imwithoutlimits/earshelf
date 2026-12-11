@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
-import { Activity as ActivityIcon, Library as LibraryIcon, User, WifiOff } from 'lucide-react';
+import { Activity as ActivityIcon, Library as LibraryIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
@@ -54,6 +54,9 @@ export default function App() {
   const caps = useCapabilities(!!session);
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
+  const [welcomeVisible, setWelcomeVisible] = useState(false);
+  const welcomeInitialized = useRef(false);
   const [fullPlayer, setFullPlayer] = useState(false);
   // Something shared from the phone's Share menu or the browser extension arrives in the address.
   const [share, setShare] = useState(() => parseShare(location.search));
@@ -122,6 +125,20 @@ export default function App() {
   }, []);
 
   const gateOpen = ready && (!supabase || !!session || localOnly);
+  // Show one brief arrival greeting per app opening, never a permanent banner.
+  useEffect(() => {
+    if (!gateOpen || welcomeInitialized.current) return;
+    welcomeInitialized.current = true;
+    const hasOpenedBefore = localStorage.getItem('earshelf-welcomed') === '1';
+    localStorage.setItem('earshelf-welcomed', '1');
+    setWelcomeKind(hasOpenedBefore ? 'back' : 'first');
+    setWelcomeVisible(true);
+  }, [gateOpen]);
+  useEffect(() => {
+    if (!welcomeVisible) return;
+    const timer = window.setTimeout(() => setWelcomeVisible(false), 9000);
+    return () => window.clearTimeout(timer);
+  }, [welcomeVisible]);
   useEffect(() => { if (share && gateOpen) { setImportMode(share.kind === 'text' ? 'paste' : share.kind === 'url' ? 'link' : 'file'); setImporting(true); history.replaceState(null, '', location.pathname); } }, [share, gateOpen]);
   // Moving to a new screen moves keyboard and screen-reader focus to it, instead of leaving it on the old button.
   useEffect(() => { if (firstRender.current) { firstRender.current = false; return; } if (searching && !reader && !reviewing) return; mainRef.current?.focus({ preventScroll: true }); }, [view, reader?.docId, reviewing, searching]);
@@ -182,13 +199,22 @@ export default function App() {
       </nav>
 
       <main className="content" id="main" tabIndex={-1} ref={mainRef}>
-        <header className="app-topbar"><span className="app-wordmark">earshelf</span>{view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}</header>
+        <header className="app-topbar">
+          <span className="app-wordmark">earshelf</span>
+          <div className="app-topbar-actions">
+            {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
+              <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
+              <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
+            </>}
+            {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}
+          </div>
+        </header>
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
         {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
-            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} onSearch={() => setSearching(true)} onResearch={openResearch} />}
+            {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
             {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
             {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
             {view === 'settings' && <Settings />}
