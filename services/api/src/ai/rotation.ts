@@ -58,11 +58,9 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
         let out = await members[i].complete(system, user, memberOpts);
         if (!out || !out.trim()) throw new ProviderError(`${members[i].label} sent an empty answer.`, 502);
         if (opts?.validate && !opts.validate(out)) {
-          // One same-provider repair attempt is cheaper and more coherent than immediately switching models.
-          const repairSystem = `${system}\n\nOUTPUT REPAIR: Your previous response failed the required output validation. Return a corrected response that satisfies the original requested structure exactly. Preserve supported substance; do not add commentary or markdown fences.`;
-          const repairUser = `Original request:\n${user}\n\nYour previous invalid response:\n${out.slice(0, 18_000)}\n\nReturn only the corrected response.`;
-          out = await members[i].complete(repairSystem, repairUser, memberOpts);
-          if (!out || !out.trim() || !opts.validate(out)) throw new ProviderError(`${members[i].label} could not repair its response format.`, 502);
+          // A malformed structured response is a provider failure: move to the next model
+          // instead of spending another long request asking the same model to repair itself.
+          throw new ProviderError(`${members[i].label} returned an invalid response format.`, 502);
         }
         lastProvider = members[i].id; lastModel = members[i].model;
         state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;

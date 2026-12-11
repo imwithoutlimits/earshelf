@@ -72,15 +72,14 @@ test('invalid structured output is treated as a provider failure and fails over'
   const b = member('b', async () => '{"ok":true}');
   const r = makeRotation([a, b], { mode: 'failover' });
   assert.equal(await r.complete('s', 'u', { validate: (out) => { try { JSON.parse(out); return true; } catch { return false; } } }), '{"ok":true}');
-  assert.equal(a.calls, 2); assert.equal(b.calls, 1);
+  assert.equal(a.calls, 1); assert.equal(b.calls, 1);
 });
 
 
-test('one controlled repair is attempted on the same provider before failing over', async () => {
-  let calls = 0;
-  const repairing = member('repairing', async () => ++calls === 1 ? 'not-json' : '{"repaired":true}');
+test('invalid structured output skips same-provider repair and advances to the next model', async () => {
+  const first = member('first', async () => 'not-json');
   const backup = member('backup', async () => '{"backup":true}');
-  const r = makeRotation([repairing, backup], { mode: 'failover' });
-  assert.equal(await r.complete('system', 'user', { validate: (out) => { try { return typeof JSON.parse(out).repaired === 'boolean'; } catch { return false; } } }), '{"repaired":true}');
-  assert.equal(repairing.calls, 2); assert.equal(backup.calls, 0);
+  const r = makeRotation([first, backup], { mode: 'failover' });
+  assert.equal(await r.complete('system', 'user', { validate: (out) => { try { return typeof JSON.parse(out).backup === 'boolean'; } catch { return false; } } }), '{"backup":true}');
+  assert.equal(first.calls, 1); assert.equal(backup.calls, 1);
 });
