@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowUpRight, BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Search as SearchIcon, Share2, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useBackLayer, Select } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
@@ -266,9 +266,10 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
   );
 }
 
-export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch, onResearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onSearch: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void }) {
+export function Home({ onOpen, onResume, startingId, onImport, onReview, onResearch, welcomeKind, welcomeVisible }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void; welcomeKind: 'first' | 'back' | null; welcomeVisible: boolean }) {
   const lib = useLibrary();
   const account = useUser();
+  const welcomeName = (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const plan = usePlan();
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
   const [firstRunSeen, setFirstRunSeen] = useSetting<boolean>('firstRunSeen', false);
@@ -305,7 +306,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
   return (
     <section className="page home">
-      {!selecting && <section className="welcome-copy"><p className="eyebrow">YOUR LISTENING ROOM</p><h2>Welcome back, {(account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener'}.</h2><p>Pick up where you left off, discover something new, or keep learning.</p></section>}
+      {!selecting && welcomeKind && <section className={`welcome-copy${welcomeVisible ? '' : ' is-hidden'}`} aria-live="polite" aria-hidden={!welcomeVisible}><p className="eyebrow">YOUR LISTENING ROOM</p><h2>{welcomeKind === 'first' ? 'Welcome to earshelf,' : 'Welcome back,'} {welcomeName}.</h2><p>{welcomeKind === 'first' ? 'Your reading and listening room is ready.' : 'Pick up where you left off, discover something new, or keep learning.'}</p></section>}
       {selecting ? (
         <header className="home-head select-head" role="toolbar" aria-label="Selected books">
           <button className="icon-btn" onClick={() => setSelected(null)} aria-label="Cancel selection"><X size={22} /></button>
@@ -315,11 +316,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
           <button className="btn primary" disabled={selected!.size === 0} onClick={() => setChoosing(true)}><FolderPlus size={18} aria-hidden /> Add to well</button>
         </header>
       ) : (
-        <header className="home-head">
-          <h1 className="sr-only">Library</h1>
-          <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
-          <button className="icon-btn" onClick={() => onImport()} aria-label="Add a document"><Plus size={26} /></button>
-        </header>
+        <header className="home-head"><h1 className="sr-only">Library</h1></header>
       )}
 
       {!selecting && <button type="button" className="research-home-notice" onClick={() => onResearch('web')}><span className="research-notice-icon"><BookOpen size={21} /></span><span><strong>Curious about something?</strong><small>Explore a question and save what you discover.</small></span><ArrowUpRight size={19} /></button>}
@@ -344,9 +341,9 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       ) : (
         <>
           {readyFirstDoc && <section className="first-import-ready wells-rise-in" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
-          <DueCard onReview={onReview} />
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
           <QueueCard />
+          <DueCard onReview={onReview} />
           <RecoveryCard excludeId={resume?.doc.id} onContinue={onResume} />
           <section className="learning-tools" aria-label="Help me understand">
             <div className="learning-tools-head"><div><h2 className="sub">Make more of what you read</h2><p className="hint">Turn any book into clear ideas, practical skills and lasting knowledge.</p></div></div>
