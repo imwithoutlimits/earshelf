@@ -101,7 +101,7 @@ export async function searchResearchSources(queries: string | string[], opts: { 
     catch (error) { failures.push(`${provider.name}: ${error instanceof Error ? error.message : 'request failed'}`); return []; }
   })));
   const merged = dedupeResearchSources(batches.flat());
-  if (!merged.length) throw new Error(`All configured research search providers failed or returned no usable results.${failures.length ? ` ${failures.slice(0, 4).join(' | ')}` : ''}`);
+  if (!merged.length) { const uniqueFailures = [...new Set(failures)]; throw new Error(`All configured research search providers failed or returned no usable results.${uniqueFailures.length ? ` ${uniqueFailures.slice(0, 6).join(' | ')}` : ''}`); }
   const enriched = await enrichSources(merged.slice(0, limits[depth].sources));
   return enriched.map((item, i) => ({ ...item, id: `S${i + 1}` }));
 }
