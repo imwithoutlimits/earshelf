@@ -4,10 +4,11 @@ import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure }
 import { getAiProvider } from './ai/provider.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
 
-export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; created_at: string; updated_at: string }
+export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
 interface ResearchProjectRow { id: string; document_id?: string | null; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
 let workerStarted = false;
 let workerBusy = false;
+const workerId = randomUUID();
 
 const one = <T,>(rows: T[]): T | null => rows[0] ?? null;
 export async function createResearchJob(input: { userId: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; brief?: ResearchBrief; allowGemini: boolean; provider?: string; model?: string }) {
@@ -30,10 +31,29 @@ export async function getResearchProject(userId: string, id: string) {
   const project = one(await rest<ResearchProjectRow[]>(`research_projects?id=eq.${id}&user_id=eq.${userId}&product=eq.earshelf&select=*`));
   if (!project) return null;
   const revision = project.active_revision ? one(await rest<Array<{ id: string; version: number; article: ResearchArticle; created_at: string }>>(`research_revisions?project_id=eq.${id}&version=eq.${project.active_revision}&select=id,version,article,created_at`)) : null;
-  const sources = revision ? await rest<Array<Record<string, unknown>>>(`research_sources?revision_id=eq.${revision.id}&select=source_id,title,url,published_date,author,publisher,source_type,evidence_quality,relevance,rationale,excerpt,independent,duplicate_of&order=source_id.asc`) : [];
-  const claims = revision ? await rest<Array<Record<string, unknown>>>(`research_claims?revision_id=eq.${revision.id}&select=claim_text,source_ids,verification_status,verification_note&order=created_at.asc`) : [];
+  const sources = revision ? await rest<Array<Record<string, unknown>>>(`research_sources?revision_id=eq.${revision.id}&select=source_id,title,url,published_date,author,publisher,source_type,evidence_quality,relevance,rationale,excerpt,content,independent,duplicate_of,canonical_url,domain,publication_date_valid,authority_signals&order=source_id.asc`) : [];
+  const claims = revision ? await rest<Array<Record<string, unknown>>>(`research_claims?revision_id=eq.${revision.id}&select=claim_text,source_ids,verification_status,verification_note,supporting_evidence&order=created_at.asc`) : [];
   return { ...project, revision, sources, claims };
 }
+export async function listResearchRevisions(userId: string, projectId: string) {
+  const project = one(await rest<Array<{ id: string }>>(`research_projects?id=eq.${projectId}&user_id=eq.${userId}&product=eq.earshelf&select=id`));
+  if (!project) return null;
+  return rest<Array<{ id: string; version: number; article: ResearchArticle; brief: ResearchBrief; provider: string | null; model: string | null; created_at: string }>>(`research_revisions?project_id=eq.${projectId}&user_id=eq.${userId}&product=eq.earshelf&select=id,version,article,brief,provider,model,created_at&order=version.desc`);
+}
+
+export async function updateResearchProject(userId: string, projectId: string, updateInstructions: string, allowGemini: boolean, provider?: string, model?: string) {
+  const project = one(await rest<ResearchProjectRow[]>(`research_projects?id=eq.${projectId}&user_id=eq.${userId}&product=eq.earshelf&select=*`));
+  if (!project) return null;
+  if (project.status === 'queued' || project.status === 'running') throw new Error('This research project is already running. Wait for it to finish before requesting an update.');
+  if (project.active_revision < 1 || !project.article) throw new Error('Complete the first research article before requesting an update.');
+  const mergedInstructions = [`Research update requested ${new Date().toISOString()}: ${updateInstructions.trim().slice(0, 1200)}. Preserve established findings where still valid, prioritise changes since the previous research date, and explicitly identify what changed.`, `Previous revision summary: ${project.article.summary}. Previous revision number: ${project.active_revision}.`, project.instructions].filter(Boolean).join('\n\n').slice(0, 2400);
+  const jobId = randomUUID();
+  await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { instructions: mergedInstructions, brief: null, status: 'queued', stage: 'queued', progress: 0, error: null }, prefer: 'return=minimal' });
+  try { await rest('research_jobs', { method: 'POST', body: { id: jobId, project_id: projectId, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null }, prefer: 'return=minimal' }); }
+  catch (error) { await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: project.status, stage: project.stage, progress: project.progress, brief: project.brief, instructions: project.instructions, error: project.error }, prefer: 'return=minimal' }).catch(() => {}); throw error; }
+  return { projectId, jobId };
+}
+
 export async function getResearchJob(userId: string, id: string) {
   return one(await rest<ResearchJobRow[]>(`research_jobs?id=eq.${id}&user_id=eq.${userId}&select=*`));
 }
@@ -58,8 +78,10 @@ export async function retryResearchProject(userId: string, projectId: string, al
 }
 
 async function setStage(job: ResearchJobRow, stage: string, progress: number) {
-  await rest(`research_jobs?id=eq.${job.id}`, { method: 'PATCH', body: { stage, progress, status: 'running', error: null }, prefer: 'return=minimal' });
-  await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { stage, progress, status: 'running', updated_at: new Date().toISOString() }, prefer: 'return=minimal' });
+  const now = new Date().toISOString();
+  const lease = await rest<ResearchJobRow[]>(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { stage, progress, status: 'running', error: null, heartbeat_at: now, lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }, prefer: 'return=representation' });
+  if (!lease.length) throw new Error('RESEARCH_LEASE_LOST');
+  await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { stage, progress, status: 'running', updated_at: now }, prefer: 'return=minimal' });
   const latest = one(await rest<Array<{ cancel_requested: boolean }>>(`research_jobs?id=eq.${job.id}&select=cancel_requested`));
   if (latest?.cancel_requested) throw new Error('RESEARCH_CANCELLED');
 }
@@ -68,8 +90,8 @@ export async function ensureResearchLibraryDocument(userId: string, projectId: s
   const project = one(await rest<Array<{ document_id: string | null }>>(`research_projects?id=eq.${projectId}&user_id=eq.${userId}&product=eq.earshelf&select=document_id`));
   if (!project) throw new Error('Research project was not found while preparing its library document.');
   const documentId = project.document_id ?? projectId;
-  const existingDocument = one(await rest<Array<{ id: string }>>(`documents?id=eq.${documentId}&user_id=eq.${userId}&deleted_at=is.null&select=id&limit=1`));
-  if (!existingDocument) {
+  const existingDocument = one(await rest<Array<{ id: string; tags?: string[] }>>(`documents?id=eq.${documentId}&user_id=eq.${userId}&deleted_at=is.null&select=id,tags&limit=1`));
+  {
     const pages = [article.markdown];
     const cleanup = { ...DEFAULT_CLEANUP };
     const parsed = parseStructure(cleanPages(pages, cleanup), { title: article.title, sourceType: 'md' });
@@ -77,8 +99,11 @@ export async function ensureResearchLibraryDocument(userId: string, projectId: s
     const safeTitle = article.title.replace(/[^a-z0-9 -]/gi, '').trim().replace(/\s+/g, '-').slice(0, 72) || 'Research-article';
     const sourceName = `${safeTitle}.md`;
     const contentPath = `${userId}/${documentId}/content.json`;
+    // The project/revision remains the source of truth; the linked library document is refreshed in place.
     await storageUpload('originals', contentPath, JSON.stringify({ parsed, pages, cleanup, report, researchProjectId: projectId, researchRevision: version }), 'application/json');
-    await rest('documents', { method: 'POST', body: { id: documentId, user_id: userId, title: article.title, author: null, source_type: 'md', language: null, word_count: parsed.wordCount, page_count: null, duration_min: estimateMinutes(parsed.wordCount), status: 'ready', reading_mode: 'clean', tags: ['research'], last_played_at: null, content_path: contentPath, cleanup, report, deleted_at: null, created_at: new Date().toISOString(), source_name: sourceName }, prefer: 'resolution=merge-duplicates,return=minimal' });
+    const documentPayload = { id: documentId, user_id: userId, title: article.title, author: null, source_type: 'md', language: null, word_count: parsed.wordCount, page_count: null, duration_min: estimateMinutes(parsed.wordCount), status: 'ready', reading_mode: 'clean', tags: [...new Set([...(existingDocument?.tags ?? []), 'research'])], content_path: contentPath, cleanup, report, deleted_at: null, updated_at: new Date().toISOString(), source_name: sourceName };
+    if (existingDocument) await rest(`documents?id=eq.${documentId}&user_id=eq.${userId}`, { method: 'PATCH', body: documentPayload, prefer: 'return=minimal' });
+    else await rest('documents', { method: 'POST', body: { ...documentPayload, last_played_at: null, created_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
   }
   if (!project.document_id) await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { document_id: documentId }, prefer: 'return=minimal' });
   return documentId;
@@ -91,16 +116,16 @@ async function processResearchJob(job: ResearchJobRow) {
   if (!ai) throw new Error('AI features are not switched on for this server.');
   const article = await buildResearchArticle(ai, project.prompt, undefined, {
     depth: project.depth, brief: project.brief ?? undefined,
-    context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: project.instructions }, evaluateSources: true, strictVerification: true,
+    context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: project.instructions, previousResearch: project.instructions.includes('Research update requested') ? project.article?.markdown : undefined }, evaluateSources: true, strictVerification: true,
     onBrief: async (brief) => { await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { brief, title: brief.workingTitle }, prefer: 'return=minimal' }); },
     onStage: (stage, progress) => setStage(job, stage, progress),
   });
   const { sourceEvidence = [], ...storedArticle } = article;
   const revisionId = randomUUID(); const version = project.active_revision + 1;
   await rest('research_revisions', { method: 'POST', body: { id: revisionId, project_id: project.id, user_id: job.user_id, product: 'earshelf', version, article: storedArticle, brief: article.brief, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v2', search_queries: article.brief.searchQueries, created_at: new Date().toISOString() }, prefer: 'return=minimal' });
-  const sourceRows = article.sources.map((source) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', source_id: source.id, title: source.title, url: source.url, published_date: source.publishedDate, author: source.author, publisher: source.publisher, source_type: source.sourceType, evidence_quality: source.quality, relevance: source.relevance, rationale: source.rationale, excerpt: source.excerpt, content: sourceEvidence.find((item) => item.id === source.id)?.content ?? '', independent: source.independent, duplicate_of: source.duplicateOf }));
+  const sourceRows = article.sources.map((source) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', source_id: source.id, title: source.title, url: source.url, published_date: source.publishedDate, author: source.author, publisher: source.publisher, source_type: source.sourceType, evidence_quality: source.quality, relevance: source.relevance, rationale: source.rationale, excerpt: source.excerpt, content: sourceEvidence.find((item) => item.id === source.id)?.content ?? '', independent: source.independent, duplicate_of: source.duplicateOf, canonical_url: source.url, domain: new URL(source.url).hostname.toLowerCase().replace(/^www\./, ''), publication_date_valid: !!source.publishedDate && !Number.isNaN(Date.parse(source.publishedDate)), authority_signals: { sourceType: source.sourceType, evidenceQuality: source.quality, independent: source.independent } }));
   if (sourceRows.length) await rest('research_sources', { method: 'POST', body: sourceRows, prefer: 'return=minimal' });
-  const claimRows = article.claims.map((claim) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', claim_text: claim.text, source_ids: claim.sourceIds, verification_status: claim.verificationStatus, verification_note: claim.verificationNote ?? null }));
+  const claimRows = article.claims.map((claim) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', claim_text: claim.text, source_ids: claim.sourceIds, verification_status: claim.verificationStatus, verification_note: claim.verificationNote ?? null, supporting_evidence: claim.supportingEvidence ?? [] }));
   if (claimRows.length) await rest('research_claims', { method: 'POST', body: claimRows, prefer: 'return=minimal' });
   const now = new Date().toISOString();
   // Persist the revision before creating the library document. If document creation fails,
@@ -108,8 +133,8 @@ async function processResearchJob(job: ResearchJobRow) {
   await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { title: article.title, brief: article.brief, status: 'running', stage: 'delivering', progress: 96, article: storedArticle, active_revision: version, updated_at: now, error: null }, prefer: 'return=minimal' });
 
   const documentId = await ensureResearchLibraryDocument(job.user_id, project.id, storedArticle, version);
-  await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { document_id: documentId, status: 'completed', stage: 'completed', progress: 100, completed_at: now, updated_at: now, error: null }, prefer: 'return=minimal' });
-  await rest(`research_jobs?id=eq.${job.id}`, { method: 'PATCH', body: { status: 'completed', stage: 'completed', progress: 100, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, updated_at: now }, prefer: 'return=minimal' });
+  const completed = await rest<boolean>('rpc/complete_research_job', { method: 'POST', body: { p_job_id: job.id, p_project_id: project.id, p_worker_id: workerId, p_document_id: documentId, p_completed_at: now, p_provider: ai.lastProvider ?? ai.id, p_model: ai.lastModel ?? ai.model }, prefer: 'return=representation' });
+  if (completed !== true) throw new Error('RESEARCH_LEASE_LOST');
   void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: job.user_id, product: 'earshelf', kind: 'research-article', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v2', input_ref: { projectId: project.id, prompt: project.prompt }, output: { title: article.title, sourceCount: article.sources.length, revision: version } } }).catch(() => {});
 }
 
@@ -117,26 +142,34 @@ async function pollResearchQueue() {
   if (workerBusy) return;
   workerBusy = true;
   try {
-    const queued = await rest<ResearchJobRow[]>('research_jobs?status=eq.queued&cancel_requested=eq.false&select=*&order=created_at.asc&limit=1');
-    const candidate = one(queued); if (!candidate) return;
-    const claimed = await rest<ResearchJobRow[]>(`research_jobs?id=eq.${candidate.id}&status=eq.queued`, { method: 'PATCH', body: { status: 'running', stage: 'understanding', progress: 5, attempts: 1 }, prefer: 'return=representation' });
-    const job = one(claimed); if (!job) return;
+    const claimed = await rest<ResearchJobRow[]>('rpc/claim_research_job', { method: 'POST', body: { p_worker_id: workerId, p_lease_seconds: 900 }, prefer: 'return=representation' });
+    const job = one(claimed ?? []); if (!job) return;
+    const heartbeat = setInterval(() => {
+      void rest(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { heartbeat_at: new Date().toISOString(), lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }, prefer: 'return=minimal' }).catch((error) => console.error('Research worker heartbeat failed:', error instanceof Error ? error.message : error));
+    }, 30_000);
     try { await processResearchJob(job); }
     catch (error) {
+      const leaseLost = error instanceof Error && error.message === 'RESEARCH_LEASE_LOST';
+      if (leaseLost) return;
       const cancelled = error instanceof Error && error.message === 'RESEARCH_CANCELLED';
       const message = cancelled ? 'Research cancelled.' : error instanceof Error ? error.message.slice(0, 1000) : 'Research failed.';
-      const status = cancelled ? 'cancelled' : 'failed'; const now = new Date().toISOString();
-      await rest(`research_jobs?id=eq.${job.id}`, { method: 'PATCH', body: { status, stage: status, error: message, updated_at: now }, prefer: 'return=minimal' });
-      await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { status, stage: status, error: message, updated_at: now }, prefer: 'return=minimal' });
-    }
+      const retryable = !cancelled && /(?:429|500|502|503|504|timeout|timed out|fetch failed|network|ECONNRESET|ECONNREFUSED|socket)/i.test(message);
+      const shouldRetry = retryable && (job.attempts ?? 1) < 3;
+      const status = cancelled ? 'cancelled' : shouldRetry ? 'queued' : 'failed'; const now = new Date().toISOString();
+      const availableAt = shouldRetry ? new Date(Date.now() + Math.min(10, 2 ** (job.attempts ?? 1)) * 60_000).toISOString() : null;
+      const finalMessage = shouldRetry ? `Temporary research service issue. Automatically retrying (attempt ${(job.attempts ?? 1) + 1} of 3): ${message}` : message;
+      const failedJob = await rest<ResearchJobRow[]>(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { status, stage: status, error: finalMessage, available_at: availableAt, lease_owner: null, lease_expires_at: null, heartbeat_at: now, updated_at: now }, prefer: 'return=representation' });
+      if (failedJob.length) await rest(`research_projects?id=eq.${job.project_id}`, { method: 'PATCH', body: { status, stage: status, ...(shouldRetry ? { progress: 0 } : {}), error: finalMessage, updated_at: now }, prefer: 'return=minimal' });
+    } finally { clearInterval(heartbeat); }
   } catch (error) { console.error('Research queue poll failed:', error instanceof Error ? error.message : error); }
   finally { workerBusy = false; }
 }
 
 export function startResearchWorker() {
   if (workerStarted) return; workerStarted = true;
-  // A process restart returns abandoned jobs to the durable queue. The queue claim is conditional on status=queued.
-  void rest('research_jobs?status=eq.running&updated_at=lt.' + encodeURIComponent(new Date(Date.now() - 10 * 60_000).toISOString()), { method: 'PATCH', body: { status: 'queued', stage: 'queued', progress: 0 }, prefer: 'return=minimal' }).catch((error) => console.error('Could not recover interrupted research jobs:', error instanceof Error ? error.message : error));
+  // Expired leases are recovered centrally so multiple API instances cannot reset live work.
+  void rest<number>('rpc/recover_expired_research_jobs', { method: 'POST', body: {}, prefer: 'return=representation' }).catch((error) => console.error('Could not recover interrupted research jobs:', error instanceof Error ? error.message : error));
+  const recoveryTimer = setInterval(() => { void rest<number>('rpc/recover_expired_research_jobs', { method: 'POST', body: {}, prefer: 'return=representation' }).catch((error) => console.error('Research lease recovery failed:', error instanceof Error ? error.message : error)); }, 60_000); recoveryTimer.unref?.();
   const timer = setInterval(() => { void pollResearchQueue(); }, 2500); timer.unref?.();
   void pollResearchQueue();
 }

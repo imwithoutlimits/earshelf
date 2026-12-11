@@ -17,8 +17,8 @@ import { ask, flashcards, isSummaryKind, quiz, summarize, PROMPT_VERSION } from 
 import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
-import { hasResearchSearch, planResearchAssignment, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
-import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, retryResearchProject, startResearchWorker } from './research.ts';
+import { answerResearchFollowup, exploreResearchTopic, hasResearchSearch, planResearchAssignment, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
+import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, listResearchRevisions, retryResearchProject, updateResearchProject, startResearchWorker } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './supa.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
@@ -37,7 +37,7 @@ interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MODES: ReadingMode[] = ['clean', 'complete', 'audiobook', 'study', 'accessibility'];
 const bad = (m: string) => new HttpError(400, 'bad_request', m);
-const researchAiUnits = (depth: ResearchDepth, hasReviewedBrief: boolean) => ({ quick: hasReviewedBrief ? 3 : 4, detailed: hasReviewedBrief ? 4 : 5, comprehensive: hasReviewedBrief ? 6 : 7 })[depth];
+const researchAiUnits = (depth: ResearchDepth, hasReviewedBrief: boolean) => ({ quick: hasReviewedBrief ? 3 : 4, detailed: hasReviewedBrief ? 6 : 7, comprehensive: hasReviewedBrief ? 18 : 20 })[depth];
 
 const hits = new Map<string, number[]>();
 function limit(key: string, max: number, windowMs: number) {
@@ -199,7 +199,7 @@ const routes: Record<string, Route> = {
     if (c.body.brief && typeof c.body.brief === 'object' && !Array.isArray(c.body.brief)) {
       const raw = c.body.brief as Record<string, unknown>;
       const sections = Array.isArray(raw.sections) ? raw.sections.filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && !Array.isArray(s)).slice(0, 12) : [];
-      const queries = Array.isArray(raw.searchQueries) ? raw.searchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length >= 5).slice(0, depth === 'quick' ? 2 : depth === 'detailed' ? 3 : 5) : [];
+      const queries = Array.isArray(raw.searchQueries) ? raw.searchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length >= 5).slice(0, depth === 'quick' ? 3 : depth === 'detailed' ? 6 : 12) : [];
       if (sections.length && queries.length) brief = { workingTitle: String(raw.workingTitle ?? prompt.slice(0, 120)).slice(0, 180), audience: String(raw.audience ?? audience).slice(0, 120), thesis: String(raw.thesis ?? '').slice(0, 1000), scope: String(raw.scope ?? scope).slice(0, 500), freshness: String(raw.freshness ?? freshness).slice(0, 160), searchQueries: queries, sections: sections.map((s) => ({ heading: String(s.heading ?? '').slice(0, 140), purpose: String(s.purpose ?? '').slice(0, 300) })).filter((s) => s.heading), assumptions: Array.isArray(raw.assumptions) ? raw.assumptions.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] };
     }
     await consume(c.user.id, plan, 'ai_requests', researchAiUnits(depth, !!brief));
@@ -207,6 +207,34 @@ const routes: Record<string, Route> = {
     return created;
   } },
   'GET /v1/research/projects': { auth: true, run: async (c) => ({ projects: await listResearchProjects(c.user.id) }) },
+  'GET /v1/research/revisions': { auth: true, run: async (c) => {
+    const id = c.query.get('id') ?? ''; if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
+    const revisions = await listResearchRevisions(c.user.id, id); if (!revisions) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return { revisions };
+  } },
+  'POST /v1/research/update': { auth: true, run: async (c) => {
+    const id = String(c.body.projectId ?? ''), instructions = String(c.body.instructions ?? '').trim(); if (!UUID.test(id)) throw bad('Missing or invalid research project id.'); if (instructions.length < 5 || instructions.length > 1200) throw bad('Describe what should be updated in 5 to 1,200 characters.');
+    const project = await getResearchProject(c.user.id, id); if (!project) throw new HttpError(404, 'research_not_found', 'That research project could not be found.');
+    if (project.status === 'queued' || project.status === 'running') throw new HttpError(409, 'research_update_conflict', 'This research project is already running.');
+    if (!project.active_revision) throw new HttpError(409, 'research_article_not_ready', 'Complete the first research article before requesting an update.');
+    const plan = await c.plan(); requireFeature(plan, 'summaries'); const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
+    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(project.depth, false));
+    try { const created = await updateResearchProject(c.user.id, id, instructions, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created; }
+    catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(409, 'research_update_conflict', e instanceof Error ? e.message : 'Could not update this research project.'); }
+  } },
+  'POST /v1/research/explore': { auth: true, run: async (c) => {
+    const topic = String(c.body.topic ?? '').trim(); if (topic.length < 2 || topic.length > 300) throw bad('Enter a topic between 2 and 300 characters.');
+    if (!hasResearchSearch()) throw new HttpError(503, 'research_unavailable', 'Web research is not configured on this server yet.');
+    const plan = await c.plan(); requireFeature(plan, 'summaries'); const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
+    limit(`research-explore:${c.user.id}`, 10, 3600_000); await consume(c.user.id, plan, 'ai_requests', 1);
+    try { return { exploration: await exploreResearchTopic(ai, topic) }; } catch (e) { throw new HttpError(502, 'research_explore_failed', e instanceof Error ? e.message : 'Topic exploration failed.'); }
+  } },
+  'POST /v1/research/followup': { auth: true, run: async (c) => {
+    const id = String(c.body.projectId ?? ''), question = String(c.body.question ?? '').trim(); if (!UUID.test(id)) throw bad('Missing or invalid research project id.'); if (question.length < 3 || question.length > 1200) throw bad('Ask a question between 3 and 1,200 characters.');
+    const project = await getResearchProject(c.user.id, id); if (!project?.article) throw new HttpError(409, 'research_article_not_ready', 'This research article is not ready for questions yet.');
+    const plan = await c.plan(); requireFeature(plan, 'summaries'); const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.'); await consume(c.user.id, plan, 'ai_requests', 1);
+    const article = { ...project.article, sourceEvidence: (project.sources ?? []).map((source: Record<string, unknown>) => ({ id: String(source.source_id), content: String(source.content ?? '') })) };
+    try { return { response: await answerResearchFollowup(ai, article, question) }; } catch (e) { throw new HttpError(502, 'research_followup_failed', e instanceof Error ? e.message : 'Could not answer this research question.'); }
+  } },
   'POST /v1/research/library-document': { auth: true, run: async (c) => {
     const id = String(c.body.projectId ?? ''); if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
     const project = await getResearchProject(c.user.id, id);
