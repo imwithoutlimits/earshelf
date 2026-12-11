@@ -74,19 +74,6 @@ export const config = {
     maxInputChars: Math.max(10_000, Math.min(500_000, num('AI_MAX_INPUT_CHARS', 180000))),
     maxConcurrent: Math.max(1, Math.min(32, num('AI_PROVIDER_CONCURRENCY', 4))),
     dailyRequests: { groq: Math.max(0, num('AI_GROQ_DAILY_REQUESTS', 500)), gemini: Math.max(0, num('AI_GEMINI_DAILY_REQUESTS', 100)), cloudflare: Math.max(0, num('AI_CLOUDFLARE_DAILY_REQUESTS', 25)), openrouter: Math.max(0, num('AI_OPENROUTER_DAILY_REQUESTS', 40)), ollama: Math.max(0, num('AI_OLLAMA_DAILY_REQUESTS', 0)), anthropic: Math.max(0, num('AI_ANTHROPIC_DAILY_REQUESTS', 100)), default: Math.max(0, num('AI_DEFAULT_DAILY_REQUESTS', 100)) },
-    research: {
-      tavilyKey: e('TAVILY_API_KEY'),
-      braveKey: e('BRAVE_SEARCH_API_KEY'),
-      // SearXNG is a self-hosted metasearch endpoint. Enable JSON output in its settings.yml.
-      searxngUrl: e('SEARXNG_URL').replace(/\/+$/, ''),
-      // Firecrawl can be hosted or self-hosted; hosted API is used when only a key is supplied.
-      firecrawlBaseUrl: (e('FIRECRAWL_BASE_URL') || (e('FIRECRAWL_API_KEY') ? 'https://api.firecrawl.dev' : '')).replace(/\/+$/, ''),
-      firecrawlKey: e('FIRECRAWL_API_KEY'),
-      firecrawlScrapeResults: e('FIRECRAWL_SEARCH_SCRAPE') !== 'false',
-      providerTimeoutMs: Math.max(5_000, Math.min(90_000, num('AI_RESEARCH_PROVIDER_TIMEOUT_MS', 35_000))),
-      maxResults: Math.min(8, Math.max(3, num('AI_RESEARCH_MAX_RESULTS', 6))),
-      maxDailyCredits: Math.max(0, num('TAVILY_MAX_DAILY_CREDITS', 30)),
-      braveMaxDailyRequests: Math.max(0, num('BRAVE_MAX_DAILY_REQUESTS', 30)),
-    },
+    research: { tavilyKey: e('TAVILY_API_KEY'), braveKey: e('BRAVE_SEARCH_API_KEY'), searxngUrl: e('SEARXNG_URL').replace(/\/$/, ''), firecrawlKey: e('FIRECRAWL_API_KEY'), firecrawlBaseUrl: (e('FIRECRAWL_BASE_URL') || 'https://api.firecrawl.dev').replace(/\/$/, ''), firecrawlSearchScrape: e('FIRECRAWL_SEARCH_SCRAPE', 'true') === 'true', maxResults: Math.min(10, Math.max(3, num('AI_RESEARCH_MAX_RESULTS', 8))), maxDailyCredits: Math.max(0, num('TAVILY_MAX_DAILY_CREDITS', 30)), braveMaxDailyRequests: Math.max(0, num('BRAVE_MAX_DAILY_REQUESTS', 30)) },
   },
 };
