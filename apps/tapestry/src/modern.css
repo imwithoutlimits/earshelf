@@ -148,22 +148,17 @@ body { font-size: var(--text-body); }
 .tapestry-beat { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 
 
-/* Persistent Tapestry identity and compact account controls. */
-.tapestry-app-header{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;min-height:54px;padding:7px 16px;background:var(--bg);border-bottom:1px solid var(--line);}
-.tapestry-wordmark{font:650 21px/1 var(--f);letter-spacing:-.045em;color:var(--ink);}
-.tapestry-app-header-actions{display:flex;align-items:center;gap:8px;}
-.tapestry-header-icon,.tapestry-header-avatar{width:38px;height:38px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--surf);color:var(--ink);padding:0;cursor:pointer;}
-.tapestry-header-avatar{overflow:hidden;border:1px solid var(--line);font-weight:700;}
+/* Compact Tapestry identity header; Home keeps its own original search control. */
+.tapestry-app-header{position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:5px var(--page-pad-x);background:var(--bg);}
+.tapestry-wordmark{font:600 18px/1 var(--f);letter-spacing:-.04em;color:var(--ink);}
+.tapestry-app-header-actions{display:flex;align-items:center;}
+.tapestry-header-avatar{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--surf);color:var(--ink);padding:0;font:600 13px/1 var(--f);cursor:pointer;}
 .tapestry-header-avatar img{width:100%;height:100%;object-fit:cover;}
-.tapestry-profile-identity{display:flex;align-items:center;gap:13px;min-width:0;}
-.tapestry-avatar-upload{position:relative;flex:none;width:76px;height:76px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--soft);color:var(--tx);font-size:25px;font-weight:700;cursor:pointer;}
-.tapestry-avatar-upload img{width:100%;height:100%;object-fit:cover;}
-.tapestry-avatar-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
-.tapestry-avatar-camera{position:absolute;right:2px;bottom:2px;width:21px;height:21px;border:2px solid var(--surf);border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--fg);pointer-events:none;}
-.tapestry-profile-meta{min-width:0;overflow-wrap:anywhere;}
-.tapestry-plan-pill{min-height:24px;padding:0 9px;font-size:10px;font-weight:700;}
-.tapestry-profile-edit{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 12px;}
-.tapestry-profile-form{padding-top:8px;}
-.tapestry-profile-billing{display:flex;justify-content:center;border-top:1px solid var(--line);padding-top:12px;margin-top:2px;}
-.tapestry-profile-billing .btn{min-width:min(100%,240px);}
-@media(min-width:700px){.tapestry-app-header{padding-inline:24px;}}
+.tapestry-profile-avatar{position:relative;flex:none;width:48px;height:48px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--soft);color:var(--tx);font-size:18px;font-weight:700;}
+.tapestry-profile-avatar img{width:100%;height:100%;object-fit:cover;}
+.tapestry-profile-avatar input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
+.tapestry-avatar-camera{position:absolute;right:1px;bottom:1px;width:16px;height:16px;border:1.5px solid var(--surf);border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--fg);pointer-events:none;}
+.tapestry-profile-edit{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;font-size:13px;}
+.tapestry-profile-form{padding-top:4px;}
+.tapestry-profile-form .field-sm{margin-top:6px;}
+.tapestry-profile-form .input{width:100%;min-height:42px;padding:0 12px;}

@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Search, UserRound } from 'lucide-react';
 import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
@@ -54,8 +53,6 @@ export function App() {
   const nav: Nav = { go: (o) => withViewTransition(() => setStack((s) => [...s, o])), back: () => withViewTransition(() => setStack((s) => s.slice(0, -1))), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => withViewTransition(() => { setStack([]); setTab(t); }) };
   useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
   const top = stack[stack.length - 1];
-  const accountName = (session?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (session?.user.user_metadata as { name?: string } | undefined)?.name ?? session?.user.email?.split('@')[0] ?? 'Reader';
-  const avatarUrl = (session?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (session?.user.user_metadata as { picture?: string } | undefined)?.picture;
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
   useBackLayer(tab !== 'home', () => withViewTransition(() => setTab('home')));
   if (onboarded === undefined) return <div className="tapestry-splash" role="status"><svg className="tapestry-splash-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5C16 19 9 29 9 39c0 9 8 15 23 25 15-10 23-16 23-25C55 29 48 19 32 5z" fill="none" stroke="#6C536C" strokeWidth="3"/><path d="M32 11v46M18 26c9 4 19 4 28 0M14 39c11 5 25 5 36 0" fill="none" stroke="#C39562" strokeWidth="3" strokeLinecap="round"/></svg><strong>tapestry</strong><span>A quiet place to return to scripture.</span></div>;
@@ -64,7 +61,6 @@ export function App() {
       <div className="app">
         <nav className="tabs" aria-label="Primary">{TABS.map(([id, label]) => <button key={id} aria-current={!top && tab === id ? 'page' : undefined} onClick={() => nav.tab(id)}><Icon n={label} />{label}</button>)}</nav>
         <div className="main" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' }}>
-          <header className="tapestry-app-header"><span className="tapestry-wordmark">tapestry</span><div className="tapestry-app-header-actions">{tab === 'home' && !top && <button type="button" className="tapestry-header-icon" aria-label="Search" onClick={() => nav.go({ t: 'search' })}><Search size={21} /></button>}{tab !== 'profile' && <button type="button" className="tapestry-header-avatar" aria-label="Open profile" onClick={() => nav.tab('profile')}>{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase() || <UserRound size={17} />}</span>}</button>}</div></header>
           <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
           <AmbientHost />
           {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}
