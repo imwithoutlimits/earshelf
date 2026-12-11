@@ -39,6 +39,51 @@ const normalizedText = (value: string) => value.toLowerCase().replace(/https?:\/
 const overlap = (a: string, b: string) => { const aa = new Set(normalizedText(a).split(' ').filter((x) => x.length > 3)); const bb = new Set(normalizedText(b).split(' ').filter((x) => x.length > 3)); if (!aa.size || !bb.size) return 0; let n = 0; for (const x of aa) if (bb.has(x)) n++; return n / Math.min(aa.size, bb.size); };
 export function dedupeResearchSources(items: ResearchSource[]) { const kept: ResearchSource[] = []; const urls = new Set<string>(); for (const item of items) { const key = safeUrlKey(item.url); if (urls.has(key)) continue; urls.add(key); if (kept.some((prior) => overlap(`${prior.title} ${prior.content.slice(0,1800)}`, `${item.title} ${item.content.slice(0,1800)}`) >= 0.82)) continue; kept.push(item); } return kept; }
 
+
+/** Normalize the public Firecrawl v2 search response into EarShelf's shared source shape. */
+export function normalizeFirecrawlResults(input: unknown): ResearchSource[] {
+  const root = input && typeof input === 'object' ? input as { data?: unknown } : {};
+  const rows = Array.isArray(input) ? input : Array.isArray(root.data) ? root.data : [];
+  return rows.flatMap((value): ResearchSource[] => {
+    if (!value || typeof value !== 'object') return [];
+    const row = value as {
+      title?: unknown; url?: unknown; description?: unknown; markdown?: unknown;
+      metadata?: { publishedTime?: unknown; author?: unknown; ogSiteName?: unknown };
+    };
+    if (typeof row.url !== 'string' || !/^https?:\/\//i.test(row.url)) return [];
+    const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : row.url;
+    const content = typeof row.markdown === 'string' && row.markdown.trim()
+      ? row.markdown : typeof row.description === 'string' ? row.description : '';
+    const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+    return [{
+      id: '', title, url: row.url,
+      publishedDate: typeof metadata.publishedTime === 'string' ? metadata.publishedTime : null,
+      author: typeof metadata.author === 'string' ? metadata.author : null,
+      publisher: typeof metadata.ogSiteName === 'string' ? metadata.ogSiteName : undefined,
+      content: content.slice(0, 14_000),
+    }];
+  });
+}
+
+/** Normalize SearXNG's JSON search response, rejecting malformed/non-web results. */
+export function normalizeSearxngResults(input: unknown): ResearchSource[] {
+  const root = input && typeof input === 'object' ? input as { results?: unknown } : {};
+  const rows = Array.isArray(input) ? input : Array.isArray(root.results) ? root.results : [];
+  return rows.flatMap((value): ResearchSource[] => {
+    if (!value || typeof value !== 'object') return [];
+    const row = value as { title?: unknown; url?: unknown; content?: unknown; publishedDate?: unknown; published_date?: unknown; engine?: unknown };
+    if (typeof row.url !== 'string' || !/^https?:\/\//i.test(row.url)) return [];
+    const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : row.url;
+    const content = typeof row.content === 'string' ? row.content : '';
+    const date = typeof row.publishedDate === 'string' ? row.publishedDate : typeof row.published_date === 'string' ? row.published_date : null;
+    return [{
+      id: '', title, url: row.url, publishedDate: date,
+      content: content.slice(0, 5_000),
+      publisher: typeof row.engine === 'string' && row.engine ? `SearXNG (${row.engine})` : undefined,
+    }];
+  });
+}
+
 async function tavily(query: string): Promise<ResearchSource[]> {
   await reserveResearchBudget('tavily');
   const res = await fetch('https://api.tavily.com/search', {
@@ -65,16 +110,16 @@ async function searxng(query: string): Promise<ResearchSource[]> {
   const url = new URL('/search', base); url.searchParams.set('q', query); url.searchParams.set('format', 'json'); url.searchParams.set('language', 'all');
   const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25_000) });
   if (!res.ok) throw new Error(`SearXNG returned ${res.status}`);
-  const data = await res.json() as { results?: Array<{ title?: string; url?: string; content?: string; publishedDate?: string; engine?: string }> };
-  return (data.results ?? []).filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url)).map((r) => ({ id: '', title: String(r.title ?? r.url), url: r.url!, publishedDate: r.publishedDate ?? null, content: String(r.content ?? '').slice(0, 5000), publisher: r.engine ? `SearXNG (${r.engine})` : undefined }));
+  const data: unknown = await res.json();
+  return normalizeSearxngResults(data);
 }
 async function firecrawl(query: string): Promise<ResearchSource[]> {
   const key = config.ai.research.firecrawlKey;
   if (!key) return [];
   const res = await fetch(`${config.ai.research.firecrawlBaseUrl}/v2/search`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ query, limit: config.ai.research.maxResults, scrapeOptions: config.ai.research.firecrawlSearchScrape ? { formats: ['markdown'] } : undefined }), signal: AbortSignal.timeout(45_000) });
   if (!res.ok) throw new Error(`Firecrawl Search returned HTTP ${res.status}`);
-  const data = await res.json() as { data?: Array<{ title?: string; url?: string; description?: string; markdown?: string; metadata?: { publishedTime?: string; author?: string; ogSiteName?: string } }> };
-  return (data.data ?? []).filter((r) => typeof r.url === 'string' && /^https?:\/\//i.test(r.url)).map((r) => ({ id: '', title: String(r.title ?? r.url), url: r.url!, publishedDate: r.metadata?.publishedTime ?? null, author: r.metadata?.author ?? null, publisher: r.metadata?.ogSiteName, content: String(r.markdown || r.description || '').slice(0, 14_000) }));
+  const data: unknown = await res.json();
+  return normalizeFirecrawlResults(data);
 }
 
 async function enrichSources(items: ResearchSource[]): Promise<ResearchSource[]> {
