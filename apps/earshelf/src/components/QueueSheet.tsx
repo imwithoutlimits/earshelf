@@ -159,7 +159,11 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
                   onPlay={() => { void queueStart(it.id); onClose(); }}
                   onRemove={() => void queueRemove(it.id)}
                   onRetry={d ? () => void queueRetry(it.id) : undefined}
-                  onMove={(delta) => void queueMove(it.id, delta)}
+                  onMove={(delta) => {
+                    const step = delta > 0 ? 1 : -1;
+                    const times = Math.abs(delta);
+                    void (async () => { for (let i = 0; i < times; i++) await queueMove(it.id, step); })();
+                  }}
                 />
               );
             })}
