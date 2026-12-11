@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, dedupeResearchSources, type ResearchSource } from './research.ts';
+import { buildResearchArticle, dedupeResearchSources, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -117,4 +117,36 @@ test('source evaluation provider formatting failures fall back transparently wit
   assert.match(out.sources[0].rationale, /metadata-only assessment/);
   assert.equal(out.sources[0].independent, false);
   assert.ok(out.caveats.some((caveat) => /automated source evaluation was unavailable/i.test(caveat)));
+});
+
+
+test('SearXNG JSON results normalize into research sources', () => {
+  const out = normalizeSearxngResults({ results: [
+    { title: 'A study', url: 'https://example.org/study', content: 'Full search excerpt', publishedDate: '2026-11-01' },
+    { title: 'Unsafe URL', url: 'javascript:alert(1)', content: 'ignore' },
+  ] });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, 'A study');
+  assert.equal(out[0].publishedDate, '2026-11-01');
+  assert.equal(out[0].content, 'Full search excerpt');
+});
+
+test('Firecrawl v2 search results retain scraped Markdown and reject non-HTTPS URLs', () => {
+  const out = normalizeFirecrawlResults({ success: true, data: [
+    { title: 'A full article', url: 'https://example.org/article', markdown: '# Article\\n\\nFull text', metadata: { publishedDate: '2026-10-10', author: 'A. Writer' } },
+    { title: 'Bad URL', url: 'http://example.net/article', markdown: 'not secure' },
+  ] });
+  assert.equal(out.length, 1);
+  assert.match(out[0].content, /Full text/);
+  assert.equal(out[0].author, 'A. Writer');
+  assert.equal(out[0].publishedDate, '2026-10-10');
+});
+
+
+test('Firecrawl v2 category response shape is also normalized', () => {
+  const out = normalizeFirecrawlResults({ success: true, data: { web: [
+    { title: 'Research paper', url: 'https://example.org/paper', description: 'Paper abstract' },
+  ] } });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, 'Research paper');
 });
