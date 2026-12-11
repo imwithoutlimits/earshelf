@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, ArrowRight, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { GripVertical, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import { activeItems, queueSummary, type SmartMode } from '@wells/core';
 import { db } from '../db';
 import { formatDuration, usePlayer } from '../hooks';
@@ -9,6 +9,7 @@ import { ConfirmSheet } from './WellSheets';
 import { DocCover } from './DocCover';
 import { Sheet } from './Sheet';
 import { Select } from '@wells/ui';
+
 const MODES: Array<{ id: SmartMode; label: string; hint: string }> = [
   { id: 'mix', label: 'Pick for me', hint: 'Unfinished first, then new' },
   { id: 'continue', label: 'Continue', hint: 'Things you started' },
@@ -16,8 +17,103 @@ const MODES: Array<{ id: SmartMode; label: string; hint: string }> = [
   { id: 'well', label: 'From a well', hint: 'In the well’s order' },
 ];
 const TARGETS: Array<{ min?: number; label: string }> = [{ label: 'Any' }, { min: 10, label: '10 min' }, { min: 20, label: '20 min' }, { min: 30, label: '30 min' }, { min: 45, label: '45 min' }, { min: 60, label: '60 min' }];
+const SWIPE_DELETE_PX = 88;
 
-/** The listening queue: what plays next, in order, and a way to build one. Nothing here reorders by itself. */
+function QueueRow({
+  it, index, total, doc, playing, left, onPlay, onRemove, onRetry, onMove,
+}: {
+  it: { id: string; docId: string; status: string; note?: string | null };
+  index: number; total: number;
+  doc: { id: string; title: string; author?: string | null } | undefined;
+  playing: boolean; left: string;
+  onPlay: () => void; onRemove: () => void; onRetry?: () => void;
+  onMove: (delta: number) => void;
+}) {
+  const rowRef = useRef<HTMLLIElement>(null);
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const ptr = useRef<{ x: number; y: number; mode: 'none' | 'swipe' | 'reorder'; startIndex: number } | null>(null);
+
+  const onPointerDown = (e: ReactPointerEvent) => {
+    const handle = (e.target as HTMLElement).closest('[data-queue-handle]');
+    ptr.current = { x: e.clientX, y: e.clientY, mode: handle ? 'reorder' : 'none', startIndex: index };
+    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* */ }
+  };
+  const onPointerMove = (e: ReactPointerEvent) => {
+    if (!ptr.current) return;
+    const adx = e.clientX - ptr.current.x;
+    const ady = e.clientY - ptr.current.y;
+    if (ptr.current.mode === 'none') {
+      if (Math.abs(adx) > 12 && Math.abs(adx) > Math.abs(ady)) ptr.current.mode = 'swipe';
+      else if (Math.abs(ady) > 12) { ptr.current = null; return; }
+      else return;
+    }
+    if (ptr.current.mode === 'swipe') {
+      setDragging(true);
+      setDx(Math.min(0, adx));
+    } else if (ptr.current.mode === 'reorder') {
+      setDragging(true);
+      const rowH = rowRef.current?.offsetHeight ?? 64;
+      const steps = Math.round(ady / rowH);
+      if (steps !== 0) {
+        const target = Math.max(0, Math.min(total - 1, index + steps));
+        if (target !== index) {
+          onMove(target - index);
+          ptr.current.y = e.clientY;
+          ptr.current.startIndex = target;
+        }
+      }
+    }
+  };
+  const onPointerUp = () => {
+    if (ptr.current?.mode === 'swipe' && dx <= -SWIPE_DELETE_PX) onRemove();
+    ptr.current = null;
+    setDx(0);
+    setDragging(false);
+  };
+
+  return (
+    <li
+      ref={rowRef}
+      className={`queue-row${playing ? ' playing' : ''}${it.status === 'unavailable' ? ' off' : ''}${dragging ? ' is-dragging' : ''}`}
+      data-no-sheet-drag
+      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      <div className="queue-row-delete" aria-hidden><Trash2 size={18} /></div>
+      <button type="button" className="queue-handle" data-queue-handle aria-label={`Reorder ${doc?.title ?? 'item'}`}>
+        <GripVertical size={18} />
+      </button>
+      <button
+        type="button"
+        className="queue-row-main"
+        disabled={it.status === 'unavailable'}
+        onClick={onPlay}
+        aria-label={doc ? `Play ${doc.title} now` : 'Unavailable item'}
+      >
+        <span className="queue-row-art">{doc ? <DocCover doc={doc as never} /> : <span className="cover" aria-hidden />}</span>
+        <span className="queue-row-text">
+          <span className="queue-row-title">{doc?.title ?? 'Removed document'}</span>
+          <span className="queue-row-sub">
+            {playing ? 'Playing now' : it.status === 'unavailable' ? (it.note ?? 'Not available') : left ? `${left} left` : `Position ${index + 1}`}
+          </span>
+        </span>
+        <span className="queue-row-num" aria-hidden>{index + 1}</span>
+      </button>
+      <div className="queue-row-tools">
+        {it.status === 'unavailable' && doc ? (
+          <button type="button" className="icon-btn small" onClick={onRetry} aria-label={`Try ${doc.title} again`}><RotateCcw size={16} /></button>
+        ) : null}
+        <button type="button" className="icon-btn small" onClick={onRemove} aria-label={`Remove ${doc?.title ?? 'item'} from the queue`}><X size={16} /></button>
+      </div>
+    </li>
+  );
+}
+
+/** The listening queue: list of what plays next, swipe to remove, drag handle to reorder. */
 export function QueueSheet({ onClose }: { onClose: () => void }) {
   const q = useQueue();
   const playback = usePlayer();
@@ -45,30 +141,26 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
       {items.length > 0 && (
         <>
           <p className="hint" role="status">{sum.count} {sum.count === 1 ? 'book' : 'books'} · about {formatDuration(sum.minutes * 60)}</p>
-          <ol className="queue-grid" aria-label="Books in your listening queue">
+          <ol className="queue-list" aria-label="Books in your listening queue">
             {items.map((it, k) => {
               const d = byId.get(it.docId);
               const playing = it.id === q.currentId && playback.documentId === it.docId && (playback.status === 'playing' || playback.status === 'loading');
               const pr = pm.get(it.docId);
               const left = d ? formatDuration(d.durationMin * 60 * (1 - (pr?.completed ? 1 : pr?.total ? pr.index / Math.max(1, pr.total - 1) : 0))) : '';
               return (
-                <li key={it.id} className={playing ? 'queue-tile playing' : it.status === 'unavailable' ? 'queue-tile off' : 'queue-tile'}>
-                  <button className="queue-tile-main" disabled={it.status === 'unavailable'} onClick={() => { void queueStart(it.id); onClose(); }} aria-label={d ? `Play ${d.title} now` : 'Unavailable item'}>
-                    <span className="queue-tile-art">
-                      {d ? <DocCover doc={d} /> : <span className="cover" aria-hidden />}
-                      <span className="queue-num" aria-hidden>{k + 1}</span>
-                      {playing && <span className="queue-badge">Playing</span>}
-                    </span>
-                    <span className="queue-tile-title">{d?.title ?? 'Removed document'}</span>
-                    <span className="queue-tile-sub">{it.status === 'unavailable' ? it.note ?? 'Not available' : left ? `${left} left` : ''}</span>
-                  </button>
-                  <span className="queue-tile-tools">
-                    <button className="icon-btn small" disabled={k === 0} onClick={() => void queueMove(it.id, -1)} aria-label={`Move ${d?.title ?? 'item'} earlier`}><ArrowLeft size={16} /></button>
-                    {it.status === 'unavailable' && d ? <button className="icon-btn small" onClick={() => void queueRetry(it.id)} aria-label={`Try ${d.title} again`}><RotateCcw size={16} /></button> : null}
-                    <button className="icon-btn small" onClick={() => void queueRemove(it.id)} aria-label={`Remove ${d?.title ?? 'item'} from the queue`}><X size={16} /></button>
-                    <button className="icon-btn small" disabled={k === items.length - 1} onClick={() => void queueMove(it.id, 1)} aria-label={`Move ${d?.title ?? 'item'} later`}><ArrowRight size={16} /></button>
-                  </span>
-                </li>
+                <QueueRow
+                  key={it.id}
+                  it={it}
+                  index={k}
+                  total={items.length}
+                  doc={d}
+                  playing={playing}
+                  left={left}
+                  onPlay={() => { void queueStart(it.id); onClose(); }}
+                  onRemove={() => void queueRemove(it.id)}
+                  onRetry={d ? () => void queueRetry(it.id) : undefined}
+                  onMove={(delta) => void queueMove(it.id, delta)}
+                />
               );
             })}
           </ol>
@@ -96,12 +188,21 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
         </div>
         <p className="hint">{MODES.find((m) => m.id === mode)?.hint}. Your own order is never changed unless you choose Replace.</p>
         <div className="row-center">
-          {items.length > 0 && <button className="btn" disabled={!canBuild} onClick={() => void build(false)}>Add to my queue</button>}
-          <button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>{items.length > 0 ? 'Replace my queue' : 'Build queue'}</button>
+          {items.length > 0
+            ? <><button className="btn" disabled={!canBuild} onClick={() => void build(false)}>Add to my queue</button><button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>Replace queue</button></>
+            : <button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>Build queue</button>}
         </div>
       </div>
 
-      {confirmClear && <ConfirmSheet title="Clear the queue?" body="The documents stay in your library. You can put the queue back right after." action="Clear" onClose={() => setConfirmClear(false)} onYes={() => { void queueClear(); setConfirmClear(false); }} />}
+      {confirmClear && (
+        <ConfirmSheet
+          title="Clear the queue?"
+          body="This removes every book still waiting. Books you already finished stay in your history."
+          action="Clear queue"
+          onClose={() => setConfirmClear(false)}
+          onYes={() => { void queueClear(); setConfirmClear(false); }}
+        />
+      )}
     </Sheet>
   );
 }

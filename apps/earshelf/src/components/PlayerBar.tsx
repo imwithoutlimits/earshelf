@@ -129,7 +129,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
         </button>
         <button className="icon-btn" onClick={() => player.back(15)} aria-label="Back 15 seconds"><Rewind size={20} /></button>
         <button className={`icon-btn primary${readyPulse ? ' wells-accent-pulse' : ''}`} onClick={() => player.toggle()} aria-label={playing ? 'Pause' : 'Play'} aria-pressed={playing}>
-          {playing ? <Pause size={22} /> : <Play size={22} />}
+          {playing ? <Pause size={22} strokeWidth={2.25} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
         </button>
         <div className="progress-line" style={{ width: `${(s.index / Math.max(1, s.length - 1)) * 100}%` }} aria-hidden />
       </div>
