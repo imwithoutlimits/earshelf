@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
 import { Activity as ActivityIcon, Library as LibraryIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
@@ -67,7 +68,7 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [importMode, setImportMode] = useState<'file' | 'paste' | 'link'>('file');
   const [online, setOnline] = useState(navigator.onLine);
-  const [theme] = useSetting<ThemeSetting>('theme', 'blue');
+  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (blue if none) matches what index.html already painted
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
@@ -88,7 +89,9 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
+    const attr = themeAttribute(theme);
+    if (attr === null) delete root.dataset.theme; else root.dataset.theme = attr;
+    writeThemeMirror(theme); // so the next start paints this look on the first frame (see index.html)
     root.dataset.look = look;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[look]);
   }, [theme, look]);

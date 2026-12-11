@@ -12,6 +12,7 @@ import { nextProgress } from '@wells/core';
 import { syncListeningSoon, markLearningDay } from './activitySync';
 import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
+import { readThemeMirror } from './themeMirror';
 import { READER_SIZE, READER_WEIGHTS, clampNumber, readerVars, sizeToSave } from './readerType';
 
 export const player = new PlayerController();
@@ -166,7 +167,8 @@ export type Look = 'light' | 'dark' | 'blue';
 export const THEMES: Array<{ id: ThemeSetting; label: string }> = [
   { id: 'system', label: 'Match my device' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'blue', label: 'Blue' },
 ];
-export const THEME_COLOR: Record<Look, string> = { light: '#ecece7', dark: '#121212', blue: '#0b34b5' };
+/** The colour of the phone's status and navigation bar: the page background of each look, so no mismatched band shows. */
+export const THEME_COLOR: Record<Look, string> = { light: '#F5F2EB', dark: '#0E0E10', blue: '#0B34B5' };
 
 /** The look actually on screen, so a screen can lay itself out differently for light, dark and blue. */
 /* ---------- reading text: size and weight (per person; the theme supplies the default until they choose) ---------- */
@@ -185,7 +187,7 @@ export function useReaderType() {
 }
 
 export function useLook(): Look {
-  const [theme] = useSetting<ThemeSetting>('theme', 'blue');
+  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror());
   const [dark, setDark] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
   useEffect(() => {
     if (typeof matchMedia === 'undefined') return;
