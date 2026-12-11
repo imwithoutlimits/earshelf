@@ -111,7 +111,8 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
       if (profilePassword.trim()) updates.password = profilePassword;
       const { error } = await supabase.auth.updateUser(updates);
       if (error) throw error;
-      setProfilePassword(''); setEditingProfile(false); setMsg(updates.email ? 'Profile saved. Check your new email for a confirmation link.' : 'Profile updated.');
+      setProfilePassword(''); setEditingProfile(false);
+      setMsg(updates.email ? 'Profile saved. Check your new email for a confirmation link.' : 'Profile updated.');
     } catch (error) { setMsg(error instanceof Error ? error.message : 'Could not update your profile.'); }
     finally { setProfileBusy(false); }
   };
@@ -136,30 +137,61 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
     <div className="screen">
       <h1 className="h1">Profile</h1>
 
-      {/* Profile identity, editing and billing */}
-      <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>
-        <div className="tapestry-profile-identity">
-          <label className="tapestry-avatar-upload" title="Change profile photo">
-            {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
-            {supabase && user && <><span className="tapestry-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
-          </label>
-          <div className="tapestry-profile-meta">
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><span className="b" style={{ fontSize: 17 }}>{displayName}</span><span className="pill tapestry-plan-pill">{planName}</span></div>
-            <p className="sm mut">{user ? email : 'Use Tapestry without an account, or sign in to sync across devices.'}</p>
+      {/* Profile & Plan Card */}
+      <div className="sec stack" style={{ marginTop: 18 }}>
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
+          <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
+            <label className="tapestry-profile-avatar" title={user ? 'Change profile photo' : undefined}>
+              {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
+              {supabase && user && <><span className="tapestry-avatar-camera"><Camera size={11} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+            </label>
+            <div style={{ minWidth: 0 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <span className="b" style={{ fontSize: 17 }}>{displayName}</span>
+                <span
+                  className="pill"
+                  style={{
+                    minHeight: 26,
+                    padding: '0 10px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: 'var(--acc)',
+                    color: 'var(--fg)',
+                  }}
+                >
+                  {planName}
+                </span>
+              </div>
+              <p className="sm mut">
+                {user
+                  ? `${email} · Activity follows you across devices`
+                  : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
+              </p>
+            </div>
           </div>
         </div>
-        {supabase && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={14} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+
+        {supabase && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         {editingProfile && <div className="stack tapestry-profile-form">
-          <label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label>
-          <label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label>
-          <label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label>
+          <label className="field-sm">Full name<input className="input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label>
+          <label className="field-sm">Email address<input className="input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label>
+          <label className="field-sm">New password<input className="input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label>
           <button className="btn primary" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
         </div>}
-        <div className="tapestry-profile-billing">
-          <button type="button" className="btn" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
+        <div className="row" style={{ flexWrap: 'wrap', marginTop: 4, justifyContent: 'center' }}>
+          {!user && supabase && (
+            <button type="button" className="btn primary" onClick={() => setSignIn(true)}>
+              Sign in or create an account
+            </button>
+          )}
+          <button type="button" className="btn" onClick={() => setSheet('plan')}>
+            Plan &amp; billing
+          </button>
         </div>
-        {!user && supabase && <button type="button" className="btn primary" onClick={() => setSignIn(true)}>Sign in or create an account</button>}
-        {!user && !supabase && <p className="sm mut">Account sign-in is not connected on this copy of the app.</p>}
+
+        {!user && !supabase && (
+          <p className="sm mut">Account sign-in is not connected on this copy of the app.</p>
+        )}
       </div>
 
       {/* Appearance */}
