@@ -202,7 +202,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
 
   return (
     <article className="reader" onWheel={() => follow && setFollow(false)} onTouchMove={() => follow && setFollow(false)}>
-      <header className="reader-head">
+      <header className={`reader-head${playing ? " is-listening" : ""}`}>
         <div className="reader-bar">
           <button className="icon-btn" onClick={onBack} aria-label="Back to library"><ArrowLeft size={22} /></button>
           <div className="reader-title" style={{ viewTransitionName: sharedTransitionName('document-title', docId) }}>

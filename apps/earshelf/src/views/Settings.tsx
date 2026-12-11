@@ -38,6 +38,7 @@ import { Reminders } from '../components/Reminders';
 import { NaturalVoice } from '../components/NaturalVoice';
 import { SoundscapeControls } from '../components/Soundscape';
 import { PodcastCard } from '../components/PodcastCard';
+import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
@@ -130,6 +131,7 @@ export function Settings() {
   const [say, setSay] = useState('');
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [billNote, setBillNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -156,7 +158,7 @@ export function Settings() {
   };
 
   const signOut = async () => {
-    if (!supabase || !window.confirm('Are you sure you want to sign out of earshelf? Your synced library will remain in your account.')) return;
+    if (!supabase) return;
     setBusy(true);
     setNote(null);
     await syncNow(false);
@@ -446,11 +448,21 @@ export function Settings() {
             type="button"
             className="settings-pill-btn settings-pill-btn--signout wells-pressable"
             disabled={busy}
-            onClick={() => void signOut()}
+            onClick={() => setConfirmSignOut(true)}
           >
             Sign out
           </button>
         </div>
+      )}
+
+      {confirmSignOut && (
+        <ConfirmSheet
+          title="Sign out of earshelf?"
+          body="Your synced library will remain in your account. You can sign back in any time on this device or another."
+          action="Sign out"
+          onClose={() => setConfirmSignOut(false)}
+          onYes={() => { setConfirmSignOut(false); void signOut(); }}
+        />
       )}
 
       {/* Modals / Sheets for Deep Settings */}
