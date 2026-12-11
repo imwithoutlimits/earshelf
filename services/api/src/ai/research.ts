@@ -50,7 +50,7 @@ export function normalizeFirecrawlResults(input: unknown): ResearchSource[] {
       title?: unknown; url?: unknown; description?: unknown; markdown?: unknown;
       metadata?: { publishedTime?: unknown; author?: unknown; ogSiteName?: unknown };
     };
-    if (typeof row.url !== 'string' || !/^https?:\/\//i.test(row.url)) return [];
+    if (typeof row.url !== 'string' || !/^https:\/\//i.test(row.url)) return [];
     const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : row.url;
     const content = typeof row.markdown === 'string' && row.markdown.trim()
       ? row.markdown : typeof row.description === 'string' ? row.description : '';
