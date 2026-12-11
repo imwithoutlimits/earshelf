@@ -6,7 +6,7 @@ import { Icon, PauseGlyph, PlayGlyph, fmt } from '../ui';
 import { LiveWave } from '../livewave';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
-import { db } from '../db';
+import { db, getSetting } from '../db';
 import { uid } from '@wells/offline';
 import { award } from '../activity';
 import { AmbientControls } from './ambient';
@@ -65,6 +65,36 @@ export function PlayerView() {
   const [sleepOpen, setSleepOpen] = useState(false); const mark = useRef<HTMLElement>(null); const slow = useAfter(p.loading, 1200);
   const cut = p.charPos;
   useEffect(() => { if (p.playing) mark.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [cut, p.playing]);
+  // The beat after a passage. When "After the passage" is Reflection: the passage softens, a reflection field rises and takes focus, and the
+  // queue waits for the person (it never carries on over what they are writing). Choosing Continue, or saving, carries on.
+  const afterPref = useLiveQuery(() => getSetting<string>('after', 'reflect'), [], 'reflect');
+  const seenEnd = useRef(p.ended);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [reflecting, setReflecting] = useState<{ key: string; last: boolean } | null>(null);
+  const [draft, setDraft] = useState('');
+  useEffect(() => {
+    if (p.ended === seenEnd.current) return; // only a passage that ends while this screen is open
+    seenEnd.current = p.ended;
+    const done = p.queue[p.index];
+    if (afterPref !== 'reflect' || p.repeat !== 'off' || !done) return;
+    player.pause(); // hold the queue at the end of this passage
+    setDraft(''); setReflecting({ key: done.key, last: p.index >= p.queue.length - 1 });
+  }, [p.ended]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!reflecting) return;
+    const id = requestAnimationFrame(() => { field.current?.focus({ preventScroll: true }); field.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    return () => cancelAnimationFrame(id);
+  }, [reflecting?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const finishBeat = () => { setReflecting(null); setDraft(''); player.continueAfterBeat(); };
+  const saveReflection = async () => {
+    const body = draft.trim();
+    if (!body || !reflecting) return;
+    const now = Date.now();
+    await db.notes.add({ id: uid(), ref: reflecting.key, body, createdAt: now, updatedAt: now });
+    await award('write_note', reflecting.key);
+    nav.toast('Reflection saved');
+    finishBeat();
+  };
   if (!it) return <div className="screen"><button className="icon-btn plain" aria-label="Close player" onClick={nav.back}><Icon n="down" s={28} /></button><p className="mut">Nothing is playing. Choose a well or a passage to listen.</p></div>;
   const after = it.text.slice(cut); const m = /^(\s*)(\S+)/.exec(after); const word = m?.[2] ?? ''; const before = it.text.slice(0, cut) + (m?.[1] ?? ''); const rest = after.slice((m?.[0] ?? '').length); const off = p.queue[0]?.index ?? 0;
   const sleepLeft = p.sleepAt ? Math.max(1, Math.ceil((p.sleepAt - Date.now()) / 60_000)) : null;
@@ -84,7 +114,17 @@ export function PlayerView() {
       <div><div className="serif" style={{ fontSize: 34, fontWeight: 500, lineHeight: 1.1, viewTransitionName: sharedTransitionName('player-title', it.key) }}>{it.title}</div><div className="sm mut wells-tabular" style={{ marginTop: 4 }}>{tr.name} · passage {off + p.index + 1} of {off + p.queue.length}{p.engine === 'natural' && !p.loading ? ' · natural voice' : ''}{p.silence ? ' · scripture, then silence' : ''}</div></div>
       <div role="slider" aria-label="Playback position" aria-valuemin={0} aria-valuemax={Math.round(p.total)} aria-valuenow={Math.round(p.elapsed)} style={{ marginTop: 6 }}><LiveWave text={it.text} /></div>
       <div className="row between sm mut wells-tabular" style={{ marginTop: -6 }}><span>{fmt(p.elapsed)}</span><span>{slow ? 'Getting the voice ready…' : p.waiting ? 'Silence…' : `−${fmt(Math.max(0, p.total - p.elapsed))}`}</span></div>
-      <p className="read" style={{ margin: '4px 0 0' }} aria-live="off"><span className="said">{before}</span>{word && <mark ref={mark}>{word}</mark>}<span className="mut">{rest}</span></p>
+      <p className={`read${reflecting ? ' wells-passage-done' : ''}`} style={{ margin: '4px 0 0' }} aria-live="off"><span className="said">{before}</span>{word && <mark ref={mark}>{word}</mark>}<span className="mut">{rest}</span></p>
+      {reflecting && (
+        <section className="tapestry-beat wells-rise-in" aria-labelledby="beat-label">
+          <label id="beat-label" className="label" htmlFor="beat-field">Your reflection</label>
+          <textarea id="beat-field" ref={field} className="ta" rows={4} placeholder="What would you like to carry from this passage?" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn primary" disabled={!draft.trim()} onClick={() => void saveReflection()}>{reflecting.last ? 'Save' : 'Save and continue'}</button>
+            <button className="btn" onClick={finishBeat}>{reflecting.last ? 'Done' : 'Continue'}</button>
+          </div>
+        </section>
+      )}
       {p.note && <p className="sm mut" role="status">{p.note}</p>}
       {p.voiceless && <p className="sm mut" role="status">No voice is available in this browser, so the page follows along silently. On a phone or a desktop browser with voices installed it will read aloud.</p>}
       <div className="row between" style={{ marginTop: 'auto' }}>
@@ -97,7 +137,7 @@ export function PlayerView() {
       <div className="row hair" style={{ paddingTop: 10 }}>
         {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g wells-tabular">{b.glyph}</span>{b.label}</button>)}
       </div>
-      {passageEnded && <button className="btn primary" onClick={() => nav.go({ t: 'passage', key: it.key, reflectOnOpen: true })}>Reflect on this passage</button>}
+      {passageEnded && !reflecting && <button className="btn primary" onClick={() => nav.go({ t: 'passage', key: it.key, reflectOnOpen: true })}>Reflect on this passage</button>}
       <AmbientControls />
       {sleepOpen && <SleepSheet current={p.sleepAt} onClose={() => setSleepOpen(false)} />}
     </div>
