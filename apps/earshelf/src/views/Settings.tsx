@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AudioLines,
+  Camera,
+  Pencil,
   BookOpen,
   Cloud,
   Database,
@@ -131,6 +133,11 @@ export function Settings() {
   const [note, setNote] = useState<string | null>(null);
   const [billNote, setBillNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profilePassword, setProfilePassword] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
 
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) =>
@@ -149,7 +156,7 @@ export function Settings() {
   };
 
   const signOut = async () => {
-    if (!supabase) return;
+    if (!supabase || !window.confirm('Are you sure you want to sign out of earshelf? Your synced library will remain in your account.')) return;
     setBusy(true);
     setNote(null);
     await syncNow(false);
@@ -192,6 +199,35 @@ export function Settings() {
     (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
     (email.includes('@') ? email.split('@')[0] : 'Listener');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
+  const avatarUrl = (user?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (user?.user.user_metadata as { picture?: string } | undefined)?.picture;
+  const saveProfile = async () => {
+    if (!supabase || !user) return;
+    setProfileBusy(true); setNote(null);
+    try {
+      const updates: { data?: Record<string, unknown>; email?: string; password?: string } = { data: { full_name: profileName.trim(), name: profileName.trim() } };
+      if (profileEmail.trim() && profileEmail.trim() !== user.user.email) updates.email = profileEmail.trim();
+      if (profilePassword.trim()) updates.password = profilePassword;
+      const { error } = await supabase.auth.updateUser(updates);
+      if (error) throw error;
+      setProfilePassword(''); setEditingProfile(false); setNote(updates.email ? 'Profile saved. Check your new email address for a confirmation link.' : 'Profile updated.');
+    } catch (e) { setNote(e instanceof Error ? e.message : 'Could not update your profile.'); }
+    finally { setProfileBusy(false); }
+  };
+  const uploadAvatar = async (file?: File) => {
+    if (!file || !supabase || !user) return;
+    setProfileBusy(true); setNote(null);
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const path = `${user.user.id}/avatar.${ext}`;
+      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+      const { error } = await supabase.auth.updateUser({ data: { avatar_url: data.publicUrl } });
+      if (error) throw error;
+      setNote('Profile photo updated.');
+    } catch (e) { setNote(e instanceof Error ? `${e.message} Make sure the Supabase “avatars” bucket is configured for profile uploads.` : 'Could not upload your profile photo.'); }
+    finally { setProfileBusy(false); }
+  };
 
   const syncStatusText =
     sync.state === 'syncing'
@@ -210,30 +246,21 @@ export function Settings() {
 
   return (
     <section className="page settings-page wells-stagger">
-      <header className="page-head">
-        <h1>You</h1>
-      </header>
-
       {/* Tier 1: Profile & Sanctuary Header (no Sync now button) */}
       <div className="card stack settings-profile-card">
-        <div className="settings-identity">
-          <div className="settings-avatar" aria-hidden="true">
-            {monogram}
-          </div>
+        <div className="settings-identity settings-identity-centered">
+          <label className="settings-avatar settings-avatar-upload" title="Change profile photo">
+            {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
+            {supabase && user && <><span className="settings-avatar-camera"><Camera size={16} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+          </label>
           <div className="settings-identity-meta">
-            <div className="settings-identity-top">
-              <strong className="settings-identity-name">{displayName}</strong>
-              <span className="settings-plan-pill">{planBadge}</span>
-            </div>
+            <div className="settings-identity-top"><strong className="settings-identity-name">{displayName}</strong><span className="settings-plan-pill">{planBadge}</span></div>
             <p className="hint settings-identity-sub">{email}</p>
-            {supabase && user && (
-              <p className="hint settings-identity-sync" role="status">
-                <Cloud size={14} aria-hidden="true" />
-                <span>{syncStatusText}</span>
-              </p>
-            )}
+            {supabase && user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
           </div>
+          {supabase && user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         </div>
+        {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
 
         <div className="settings-header-actions">
           {(!supabase || !user) && (

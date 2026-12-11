@@ -128,7 +128,6 @@ export function Wells({ onOpen, onResearch }: { onOpen: (docId: string) => void;
 
   return (
     <section className="page">
-      {!sel && <ResearchEntry onOpen={(tab = 'web') => onResearch(tab)} />}
       {sel ? (
         <header className="page-head select-head" role="toolbar" aria-label="Selected wells">
           <button className="icon-btn" onClick={() => setSel(null)} aria-label="Cancel selection"><X size={22} /></button>
@@ -137,6 +136,7 @@ export function Wells({ onOpen, onResearch }: { onOpen: (docId: string) => void;
           <button className="btn danger" disabled={sel.size === 0} onClick={() => setConfirm(true)}><Trash2 size={18} aria-hidden /> Delete</button>
         </header>
       ) : <header className="page-head"><h1>Wells</h1><button className="icon-btn" aria-label="Search wells" aria-expanded={finding} onClick={() => { setFinding((f) => !f); setQ(''); }}><SearchIcon size={22} /></button><button className="icon-btn" aria-label="Select wells to delete" onClick={() => setSel(new Set())}><CheckSquare size={22} /></button><button className="icon-btn" aria-label="New well" aria-expanded={creating} onClick={() => setCreating((c) => !c)}><Plus size={24} /></button></header>}
+      {!sel && <ResearchEntry onOpen={(tab = 'web') => onResearch(tab)} />}
       {!sel && duplicateGroups(wells).length > 0 && (
         <div className="card row-card"><div className="grow"><strong>Repeated wells</strong><p className="hint">{duplicateGroups(wells).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every book.</p></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => setNote(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}.`))}>Join</button></div>
       )}

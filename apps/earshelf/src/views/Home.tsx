@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Search as SearchIcon, Share2, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Search as SearchIcon, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useBackLayer, Select } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
@@ -19,7 +19,7 @@ import { HelpSheet, type HelpAction } from '../components/HelpSheet';
 import { queueAdd, queueAddMany, queuePlayNext } from '../queue';
 import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 import { ensureSampleDocument, removeSampleDocument } from '../sample';
-import { ResearchEntry, ResearchHomeSection } from './ResearchWorkspace';
+import { useUser } from '../auth';
 
 
 export function useLibrary() {
@@ -268,6 +268,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
 
 export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearch, onResearch }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onSearch: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void }) {
   const lib = useLibrary();
+  const account = useUser();
   const plan = usePlan();
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
   const [firstRunSeen, setFirstRunSeen] = useSetting<boolean>('firstRunSeen', false);
@@ -304,6 +305,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
   const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
   return (
     <section className="page home">
+      {!selecting && <section className="welcome-copy"><p className="eyebrow">YOUR LISTENING ROOM</p><h2>Welcome back, {(account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener'}.</h2><p>Pick up where you left off, discover something new, or keep learning.</p></section>}
       {selecting ? (
         <header className="home-head select-head" role="toolbar" aria-label="Selected books">
           <button className="icon-btn" onClick={() => setSelected(null)} aria-label="Cancel selection"><X size={22} /></button>
@@ -315,14 +317,12 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onSearc
       ) : (
         <header className="home-head">
           <h1 className="sr-only">Library</h1>
-          <span className="wordmark" aria-hidden>earshelf</span>
           <button className="icon-btn" onClick={onSearch} aria-label="Search"><SearchIcon size={22} /></button>
           <button className="icon-btn" onClick={() => onImport()} aria-label="Add a document"><Plus size={26} /></button>
         </header>
       )}
 
-      {!selecting && <ResearchEntry onOpen={(tab = 'web') => onResearch(tab)} />}
-      {!selecting && <ResearchHomeSection onOpenProject={(projectId) => onResearch('web', projectId)} />}
+      {!selecting && <button type="button" className="research-home-notice" onClick={() => onResearch('web')}><span className="research-notice-icon"><BookOpen size={21} /></span><span><strong>Curious about something?</strong><small>Explore a question and save what you discover.</small></span><ArrowUpRight size={19} /></button>}
 
       {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
