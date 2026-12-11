@@ -251,7 +251,7 @@ export function Settings() {
         <div className="settings-identity settings-identity-centered">
           <label className="settings-avatar settings-avatar-upload" title="Change profile photo">
             {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
-            {supabase && user && <><span className="settings-avatar-camera"><Camera size={16} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+            {supabase && user && <><span className="settings-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
           </label>
           <div className="settings-identity-meta">
             <div className="settings-identity-top"><strong className="settings-identity-name">{displayName}</strong><span className="settings-plan-pill">{planBadge}</span></div>
@@ -262,27 +262,10 @@ export function Settings() {
         </div>
         {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
 
-        <div className="settings-header-actions">
-          {(!supabase || !user) && (
-            <button
-              type="button"
-              className="settings-pill-btn wells-pressable"
-              onClick={() => {
-                localStorage.removeItem('earshelf-local-only');
-                location.reload();
-              }}
-            >
-              Sign in to sync
-            </button>
-          )}
-          <button
-            type="button"
-            className="settings-pill-btn wells-pressable"
-            onClick={() => setSheet('plan')}
-          >
-            Plan & billing
-          </button>
+        <div className="settings-profile-billing">
+          <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
         </div>
+        {(!supabase || !user) && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
 
         {note && supabase && (
           <p role="alert" className="error-text">
