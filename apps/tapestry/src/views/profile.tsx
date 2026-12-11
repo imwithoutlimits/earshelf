@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Camera, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
@@ -32,6 +33,11 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
 
   const [sheet, setSheet] = useState<TapestrySheet>(null);
   const [billNote, setBillNote] = useState('');
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profilePassword, setProfilePassword] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
   const [together, setTogether] = useState(false);
   const [togetherKey, setTogetherKey] = useState(0);
   const [signIn, setSignIn] = useState(false);
@@ -95,73 +101,65 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
     (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
     (email.includes('@') ? email.split('@')[0] : 'Reader');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'T';
+  const avatarUrl = (user?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (user?.user.user_metadata as { picture?: string } | undefined)?.picture;
+  const saveProfile = async () => {
+    if (!supabase || !user) return;
+    setProfileBusy(true); setMsg('');
+    try {
+      const updates: { data?: Record<string, unknown>; email?: string; password?: string } = { data: { full_name: profileName.trim(), name: profileName.trim() } };
+      if (profileEmail.trim() && profileEmail.trim() !== user.user.email) updates.email = profileEmail.trim();
+      if (profilePassword.trim()) updates.password = profilePassword;
+      const { error } = await supabase.auth.updateUser(updates);
+      if (error) throw error;
+      setProfilePassword(''); setEditingProfile(false); setMsg(updates.email ? 'Profile saved. Check your new email for a confirmation link.' : 'Profile updated.');
+    } catch (error) { setMsg(error instanceof Error ? error.message : 'Could not update your profile.'); }
+    finally { setProfileBusy(false); }
+  };
+  const uploadAvatar = async (file?: File) => {
+    if (!file || !supabase || !user) return;
+    setProfileBusy(true); setMsg('');
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const path = `${user.user.id}/avatar.${ext}`;
+      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+      const { error } = await supabase.auth.updateUser({ data: { avatar_url: data.publicUrl } });
+      if (error) throw error;
+      setMsg('Profile photo updated.');
+    } catch (error) { setMsg(error instanceof Error ? `${error.message} Check the Supabase avatars bucket and upload policies.` : 'Could not upload your profile photo.'); }
+    finally { setProfileBusy(false); }
+  };
   const planName = String(planInfo?.paidPlan ?? planInfo?.plan ?? 'free').toUpperCase();
 
   return (
     <div className="screen">
       <h1 className="h1">Profile</h1>
 
-      {/* Profile & Plan Card */}
-      <div className="sec stack" style={{ marginTop: 18 }}>
-        <div className="row between" style={{ alignItems: 'flex-start' }}>
-          <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
-            <div
-              aria-hidden="true"
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                background: 'var(--soft)',
-                color: 'var(--tx)',
-                display: 'grid',
-                placeItems: 'center',
-                fontWeight: 700,
-                fontSize: 18,
-                flex: 'none',
-              }}
-            >
-              {monogram}
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <span className="b" style={{ fontSize: 17 }}>{displayName}</span>
-                <span
-                  className="pill"
-                  style={{
-                    minHeight: 26,
-                    padding: '0 10px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    background: 'var(--acc)',
-                    color: 'var(--fg)',
-                  }}
-                >
-                  {planName}
-                </span>
-              </div>
-              <p className="sm mut">
-                {user
-                  ? `${email} · Activity follows you across devices`
-                  : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
-              </p>
-            </div>
+      {/* Profile identity, editing and billing */}
+      <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>
+        <div className="tapestry-profile-identity">
+          <label className="tapestry-avatar-upload" title="Change profile photo">
+            {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
+            {supabase && user && <><span className="tapestry-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+          </label>
+          <div className="tapestry-profile-meta">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><span className="b" style={{ fontSize: 17 }}>{displayName}</span><span className="pill tapestry-plan-pill">{planName}</span></div>
+            <p className="sm mut">{user ? email : 'Use Tapestry without an account, or sign in to sync across devices.'}</p>
           </div>
         </div>
-
-        <div className="row" style={{ flexWrap: 'wrap', marginTop: 4 }}>
-          {!user && supabase && (
-            <button type="button" className="btn primary" onClick={() => setSignIn(true)}>
-              Sign in or create an account
-            </button>
-          )}
-          <button type="button" className="btn" onClick={() => setSheet('plan')}>
-            Plan &amp; billing
-          </button>
+        {supabase && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={14} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+        {editingProfile && <div className="stack tapestry-profile-form">
+          <label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label>
+          <label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label>
+          <label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label>
+          <button className="btn primary" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
+        </div>}
+        <div className="tapestry-profile-billing">
+          <button type="button" className="btn" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
         </div>
-
-        {!user && !supabase && (
-          <p className="sm mut">Account sign-in is not connected on this copy of the app.</p>
-        )}
+        {!user && supabase && <button type="button" className="btn primary" onClick={() => setSignIn(true)}>Sign in or create an account</button>}
+        {!user && !supabase && <p className="sm mut">Account sign-in is not connected on this copy of the app.</p>}
       </div>
 
       {/* Appearance */}
