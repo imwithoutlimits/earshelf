@@ -1,20 +1,27 @@
 /**
- * Earshelf API + auth client.
- * Replaces the old supabase.ts completely.
+ * Earshelf — split auth URL vs product API URL.
  *
- * - authClient: Better Auth
- * - apiGet / apiPost / apiBlob: talk to the Worker
- * - getSession / isSignedIn: replace every supabase.auth.getSession()
+ * VITE_AUTH_URL  → Better Auth Worker (Google / email / session)
+ * VITE_API_URL   → product API (Coolify today, Worker /v1 later)
  */
 import { createAppAuthClient, makeApi, getSession, isSignedIn } from "@wells/auth";
 import { reportError } from "./monitor";
 
-const API_URL = (import.meta.env.VITE_API_URL ?? "https://earshelf-api.buildingsaasapps.workers.dev").replace(
-  /\/$/,
-  ""
-);
+/** Product API (Coolify or Worker). Do not use this for auth. */
+const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
-export const authClient = createAppAuthClient(API_URL);
+/**
+ * Auth Worker only.
+ * Must be the Cloudflare Worker that runs Better Auth, e.g.
+ * https://earshelf-api.buildingsaasapps.workers.dev
+ */
+const AUTH_URL = (
+  import.meta.env.VITE_AUTH_URL ??
+  import.meta.env.VITE_API_URL ??
+  "https://earshelf-api.buildingsaasapps.workers.dev"
+).replace(/\/$/, "");
+
+export const authClient = createAppAuthClient(AUTH_URL);
 
 const api = makeApi({
   auth: authClient,
@@ -27,16 +34,11 @@ const api = makeApi({
 export const { apiUrl, accessToken, apiGet, apiPost, apiBlob } = api;
 export { ApiError, getSession, isSignedIn } from "@wells/auth";
 
-/** Convenience: current session snapshot. */
 export async function currentSession() {
   return getSession(authClient);
 }
 
-/**
- * @deprecated Compatibility shim.
- * Any remaining code that still does `supabase.auth.getSession()` or
- * `supabase.from(...)` must be migrated. Data operations go through apiGet/apiPost.
- */
+/** Transitional shim — session only. Data/storage must use apiGet/apiPost. */
 export const supabase = {
   auth: {
     async getSession() {
@@ -44,10 +46,7 @@ export const supabase = {
       return {
         data: {
           session: s.session
-            ? {
-                access_token: s.token ?? "",
-                user: s.session.user,
-              }
+            ? { access_token: s.token ?? "", user: s.session.user }
             : null,
         },
       };
@@ -55,25 +54,19 @@ export const supabase = {
     async signOut() {
       await authClient.signOut();
     },
-    async updateUser(_updates: unknown) {
-      throw new Error(
-        "[auth] Profile updates must go through the Worker API (POST /v1/profile). Direct auth.updateUser is removed."
-      );
+    async updateUser() {
+      throw new Error("[auth] Use POST /v1/profile on the product API.");
     },
   },
-  from(_table: string) {
-    throw new Error(
-      `[data] Direct table access (supabase.from('${_table}')) is removed. Use apiGet/apiPost against the Worker.`
-    );
+  from(table: string) {
+    throw new Error(`[data] supabase.from('${table}') removed. Use apiGet/apiPost.`);
   },
   storage: {
-    from(_bucket: string) {
-      throw new Error(
-        `[storage] Direct storage access is removed. Use Worker + R2 endpoints (apiPost /v1/files/...).`
-      );
+    from() {
+      throw new Error("[storage] Direct storage removed. Use product API file routes.");
     },
   },
-  rpc(_fn: string) {
-    throw new Error(`[data] RPC '${_fn}' must be reimplemented as a Worker route.`);
+  rpc(fn: string) {
+    throw new Error(`[data] RPC '${fn}' must be a Worker/product API route.`);
   },
 };
