@@ -1,0 +1,24 @@
+{
+  "name": "earshelf-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2024-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Account-level subdomain is buildingsaasapps (from your Worker URLs)
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "shared-auth-db",
+      "database_id": "66dae0a8-6719-43ac-...." // REPLACE with full ID from Cloudflare dashboard → D1 → shared-auth-db
+    }
+  ],
+  // Uncomment when product data phase starts:
+  // {
+  //   "binding": "EARSHELF_DB",
+  //   "database_name": "earshelf-db",
+  //   "database_id": "3a022f14-b49a-4db5-...."
+  // }
+  // "r2_buckets": [
+  //   { "binding": "MEDIA", "bucket_name": "earshelf-media" }
+  // ]
+}
