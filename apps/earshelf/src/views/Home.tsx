@@ -270,7 +270,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
 export function Home({ onOpen, onResume, startingId, onImport, onReview, onResearch, welcomeKind, welcomeVisible }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void; welcomeKind: 'first' | 'back' | null; welcomeVisible: boolean }) {
   const lib = useLibrary();
   const account = useUser();
-  const welcomeName = (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
+  const welcomeName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const plan = usePlan();
   const [layout, setLayout] = useSetting<HomeLayout>('homeLayout', 'shelf');
   const [firstRunSeen, setFirstRunSeen] = useSetting<boolean>('firstRunSeen', false);
