@@ -30,7 +30,11 @@ function corsHeaders(origin: string | null): HeadersInit {
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    _ctx: ExecutionContext
+  ): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const cors = corsHeaders(origin);
@@ -39,9 +43,18 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    if (url.pathname === "/api/auth/ok" || url.pathname === "/health" || url.pathname === "/") {
+    if (
+      url.pathname === "/api/auth/ok" ||
+      url.pathname === "/health" ||
+      url.pathname === "/"
+    ) {
       return Response.json(
-        { ok: true, service: "tapestry-api", auth: "better-auth", path: url.pathname },
+        {
+          ok: true,
+          service: "tapestry-api",
+          auth: "better-auth",
+          path: url.pathname,
+        },
         { headers: cors }
       );
     }
@@ -53,10 +66,15 @@ export default {
           { status: 500, headers: cors }
         );
       }
+
       const auth = createAuth(env);
       const response = await auth.handler(request);
       const headers = new Headers(response.headers);
-      for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
+
+      for (const [k, v] of Object.entries(cors)) {
+        headers.set(k, v as string);
+      }
+
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
@@ -68,11 +86,21 @@ export default {
       try {
         const { handleProductRoutes } = await import("./routes/product");
         const auth = createAuth(env);
-        const product = await handleProductRoutes(request, env as any, auth, url, cors);
+        const product = await handleProductRoutes(
+          request,
+          env as any,
+          auth,
+          url,
+          cors
+        );
+
         if (product) return product;
       } catch (e) {
         return Response.json(
-          { error: "product_error", message: e instanceof Error ? e.message : "error" },
+          {
+            error: "product_error",
+            message: e instanceof Error ? e.message : "error",
+          },
           { status: 500, headers: cors }
         );
       }
