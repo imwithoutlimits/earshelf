@@ -7,7 +7,7 @@ import { db, queueSync } from '../db';
 import { downloadAiResources, pruneExpiredAiResources } from '../aiResources';
 import { buildLearningActivity } from '../learningActivity';
 import { syncListening } from '../activitySync';
-import { apiGet, apiPost } from '../supabase';
+import { apiGet, apiPost } from '../api';
 import { useSetting } from '../hooks';
 import { DocCard, useLibrary } from './Home';
 import { DueCard } from './Review';
