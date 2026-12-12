@@ -2,6 +2,7 @@ import { htmlToText, articleRoot } from './html';
 import { pickTitle, titleFromFileName, cleanAuthor } from '@wells/core';
 import type { Imported } from '../pipeline';
 import { ImportError, NeedsOcrError } from './errors';
+import { apiGet, ApiError } from '../api';
 
 export { ImportError };
 export interface ImportOpts { ocr: boolean; ocrPagesLeft: number }
@@ -57,7 +58,6 @@ export function importPaste(text: string, title?: string): Imported {
 
 /** Browsers cannot fetch other sites (CORS), so links go through the earshelf server. */
 export async function importUrl(url: string): Promise<Imported> {
-  const { apiGet, ApiError } = await import('../supabase');
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw new ImportError('That does not look like a web address. Include https://.'); }
   try {
