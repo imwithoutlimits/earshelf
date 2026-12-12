@@ -1,0 +1,97 @@
+/**
+ * Per-request Better Auth instance for Cloudflare Workers (Tapestry).
+ * Must be created inside the request handler (not at module top level).
+ */
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { drizzle } from "drizzle-orm/d1";
+import { magicLink } from "better-auth/plugins";
+import { waitUntil } from "cloudflare:workers";
+import { schema } from "./schema";
+
+export type AuthEnv = {
+  AUTH_DB: D1Database;
+  BETTER_AUTH_SECRET: string;
+  BETTER_AUTH_URL: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_CLIENT_SECRET: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+};
+
+export function createAuth(env: AuthEnv) {
+  const db = drizzle(env.AUTH_DB, { schema });
+
+  return betterAuth({
+    database: drizzleAdapter(db, {
+      provider: "sqlite",
+      schema,
+    }),
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    trustedOrigins: [
+      "https://tapestry.pages.dev",
+      "https://tapestry.lehemnetwork.org",
+      "http://localhost:5174",
+      "http://localhost:4174",
+      "http://127.0.0.1:5174",
+    ],
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      requireEmailVerification: false,
+    },
+    socialProviders: {
+      google: {
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+        prompt: "select_account",
+      },
+    },
+    plugins: [
+      magicLink({
+        sendMagicLink: async ({ email, url }) => {
+          if (!env.RESEND_API_KEY) {
+            console.warn("[auth] RESEND_API_KEY not set — magic link not sent:", url);
+            return;
+          }
+          const from = env.EMAIL_FROM ?? "Tapestry <noreply@lehemnetwork.org>";
+          const res = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.RESEND_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from,
+              to: email,
+              subject: "Your Tapestry sign-in link",
+              html: `
+                <p>Click the link below to sign in to Tapestry. It expires in a few minutes.</p>
+                <p><a href="${url}">Sign in to Tapestry</a></p>
+                <p>If you did not request this, you can ignore this email.</p>
+              `,
+            }),
+          });
+          if (!res.ok) {
+            const text = await res.text();
+            console.error("[auth] Resend error", res.status, text);
+            throw new Error("Failed to send magic link email");
+          }
+        },
+      }),
+    ],
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: ["cf-connecting-ip"],
+      },
+      backgroundTasks: {
+        handler: (promise: Promise<unknown>) => {
+          waitUntil(promise);
+        },
+      },
+    },
+  });
+}
+
+export type AuthInstance = ReturnType<typeof createAuth>;

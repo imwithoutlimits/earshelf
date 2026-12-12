@@ -1,0 +1,25 @@
+{
+  "name": "tapestry-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2024-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "shared-auth-db",
+      "database_id": "REPLACE_WITH_SHARED_AUTH_DB_ID"
+    },
+    {
+      "binding": "TAPESTRY_DB",
+      "database_name": "tapestry-db",
+      "database_id": "REPLACE_WITH_TAPESTRY_DB_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "tapestry-media"
+    }
+  ]
+}

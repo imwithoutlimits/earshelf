@@ -10,15 +10,15 @@ export type AuthClient = ReturnType<typeof createAuthClient>;
 export function createAppAuthClient(baseURL: string) {
   return createAuthClient({
     baseURL: baseURL.replace(/\/$/, ""),
-    // Cookies + credentials so sessions work cross-origin (Pages → Worker)
     fetchOptions: {
       credentials: "include",
     },
   });
 }
 
-/** @deprecated Kept only so old import sites fail loudly during migration. */
-export function createSupabase(_url?: string, _key?: string): null {
-  console.warn("[auth] createSupabase is removed. Use createAppAuthClient + Better Auth.");
-  return null;
+/** @deprecated — will throw if any code still tries to create a Supabase client. */
+export function createSupabase(_url?: string, _key?: string): never {
+  throw new Error(
+    "[auth] createSupabase has been removed. Use createAppAuthClient(VITE_API_URL) and getSession(authClient)."
+  );
 }
