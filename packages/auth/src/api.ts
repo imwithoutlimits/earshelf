@@ -14,12 +14,8 @@ export class ApiError extends Error {
 
 /** Minimal shape the API needs from the auth client. */
 export interface SessionSource {
-  getSession(): Promise<{
-    data: {
-      session: { token?: string; user?: { id?: string; email?: string } } | null;
-      user?: { id?: string; email?: string } | null;
-    };
-  }>;
+  /** Better Auth returns a discriminated data/error result; callers normalize it below. */
+  getSession(): Promise<unknown>;
 }
 
 export interface ApiConfig {
@@ -38,9 +34,16 @@ export function makeApi(cfg: ApiConfig) {
   async function sessionInfo(): Promise<{ token: string | null; userId: string | null }> {
     if (!cfg.auth) return { token: null, userId: null };
     try {
-      const { data } = await cfg.auth.getSession();
-      const session = data?.session ?? null;
-      const user = data?.user ?? session?.user;
+      const result = await cfg.auth.getSession() as {
+        data?: {
+          session: { token?: string; user?: { id?: string; email?: string } } | null;
+          user?: { id?: string; email?: string } | null;
+        } | null;
+      };
+      const data = result?.data;
+      if (!data) return { token: null, userId: null };
+      const session = data.session;
+      const user = data.user ?? session?.user;
       // Better Auth session token (used as Bearer for our API)
       const token = (session as { token?: string } | null)?.token ?? null;
       return { token, userId: user?.id ?? null };
@@ -106,6 +109,8 @@ export function makeApi(cfg: ApiConfig) {
     apiGet: async <T,>(path: string) => (await call(path, {})).json() as Promise<T>,
     apiPost: async <T,>(path: string, body: unknown) =>
       (await call(path, { method: "POST", body: JSON.stringify(body) })).json() as Promise<T>,
+    apiPut: async <T,>(path: string, body: unknown) =>
+      (await call(path, { method: "PUT", body: JSON.stringify(body) })).json() as Promise<T>,
     apiBlob: async (path: string, body: unknown) =>
       (await call(path, { method: "POST", body: JSON.stringify(body) })).blob(),
   };
