@@ -1,5 +1,5 @@
 import { db, getSetting, setSetting } from './db';
-import { apiPost, supabase } from './supabase';
+import { apiPost, supabase } from './api';
 import { reportError } from './monitor';
 import { isDay, localDay } from '@wells/activity';
 
