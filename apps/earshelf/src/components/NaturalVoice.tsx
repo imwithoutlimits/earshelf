@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileAudio, Play, Trash2 } from 'lucide-react';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { apiBlob, ApiError } from '../supabase';
+import { apiBlob, ApiError } from '../api';
 import { useUser } from '../auth';
 import { UpgradeNote } from './UpgradeNote';
 import { addToPodcast } from './PodcastCard';
