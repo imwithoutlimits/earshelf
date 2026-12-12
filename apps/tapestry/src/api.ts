@@ -1,16 +1,21 @@
 /**
- * Tapestry API + auth client.
- * Replaces createSupabase + makeApi.
+ * Tapestry — split auth URL vs product API URL.
+ *
+ * VITE_AUTH_URL  → Better Auth Worker
+ * VITE_API_URL   → product API (Coolify today)
  */
 import { createAppAuthClient, makeApi, getSession, isSignedIn } from "@wells/auth";
 import { reportError } from "./monitor";
 
-const API_URL = (import.meta.env.VITE_API_URL ?? "https://tapestry-api.buildingsaasapps.workers.dev").replace(
-  /\/$/,
-  ""
-);
+const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
-export const authClient = createAppAuthClient(API_URL);
+const AUTH_URL = (
+  import.meta.env.VITE_AUTH_URL ??
+  import.meta.env.VITE_API_URL ??
+  "https://tapestry-api.buildingsaasapps.workers.dev"
+).replace(/\/$/, "");
+
+export const authClient = createAppAuthClient(AUTH_URL);
 
 export const api = makeApi({
   auth: authClient,
@@ -25,10 +30,6 @@ export async function currentSession() {
   return getSession(authClient);
 }
 
-/**
- * Compatibility shim — same contract as Earshelf.
- * Data and storage must go through the Worker.
- */
 export const supabase = {
   auth: {
     async getSession() {
@@ -36,10 +37,7 @@ export const supabase = {
       return {
         data: {
           session: s.session
-            ? {
-                access_token: s.token ?? "",
-                user: s.session.user,
-              }
+            ? { access_token: s.token ?? "", user: s.session.user }
             : null,
         },
       };
@@ -47,23 +45,19 @@ export const supabase = {
     async signOut() {
       await authClient.signOut();
     },
-    async updateUser(_updates: unknown) {
-      throw new Error(
-        "[auth] Profile updates must go through the Worker API (POST /v1/profile)."
-      );
+    async updateUser() {
+      throw new Error("[auth] Use POST /v1/profile on the product API.");
     },
   },
-  from(_table: string) {
-    throw new Error(
-      `[data] Direct table access (supabase.from('${_table}')) is removed. Use api.apiGet/apiPost.`
-    );
+  from(table: string) {
+    throw new Error(`[data] supabase.from('${table}') removed. Use api.apiGet/apiPost.`);
   },
   storage: {
-    from(_bucket: string) {
-      throw new Error(`[storage] Direct storage access is removed. Use Worker + R2 endpoints.`);
+    from() {
+      throw new Error("[storage] Direct storage removed.");
     },
   },
-  rpc(_fn: string) {
-    throw new Error(`[data] RPC '${_fn}' must be reimplemented as a Worker route.`);
+  rpc(fn: string) {
+    throw new Error(`[data] RPC '${fn}' must be a product API route.`);
   },
 };
