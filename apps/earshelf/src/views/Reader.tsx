@@ -10,7 +10,7 @@ import { db, queueSync, uid } from '../db';
 import { LiveWave } from '../components/LiveWave';
 import { MODE_LABELS, READER_SIZE, READER_WEIGHTS, formatClock, loadIntoPlayer, player, useDocStyle, useHasFeature, useLook, useNarration, usePlayer, useReaderType, useUtterances } from '../hooks';
 import { useUser } from '../auth';
-import { ApiError, apiGet, apiPost } from '../supabase';
+import { ApiError, apiGet, apiPost } from '../api';
 import { ensureDocumentSynced } from '../sync';
 import { searchMeaning, type MeaningHit } from '../semantic';
 import { useCapabilities } from '../serverVoice';
