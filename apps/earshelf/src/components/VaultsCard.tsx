@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Sheet, VaultsPanel, openPlans, type VaultItemView, type VaultKindOption } from '@wells/ui';
 import { makeShareLink } from '@wells/core';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { apiGet, apiPost } from '../supabase';
+import { apiGet, apiPost } from '../api';
 import { useUser } from '../auth';
 import { usePlan } from '../hooks';
 import { UpgradeNote } from './UpgradeNote';
