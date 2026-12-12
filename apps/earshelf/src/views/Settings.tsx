@@ -42,7 +42,7 @@ import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
-import { ApiError, apiPost, apiUrl, supabase } from '../supabase';
+import { ApiError, apiPost, apiUrl, supabase } from '../api';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
 import {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw } from 'lucide-react';
-import { apiGet, apiPost } from '../supabase';
+import { apiGet, apiPost } from '../api';
 import { db } from '../db';
 import { syncNow } from '../sync';
 import { askLibrary, type LibraryAnswer } from '../semantic';
