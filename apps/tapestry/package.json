@@ -13,7 +13,6 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",
     "@fontsource-variable/literata": "^5.1.0",
-    "@supabase/supabase-js": "^2.45.4",
     "@wells/activity": "*",
     "@wells/auth": "*",
     "@wells/core": "*",

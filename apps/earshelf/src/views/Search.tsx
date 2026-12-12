@@ -9,7 +9,7 @@ import { usePlan } from '../hooks';
 import { useCapabilities } from '../serverVoice';
 import { askLibrary, searchMeaning, type LibraryAnswer, type MeaningHit } from '../semantic';
 import { UpgradeNote } from '../components/UpgradeNote';
-import { ApiError } from '../supabase';
+import { ApiError } from '../api';
 
 export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: string) => void; onBack: () => void }) {
   const user = useUser();

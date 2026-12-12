@@ -30,7 +30,7 @@ function WellItem({ item, onClose }: { item: VaultItemView; onClose: () => void 
 /** Partner, family and group vaults. They share wells only: passage lists with a name and short comments. Private notes stay private. */
 export function TogetherSheet({ onClose }: { onClose: () => void }) {
   const plan = usePlan(); const user = useUser();
-  const meta = user?.user.user_metadata as { full_name?: string; name?: string } | undefined;
+  const displayName = user?.user.name ?? undefined;
   const kinds: VaultKindOption[] = [
     { id: 'partner', label: 'Partner', hint: 'Two people sharing wells.', allowed: hasFeature(plan, 'partner_sharing'), needs: 'Plus' },
     { id: 'family', label: 'Family', hint: 'Up to 8 people for family devotions.', allowed: hasFeature(plan, 'family_vaults'), needs: 'Pro' },
@@ -40,7 +40,7 @@ export function TogetherSheet({ onClose }: { onClose: () => void }) {
     <Sheet label="Together" onClose={onClose}>
       <h2>Together</h2>
       <p className="mut">Share wells with a partner, your family or a group. Only wells are shared: the passages and their names, plus short comments. Your private notes stay private.</p>
-      <VaultsPanel product="tapestry" api={vaultApi} kinds={kinds} signedIn={!!user} displayName={meta?.full_name ?? meta?.name} onUpgrade={() => { onClose(); openPlans(); }}
+      <VaultsPanel product="tapestry" api={vaultApi} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { onClose(); openPlans(); }}
         renderItem={(it) => <WellItem item={it} onClose={onClose} />}
         renderAdd={() => <p className="sm mut">To share a well, open it and choose Share to a vault.</p>} />
     </Sheet>

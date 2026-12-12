@@ -1,6 +1,6 @@
 import { chapterAtFraction, DEFAULT_NOTIFY, type NotifyPrefs } from '@wells/core';
 import { localDay } from '@wells/activity';
-import { apiGet, apiPost, supabase } from './supabase';
+import { apiGet, apiPost, supabase } from './api';
 import { db, setSetting } from './db';
 
 // Reminder notifications: the browser's push subscription is sent to the earshelf server, together with a small snapshot of what the person

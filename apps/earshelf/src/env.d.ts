@@ -1,21 +1,25 @@
 /// <reference types="vite/client" />
-declare module 'mammoth/mammoth.browser' {
-  const mammoth: { convertToHtml(input: { arrayBuffer: ArrayBuffer }): Promise<{ value: string; messages: unknown[] }> };
+declare module "mammoth/mammoth.browser" {
+  const mammoth: {
+    convertToHtml(input: { arrayBuffer: ArrayBuffer }): Promise<{ value: string; messages: unknown[] }>;
+  };
   export default mammoth;
 }
 interface ImportMetaEnv {
-  readonly VITE_DEV_PLAN?: 'free' | 'plus' | 'pro';
+  readonly VITE_DEV_PLAN?: "free" | "plus" | "pro";
   readonly VITE_DOCUMENT_WORKER_URL?: string;
   readonly VITE_TTS_WORKER_URL?: string;
-  readonly VITE_SUPABASE_URL?: string;
-  readonly VITE_SUPABASE_ANON_KEY?: string;
-  readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  /** Product API base (Coolify server today). */
   readonly VITE_API_URL?: string;
+  /** Better Auth Worker base only. e.g. https://earshelf-api.buildingsaasapps.workers.dev */
+  readonly VITE_AUTH_URL?: string;
   readonly VITE_LS_CHECKOUT_PLUS?: string;
   readonly VITE_LS_CHECKOUT_PRO?: string;
   readonly VITE_LS_PORTAL_URL?: string;
-  /** "off" hides the Continue with Google button until the Google provider is set up in Supabase. */
   readonly VITE_GOOGLE_SIGNIN?: string;
   readonly VITE_SENTRY_DSN?: string;
   readonly VITE_RELEASE?: string;
+}
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
 }

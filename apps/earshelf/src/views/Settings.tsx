@@ -42,7 +42,7 @@ import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
-import { ApiError, apiPost, apiUrl, supabase } from '../supabase';
+import { ApiError, apiPost, apiPut, apiUrl, apiUpload, authClient, supabase } from '../api';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
 import {
@@ -196,22 +196,23 @@ export function Settings() {
   };
 
   const email = user?.user.email ?? 'Local device only';
-  const displayName =
-    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ??
-    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
-    (email.includes('@') ? email.split('@')[0] : 'Listener');
+  const displayName = user?.user.name ?? (email.includes('@') ? email.split('@')[0] : 'Listener');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
-  const avatarUrl = (user?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (user?.user.user_metadata as { picture?: string } | undefined)?.picture;
+  const avatarUrl = user?.user.image ?? undefined;
   const saveProfile = async () => {
     if (!supabase || !user) return;
     setProfileBusy(true); setNote(null);
     try {
-      const updates: { data?: Record<string, unknown>; email?: string; password?: string } = { data: { full_name: profileName.trim(), name: profileName.trim() } };
-      if (profileEmail.trim() && profileEmail.trim() !== user.user.email) updates.email = profileEmail.trim();
-      if (profilePassword.trim()) updates.password = profilePassword;
-      const { error } = await supabase.auth.updateUser(updates);
-      if (error) throw error;
-      setProfilePassword(''); setEditingProfile(false); setNote(updates.email ? 'Profile saved. Check your new email address for a confirmation link.' : 'Profile updated.');
+      if (profileEmail.trim() && profileEmail.trim() !== user.user.email) {
+        throw new Error('Email changes must be completed through the account email-verification flow.');
+      }
+      if (profilePassword.trim()) {
+        throw new Error('Password changes must be completed through the secure password-change flow.');
+      }
+      const profileResult = await authClient.updateUser({ name: profileName.trim() });
+      if (profileResult.error) throw new Error(profileResult.error.message);
+      await apiPut('/v1/profile', { display_name: profileName.trim() });
+      setEditingProfile(false); setNote('Profile updated.');
     } catch (e) { setNote(e instanceof Error ? e.message : 'Could not update your profile.'); }
     finally { setProfileBusy(false); }
   };
@@ -220,14 +221,13 @@ export function Settings() {
     setProfileBusy(true); setNote(null);
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const path = `${user.user.id}/avatar.${ext}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
-      if (uploadError) throw uploadError;
-      const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-      const { error } = await supabase.auth.updateUser({ data: { avatar_url: data.publicUrl } });
-      if (error) throw error;
+      const key = `avatars/avatar.${ext}`;
+      await apiUpload(`/v1/files/upload?key=${encodeURIComponent(key)}`, file);
+      const image = `${apiUrl}/v1/files/download?key=${encodeURIComponent(key)}`;
+      const result = await authClient.updateUser({ image });
+      if (result.error) throw new Error(result.error.message);
       setNote('Profile photo updated.');
-    } catch (e) { setNote(e instanceof Error ? `${e.message} Make sure the Supabase “avatars” bucket is configured for profile uploads.` : 'Could not upload your profile photo.'); }
+    } catch (e) { setNote(e instanceof Error ? e.message : 'Could not upload your profile photo.'); }
     finally { setProfileBusy(false); }
   };
 

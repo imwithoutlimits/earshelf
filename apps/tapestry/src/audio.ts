@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { NARRATION_TRANSLATIONS, charAt, snapToWordStart, verseOffsets } from '@wells/scripture';
 import { logListen } from './activity';
-import { api, supabase } from './api';
+import { api, currentSession } from './api';
 import { getSetting, setSetting } from './db';
 import { getTranslation, loadPassage, setProgress } from './data';
 
@@ -156,7 +156,7 @@ class Player {
     return p;
   }
   private async startNatural(it: QItem, my: number) {
-    if (!supabase || !api.apiUrl || !(await supabase.auth.getSession()).data.session) throw fail('signed_out');
+    if (!api.apiUrl || !(await currentSession()).session) throw fail('signed_out');
     const n = await this.prepare(it);
     if (my !== this.token) return;
     n.my = my; n.i = 0; n.part = null; this.nat = n;

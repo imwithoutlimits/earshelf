@@ -8,7 +8,7 @@ import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
-import { supabase } from './supabase';
+import { supabase } from './api';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
@@ -46,8 +46,8 @@ const NAV: Array<{ id: View; label: string; Icon: ComponentType<{ size?: number 
 export default function App() {
   const { session, ready } = useSession();
   const account = session;
-  const accountName = (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ?? (account?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
-  const avatarUrl = (account?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (account?.user.user_metadata as { picture?: string } | undefined)?.picture;
+  const accountName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
+  const avatarUrl = account?.user.image ?? undefined;
   const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('earshelf-local-only') === '1');
   const sync = useSyncStatus();
   const plan = usePlan();

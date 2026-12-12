@@ -1,5 +1,5 @@
 import { mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
-import { supabase } from './api';
+import { api, currentSession } from './api';
 import { db, settingsChanged } from './db';
 
 /**
@@ -9,7 +9,6 @@ import { db, settingsChanged } from './db';
  * Everything is best effort: offline, nothing is lost, it is simply tried again the next time the app opens, comes back online or is brought to the front.
  */
 export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs'] as const;
-const PRODUCT = 'tapestry';
 let running = false, timer: ReturnType<typeof setTimeout> | null = null;
 
 async function localPrefs(): Promise<Map<string, LocalPref>> {
@@ -19,20 +18,18 @@ async function localPrefs(): Promise<Map<string, LocalPref>> {
 }
 
 export async function syncPrefs(): Promise<void> {
-  if (!supabase || running || !navigator.onLine) return;
+  if (running || !navigator.onLine) return;
   running = true;
   try {
-    const { data } = await supabase.auth.getSession();
-    const uid = data.session?.user.id;
-    if (!uid) return;
-    const cloud = await supabase.from('user_preferences').select('prefs').eq('user_id', uid).eq('product', PRODUCT).maybeSingle();
-    if (cloud.error) return;
-    const cloudPrefs = (cloud.data?.prefs as Record<string, unknown> | null | undefined) ?? null;
+    const { session } = await currentSession();
+    if (!session?.user?.id) return;
+    const { prefs: cloudPrefsRaw } = await api.apiGet<{ prefs: Record<string, unknown> | null }>('/v1/preferences');
+    const cloudPrefs = cloudPrefsRaw ?? null;
     // Take what is newer from the cloud (checked against the device right now, so a change made while loading is never undone).
     for (const a of prefsToApply(SYNCED_SETTINGS, await localPrefs(), cloudPrefs)) await db.settings.put({ key: a.key, value: a.value, updatedAt: a.updatedAt });
     // Send what is newer on this device.
     const merged = mergePrefsForPush(SYNCED_SETTINGS, await localPrefs(), cloudPrefs);
-    if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await supabase.from('user_preferences').upsert({ user_id: uid, product: PRODUCT, prefs: merged }, { onConflict: 'user_id,product' });
+    if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await api.apiPut('/v1/preferences', { prefs: merged });
   } catch { /* offline or not signed in: tried again later */ }
   finally { running = false; }
 }
@@ -44,7 +41,7 @@ export function startPrefsSync(): () => void {
   const visible = () => { if (document.visibilityState === 'visible') again(); };
   window.addEventListener('online', again);
   document.addEventListener('visibilitychange', visible);
-  const auth = supabase?.auth.onAuthStateChange((_e, session) => { if (session) again(); });
+  const authPoll = window.setInterval(again, 30_000);
   again();
-  return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', visible); auth?.data.subscription.unsubscribe(); settingsChanged.run = () => {}; if (timer) clearTimeout(timer); };
+  return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', visible); window.clearInterval(authPoll); settingsChanged.run = () => {}; if (timer) clearTimeout(timer); };
 }

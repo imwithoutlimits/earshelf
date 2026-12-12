@@ -1,18 +1,25 @@
-/**
- * Tapestry API Worker — auth routes + health.
- * Product data routes will be added in the next phase (D1 tapestry-db + R2 tapestry-media).
- */
 import { createAuth, type AuthEnv } from "./auth";
 
 export interface Env extends AuthEnv {
-  // Future: TAPESTRY_DB: D1Database;
-  // Future: MEDIA: R2Bucket;
+  TAPESTRY_DB?: D1Database;
+  MEDIA?: R2Bucket;
 }
 
-function corsHeaders(origin: string | null, allowed: string[]): HeadersInit {
-  const allow = origin && allowed.some((a) => origin === a || origin.endsWith(".pages.dev") || origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1"))
-    ? origin
-    : allowed[0];
+function corsHeaders(origin: string | null): HeadersInit {
+  const allowed = [
+    "https://tapestry-29h.pages.dev",
+    "https://tapestry.lehemnetwork.org",
+    "http://localhost:5174",
+    "http://localhost:4174",
+    "http://127.0.0.1:5174",
+  ];
+  const allow =
+    origin &&
+    (allowed.includes(origin) ||
+      origin.startsWith("http://localhost") ||
+      origin.startsWith("http://127.0.0.1"))
+      ? origin
+      : allowed[0];
   return {
     "Access-Control-Allow-Origin": allow ?? "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
@@ -22,36 +29,52 @@ function corsHeaders(origin: string | null, allowed: string[]): HeadersInit {
   };
 }
 
-const TRUSTED = [
-  "https://tapestry.pages.dev",
-  "https://tapestry.lehemnetwork.org",
-  "http://localhost:5174",
-  "http://localhost:4174",
-  "http://127.0.0.1:5174",
-];
-
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    _ctx: ExecutionContext
+  ): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
+    const cors = corsHeaders(origin);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders(origin, TRUSTED) });
+      return new Response(null, { status: 204, headers: cors });
     }
 
-    if (url.pathname === "/api/auth/ok" || url.pathname === "/health" || url.pathname === "/") {
+    if (
+      url.pathname === "/api/auth/ok" ||
+      url.pathname === "/health" ||
+      url.pathname === "/"
+    ) {
       return Response.json(
-        { ok: true, service: "tapestry-api", auth: "better-auth" },
-        { headers: corsHeaders(origin, TRUSTED) }
+        {
+          ok: true,
+          service: "tapestry-api",
+          auth: "better-auth",
+          path: url.pathname,
+        },
+        { headers: cors }
       );
     }
 
     if (url.pathname.startsWith("/api/auth")) {
+      if (!env.AUTH_DB || !env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
+        return Response.json(
+          { error: "misconfigured", message: "Worker secrets missing" },
+          { status: 500, headers: cors }
+        );
+      }
+
       const auth = createAuth(env);
       const response = await auth.handler(request);
       const headers = new Headers(response.headers);
-      const cors = corsHeaders(origin, TRUSTED);
-      for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
+
+      for (const [k, v] of Object.entries(cors)) {
+        headers.set(k, v as string);
+      }
+
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
@@ -59,9 +82,33 @@ export default {
       });
     }
 
+    if (url.pathname.startsWith("/v1/") && env.TAPESTRY_DB) {
+      try {
+        const { handleProductRoutes } = await import("./routes/product");
+        const auth = createAuth(env);
+        const product = await handleProductRoutes(
+          request,
+          env as any,
+          auth,
+          url,
+          cors
+        );
+
+        if (product) return product;
+      } catch (e) {
+        return Response.json(
+          {
+            error: "product_error",
+            message: e instanceof Error ? e.message : "error",
+          },
+          { status: 500, headers: cors }
+        );
+      }
+    }
+
     return Response.json(
-      { error: "not_found", message: "Route not found. Auth is at /api/auth/*" },
-      { status: 404, headers: corsHeaders(origin, TRUSTED) }
+      { error: "not_found", message: "Route not found. Auth: /api/auth/*" },
+      { status: 404, headers: cors }
     );
   },
 };

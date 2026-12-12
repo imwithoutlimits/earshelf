@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { X } from 'lucide-react';
 import { db } from '../db';
 import { launchAiResource, saveGeneratedCards } from '../aiResources';
-import { ApiError, apiPost } from '../supabase';
+import { ApiError, apiPost } from '../api';
 import { ensureDocumentSynced } from '../sync';
 import { askLibrary } from '../semantic';
 import { useUser } from '../auth';

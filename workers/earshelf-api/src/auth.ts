@@ -5,7 +5,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
-import { magicLink } from "better-auth/plugins";
+import { bearer, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
 import { schema } from "./schema";
 
@@ -51,6 +51,8 @@ export function createAuth(env: AuthEnv) {
       },
     },
     plugins: [
+      // Product API requests use the Better Auth session token as a Bearer token.
+      bearer(),
       magicLink({
         sendMagicLink: async ({ email, url }) => {
           if (!env.RESEND_API_KEY) {

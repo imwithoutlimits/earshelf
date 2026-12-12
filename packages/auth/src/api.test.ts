@@ -5,16 +5,38 @@ import { makeApi } from './api.ts';
 test('API client sends the user-scoped Gemini consent and defaults to no', async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map<string, string>();
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) } });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+    },
+  });
   const sent: { headers?: Headers } = {};
   try {
-    const api = makeApi({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'token', user: { id: 'user-123' } } } }) } }, apiUrl: 'https://api.example.test', appName: 'earshelf', fetchImpl: async (_input, init) => { sent.headers = new Headers(init?.headers); return new Response('{}', { status: 200 }); } });
+    const api = makeApi({
+      auth: {
+        getSession: async () => ({
+          data: {
+            session: { token: 'token', user: { id: 'user-123' } },
+            user: { id: 'user-123' },
+          },
+        }),
+      },
+      apiUrl: 'https://api.example.test',
+      appName: 'earshelf',
+      fetchImpl: async (_input, init) => {
+        sent.headers = new Headers(init?.headers);
+        return new Response('{}', { status: 200 });
+      },
+    });
     await api.apiPost('/v1/ai/summary', {});
     assert.equal(sent.headers?.get('x-ai-gemini-consent'), 'no');
     values.set('earshelf-gemini-consent:user-123', 'yes');
     await api.apiPost('/v1/ai/summary', {});
     assert.equal(sent.headers?.get('x-ai-gemini-consent'), 'yes');
   } finally {
-    if (previous) Object.defineProperty(globalThis, 'localStorage', previous); else delete (globalThis as { localStorage?: unknown }).localStorage;
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
 });

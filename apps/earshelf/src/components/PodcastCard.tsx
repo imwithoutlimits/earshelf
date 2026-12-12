@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Trash2 } from 'lucide-react';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { ApiError, apiGet, apiPost } from '../supabase';
+import { ApiError, apiGet, apiPost } from '../api';
 import { useUser } from '../auth';
 import { usePlan } from '../hooks';
 import { UpgradeNote } from './UpgradeNote';

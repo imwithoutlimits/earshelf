@@ -1,5 +1,5 @@
 import { db } from './db';
-import { api, supabase } from './api';
+import { api, currentSession } from './api';
 import { uid } from '@wells/offline';
 import { buildSummary, listenedDays, localDay, xpAward, isXpKind, DEFAULT_TARGET_DAYS, type XpKind, type Session } from '@wells/activity';
 import { getSetting } from './db';
@@ -42,8 +42,8 @@ export async function summary() {
 let flushing = false;
 /** Sends what happened on this device to the server when signed in and online. Safe to call any time; failures just try again later. */
 export async function flush() {
-  if (flushing || !supabase || !navigator.onLine || !api.apiUrl) return;
-  const session = (await supabase.auth.getSession()).data.session; if (!session) return;
+  if (flushing || !navigator.onLine || !api.apiUrl) return;
+  const { session } = await currentSession(); if (!session) return;
   flushing = true;
   try {
     for (const e of await db.events.where('synced').equals(0).toArray()) { await api.apiPost('/v1/tapestry/activity', { kind: e.kind, ref: e.ref || undefined, day: e.day, tz: tz() }); await db.events.update(e.id, { synced: 1 }); }
