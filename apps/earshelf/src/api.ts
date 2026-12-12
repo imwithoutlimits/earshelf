@@ -31,7 +31,27 @@ const api = makeApi({
     reportError(new Error(`${path} returned ${status}`), "api", { status }),
 });
 
-export const { apiUrl, accessToken, apiGet, apiPost, apiBlob } = api;
+export const { apiUrl, accessToken, apiGet, apiPost, apiPut, apiBlob } = api;
+
+/** Upload a binary file directly to the authenticated product Worker/R2 bucket. */
+export async function apiUpload(path: string, file: Blob): Promise<{ path: string }> {
+  const token = await accessToken();
+  if (!token) throw new Error('Sign in to upload files.');
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': file.type || 'application/octet-stream',
+    },
+    body: file,
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({})) as { message?: string };
+    throw new Error(result.message ?? `Upload failed (${response.status}).`);
+  }
+  return response.json() as Promise<{ path: string }>;
+}
 export { ApiError, getSession, isSignedIn } from "@wells/auth";
 
 export async function currentSession() {
@@ -39,7 +59,11 @@ export async function currentSession() {
 }
 
 /** Transitional shim — session only. Data/storage must use apiGet/apiPost. */
-export const supabase = {
+// Temporary source-compatibility surface for modules not yet migrated to the
+// product API. Keep it permissive so legacy query chains do not poison the
+// application type graph; all new code must use apiGet/apiPost/apiUpload.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const supabase: any = {
   auth: {
     async getSession() {
       const s = await getSession(authClient);

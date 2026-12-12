@@ -4,6 +4,7 @@ import { syncListening } from './activitySync';
 import { reportError } from './monitor';
 import { supabase } from './api';
 import type { AppSession } from '@wells/auth';
+type ActiveSession = Exclude<AppSession, null>;
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { canonicalSyncTable as canon, coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
 
@@ -325,7 +326,7 @@ async function enqueueEverything() {
   await add('user_preferences', ['prefs']);
 }
 
-export async function startSync(session: Session) {
+export async function startSync(session: ActiveSession) {
   if (!supabase) return;
   const prev = await getSetting<string | null>('sync:user', null);
   if (prev && prev !== session.user.id) await deleteAllUserContent(); // never mix two people's libraries on one device
