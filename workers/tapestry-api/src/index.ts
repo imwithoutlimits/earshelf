@@ -7,7 +7,7 @@ export interface Env extends AuthEnv {
 
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = [
-    "https://tapestry.pages.dev",
+    "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
     "http://localhost:5174",
     "http://localhost:4174",
@@ -16,7 +16,6 @@ function corsHeaders(origin: string | null): HeadersInit {
   const allow =
     origin &&
     (allowed.includes(origin) ||
-      origin.endsWith(".pages.dev") ||
       origin.startsWith("http://localhost") ||
       origin.startsWith("http://127.0.0.1"))
       ? origin
