@@ -16,7 +16,7 @@ export async function getSession(auth: AuthClient | null): Promise<SessionSnapsh
   if (!auth) return { session: null, userId: null, token: null };
   try {
     const { data } = await auth.getSession();
-    if (data.session && data.user) {
+    if (data?.session && data.user) {
       const token = (data.session as { token?: string }).token ?? null;
       const session: AppSession = {
         user: {

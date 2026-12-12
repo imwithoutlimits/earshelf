@@ -3,6 +3,7 @@
  * baseURL must point at the product Worker (earshelf-api or tapestry-api).
  */
 import { createAuthClient } from "better-auth/react";
+import { magicLinkClient } from "better-auth/client/plugins";
 
 export type AuthClient = ReturnType<typeof createAuthClient>;
 
@@ -10,6 +11,7 @@ export type AuthClient = ReturnType<typeof createAuthClient>;
 export function createAppAuthClient(baseURL: string) {
   return createAuthClient({
     baseURL: baseURL.replace(/\/$/, ""),
+    plugins: [magicLinkClient()],
     fetchOptions: {
       credentials: "include",
     },

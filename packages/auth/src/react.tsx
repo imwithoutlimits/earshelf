@@ -35,7 +35,7 @@ export function useSession(auth: AuthClient | null): { session: AppSession; read
       try {
         const { data } = await auth!.getSession();
         if (cancelled) return;
-        if (data.session && data.user) {
+        if (data?.session && data.user) {
           setSession({
             user: {
               id: data.user.id,

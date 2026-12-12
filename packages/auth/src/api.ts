@@ -39,8 +39,8 @@ export function makeApi(cfg: ApiConfig) {
     if (!cfg.auth) return { token: null, userId: null };
     try {
       const { data } = await cfg.auth.getSession();
-      const session = data.session;
-      const user = data.user ?? session?.user;
+      const session = data?.session ?? null;
+      const user = data?.user ?? session?.user;
       // Better Auth session token (used as Bearer for our API)
       const token = (session as { token?: string } | null)?.token ?? null;
       return { token, userId: user?.id ?? null };
