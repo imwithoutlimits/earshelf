@@ -1,0 +1,36 @@
+TAPESTRY BETTER AUTH / D1 CI FIX
+
+Scope
+- Tapestry only. No EarShelf source files are included or changed by this bundle.
+- Removes Tapestry app dependencies on the old Supabase-shaped auth/data shim in the affected flows.
+- Keeps the shared plan-store contract behind a Tapestry adapter that calls Better Auth and D1 Worker endpoints.
+
+Changes
+- App and SignIn now receive the actual Better Auth client.
+- Profile reads Better Auth name/image fields, updates the account name through Better Auth, and uploads/reads avatars through authenticated R2 endpoints.
+- Scripture translation listing, passage loading, offline Bible downloads and phrase search use public read-only Worker endpoints backed by D1.
+- Preference sync uses authenticated GET/PUT /v1/preferences and Better Auth session reads; it no longer uses Supabase table calls or onAuthStateChange.
+- Activity, audio, well drafting and passage UI session checks use currentSession().
+- The plan-store adapter reads D1 entitlements and trials through the Worker. Trial creation is idempotent and remains server-side.
+
+D1 action required
+- The existing Tapestry base schema is extended with the trials table.
+- Apply d1/migrations/0002_tapestry_trials.sql exactly once to the existing tapestry-db D1 database before deploying the updated Worker.
+- The SQL is additive and safe to run more than once because it uses CREATE TABLE IF NOT EXISTS.
+- d1/tapestry-db.sql includes the same table for fresh database creation.
+
+Worker / environment
+- Deploy workers/tapestry-api after applying the migration.
+- Ensure the Worker has TAPESTRY_DB and MEDIA bindings configured.
+- Ensure VITE_API_URL points to the deployed Tapestry product Worker. The new public Scripture routes are /v1/translations, /v1/verses and /v1/search/verses.
+- Avatar upload/download routes are authenticated: POST /v1/avatar and GET /v1/avatar.
+
+Validation performed in this environment
+- TypeScript transpile/syntax checks passed for all 14 changed TypeScript/TSX files.
+- SQLite validation passed for the updated Tapestry schema, additive trials migration, idempotent trial insertion, Scripture paging and phrase-search SQL.
+- Full npm typecheck and Vite build could not be run here: npm ci timed out, and offline install confirmed the required Better Auth package was not cached. Do not treat this as a green CI result.
+
+Not included
+- No EarShelf files are included.
+- No historical Supabase data backfill is performed.
+- This does not claim the entire Tapestry feature/API migration is complete; it addresses the reported Better Auth/type errors and the affected runtime calls.
