@@ -3,7 +3,7 @@ import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror'
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { AuthContext, useSession } from '@wells/auth';
-import { supabase } from './api';
+import { authClient } from './api';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { AmbientHost } from './views/ambient';
 import { db, getSetting, setSetting } from './db';
@@ -45,7 +45,7 @@ function Onboarding({ onDone }: { onDone: () => void }) {
 function BackLayer({ onClose }: { onClose: () => void }) { useBackLayer(true, () => withViewTransition(onClose)); return null; }
 
 export function App() {
-  const { session } = useSession(supabase); const [tab, setTab] = useState<Tab>('home'); const [stack, setStack] = useState<Overlay[]>([]); const [saving, setSaving] = useState<string[] | null>(null); const [newWell, setNewWell] = useState(false); const [toast, setToastMsg] = useState('');
+  const { session } = useSession(authClient); const [tab, setTab] = useState<Tab>('home'); const [stack, setStack] = useState<Overlay[]>([]); const [saving, setSaving] = useState<string[] | null>(null); const [newWell, setNewWell] = useState(false); const [toast, setToastMsg] = useState('');
   const theme = useLiveQuery(() => getSetting('theme', 'light'), [], readThemeMirror()); const onboarded = useLiveQuery(() => getSetting<boolean | null>('onboarded', null), [], undefined); const pl = usePlayer();
   const say = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); }, []);
   useEffect(() => { setToast(say); const f = () => void flush(); window.addEventListener('online', f); document.addEventListener('visibilitychange', f); void flush(); return () => { window.removeEventListener('online', f); document.removeEventListener('visibilitychange', f); }; }, [say, session]);

@@ -1,5 +1,5 @@
 import { db, getSetting, setSetting, type ItemRow, type WellRow } from './db';
-import { supabase } from './api';
+import { publicApiGet } from './api';
 import { BOOKS, STARTER_WELLS, estimateMinutes, formatReference, parseRefKey, refKey, refOf, verseCount, TRANSLATIONS, DEFAULT_TRANSLATION, type Ref, type StarterWell, type TranslationInfo } from '@wells/scripture';
 import { uid } from '@wells/offline';
 import { award } from './activity';
@@ -10,10 +10,10 @@ export const infoOf = (id: string): TranslationInfo => TRANSLATIONS.find((t) => 
 export async function getTranslation(): Promise<string> { const id = await getSetting<string>('translation', DEFAULT_TR); return TRANSLATIONS.some((t) => t.id === id) ? id : DEFAULT_TR; }
 /** Translations that are loaded and licensed on the server. The last answer is kept so this works offline. */
 export async function enabledTranslations(): Promise<string[]> {
-  if (supabase && navigator.onLine) {
+  if (navigator.onLine) {
     try {
-      const { data } = await supabase.from('translations').select('id');
-      const have = (data ?? []).map((r: { id: string }) => r.id);
+      const { translations } = await publicApiGet<{ translations: Array<{ id: string }> }>('/v1/translations');
+      const have = translations.map((r) => r.id);
       const ordered = TRANSLATIONS.map((t) => t.id).filter((id) => have.includes(id));
       if (ordered.length) { await setSetting('enabledTranslations', ordered); return ordered; }
     } catch { /* offline or not configured: use what was saved last time */ }
@@ -33,9 +33,9 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
   const local = (await db.verses.where('[tr+book+chapter]').equals([tr, ref.book.n, ref.chapter]).toArray()).filter(inRange).sort((a, b) => a.verse - b.verse);
   const need = ref.verseStart === undefined ? 1 : verseCount(ref);
   if (local.length >= need) return build(key, ref, local);
-  if (supabase && navigator.onLine) {
-    const { data } = await supabase.from('bible_verses').select('book,chapter,verse,text').eq('translation_id', tr).eq('book', ref.book.n).eq('chapter', ref.chapter).order('verse');
-    if (data?.length) { await db.verses.bulkPut(data.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr: tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text }))); return build(key, ref, data.filter(inRange)); }
+  if (navigator.onLine) {
+    const { verses } = await publicApiGet<{ verses: Array<{ book: number; chapter: number; verse: number; text: string }> }>(`/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`);
+    if (verses.length) { await db.verses.bulkPut(verses.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text }))); return build(key, ref, verses.filter(inRange)); }
   }
   return local.length ? build(key, ref, local) : null;
 }
@@ -43,13 +43,13 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
 export async function loadChapter(key: string): Promise<Passage | null> { const r = parseRefKey(key); return r ? loadPassage(`${r.book.code}.${r.chapter}`) : null; }
 export async function downloadBible(onProgress: (pct: number) => void, trId?: string): Promise<void> {
   const tr = trId ?? await getTranslation();
-  if (!supabase) throw new Error('Connect Tapestry to your account to download the Bible for offline use.');
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from('bible_verses').select('book,chapter,verse,text').eq('translation_id', tr).order('book').order('chapter').order('verse').range(from, from + 999);
-    if (error) throw error; if (!data.length) break;
-    await db.verses.bulkPut(data.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr: tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text })));
-    onProgress(Math.min(1, (from + data.length) / 31102));
-    if (data.length < 1000) break;
+  if (!navigator.onLine) throw new Error('Connect to the internet to download Scripture for offline use.');
+  for (let offset = 0; ; offset += 1000) {
+    const { verses } = await publicApiGet<{ verses: Array<{ book: number; chapter: number; verse: number; text: string }> }>(`/v1/verses?translation=${encodeURIComponent(tr)}&offset=${offset}&limit=1000`);
+    if (!verses.length) break;
+    await db.verses.bulkPut(verses.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text })));
+    onProgress(Math.min(1, (offset + verses.length) / 31102));
+    if (verses.length < 1000) break;
   }
   onProgress(1);
   await setSetting(`downloaded:${tr}`, true);
