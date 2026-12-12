@@ -1,6 +1,9 @@
-import { createAuth } from "./auth";
-import { handleProductRoutes } from "./routes/product";
-import type { ProductEnv } from "./db/client";
+import { createAuth, type AuthEnv } from "./auth";
+
+export interface Env extends AuthEnv {
+  TAPESTRY_DB?: D1Database;
+  MEDIA?: R2Bucket;
+}
 
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = [
@@ -28,7 +31,7 @@ function corsHeaders(origin: string | null): HeadersInit {
 }
 
 export default {
-  async fetch(request: Request, env: ProductEnv, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
     const cors = corsHeaders(origin);
@@ -39,12 +42,18 @@ export default {
 
     if (url.pathname === "/api/auth/ok" || url.pathname === "/health" || url.pathname === "/") {
       return Response.json(
-        { ok: true, service: "tapestry-api", auth: "better-auth", data: "d1+r2" },
+        { ok: true, service: "tapestry-api", auth: "better-auth", path: url.pathname },
         { headers: cors }
       );
     }
 
     if (url.pathname.startsWith("/api/auth")) {
+      if (!env.AUTH_DB || !env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
+        return Response.json(
+          { error: "misconfigured", message: "Worker secrets missing" },
+          { status: 500, headers: cors }
+        );
+      }
       const auth = createAuth(env);
       const response = await auth.handler(request);
       const headers = new Headers(response.headers);
@@ -56,12 +65,22 @@ export default {
       });
     }
 
-    const auth = createAuth(env);
-    const product = await handleProductRoutes(request, env, auth, url, cors);
-    if (product) return product;
+    if (url.pathname.startsWith("/v1/") && env.TAPESTRY_DB) {
+      try {
+        const { handleProductRoutes } = await import("./routes/product");
+        const auth = createAuth(env);
+        const product = await handleProductRoutes(request, env as any, auth, url, cors);
+        if (product) return product;
+      } catch (e) {
+        return Response.json(
+          { error: "product_error", message: e instanceof Error ? e.message : "error" },
+          { status: 500, headers: cors }
+        );
+      }
+    }
 
     return Response.json(
-      { error: "not_found", message: "Route not found." },
+      { error: "not_found", message: "Route not found. Auth: /api/auth/*" },
       { status: 404, headers: cors }
     );
   },

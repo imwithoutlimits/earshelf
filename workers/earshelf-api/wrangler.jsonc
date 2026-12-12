@@ -8,18 +8,7 @@
     {
       "binding": "AUTH_DB",
       "database_name": "shared-auth-db",
-      "database_id": "REPLACE_WITH_SHARED_AUTH_DB_ID"
-    },
-    {
-      "binding": "EARSHELF_DB",
-      "database_name": "earshelf-db",
-      "database_id": "REPLACE_WITH_EARSHELF_DB_ID"
-    }
-  ],
-  "r2_buckets": [
-    {
-      "binding": "MEDIA",
-      "bucket_name": "earshelf-media"
+      "database_id": "66dae0a8-6719-43ac-8245-1dd7e02716a7"
     }
   ]
 }

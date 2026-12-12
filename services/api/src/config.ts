@@ -39,7 +39,7 @@ export const config = {
   anonKey: e('SUPABASE_PUBLISHABLE_KEY') || e('SUPABASE_ANON_KEY'),
   serviceKey: e('SUPABASE_SECRET_KEY') || e('SUPABASE_SERVICE_ROLE_KEY'),
   allowedOrigins: list(e('ALLOWED_ORIGINS')),
-  ls: { secret: e('LEMON_SQUEEZY_SIGNING_SECRET'), plus: e('LS_VARIANT_EARSHELF_PLUS'), pro: e('LS_VARIANT_EARSHELF_PRO'), tapestryPlus: e('LS_VARIANT_TAPESTRY_PLUS'), tapestryPro: e('LS_VARIANT_TAPESTRY_PRO') },
+  ls: { secret: '', plus: '', pro: '', tapestryPlus: '', tapestryPro: '' }, // Lemon Squeezy removed — Creem only
   // Creem is the payment provider. Lemon Squeezy above is kept only so an old webhook does not break; new sales go through Creem.
   creem: { apiKey: e('CREEM_API_KEY'), webhookSecret: e('CREEM_WEBHOOK_SECRET'), testMode: e('CREEM_TEST_MODE') === 'true', products: creemProductMap(process.env) },
   // The owner(s) of the admin dashboard, by email. Everyone else on the team is added from the dashboard's Team page.
