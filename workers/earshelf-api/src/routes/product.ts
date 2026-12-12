@@ -191,6 +191,45 @@ export async function handleProductRoutes(
     return json({ ok: true }, 200, cors);
   }
 
+  // ── Private R2 media: every key is forcibly scoped to the authenticated user.
+  if (path === "/v1/files/upload" && request.method === "POST") {
+    if (!env.MEDIA) return json({ error: "storage_unavailable" }, 503, cors);
+    const requested = url.searchParams.get("key") ?? "";
+    const key = requested.replace(/^\/+/, "");
+    if (!key || key.length > 500 || key.split("/").some((part) => !part || part === "." || part === "..") || key.includes("\\")) return bad("Missing or invalid file key.");
+    const length = Number(request.headers.get("Content-Length") ?? 0);
+    if (length > 50 * 1024 * 1024) return bad("File exceeds the 50 MB upload limit.", 413);
+    const fullKey = `${uid}/${key}`;
+    const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
+    await env.MEDIA.put(fullKey, request.body, { httpMetadata: { contentType }, customMetadata: { ownerId: uid, product: "earshelf" } });
+    return json({ key }, 201, cors);
+  }
+
+  if (path === "/v1/files/download" && request.method === "GET") {
+    if (!env.MEDIA) return json({ error: "storage_unavailable" }, 503, cors);
+    const requested = url.searchParams.get("key") ?? "";
+    const key = requested.startsWith(`${uid}/`) ? requested : `${uid}/${requested.replace(/^\/+/, "")}`;
+    if (!requested || key.split("/").some((part) => part === "..")) return bad("Missing or invalid file key.");
+    const object = await env.MEDIA.get(key);
+    if (!object || object.customMetadata?.ownerId !== uid) return json({ error: "not_found" }, 404, cors);
+    const headers = new Headers(cors);
+    object.writeHttpMetadata(headers);
+    headers.set("ETag", object.httpEtag);
+    headers.set("Cache-Control", "private, no-store");
+    return new Response(object.body, { headers });
+  }
+
+  if (path === "/v1/files" && request.method === "DELETE") {
+    if (!env.MEDIA) return json({ error: "storage_unavailable" }, 503, cors);
+    const body = (await request.json()) as Json;
+    const requested = typeof body.key === "string" ? body.key : "";
+    const key = requested.startsWith(`${uid}/`) ? requested : `${uid}/${requested.replace(/^\/+/, "")}`;
+    if (!requested || key.split("/").some((part) => part === "..")) return bad("Missing or invalid file key.");
+    const object = await env.MEDIA.head(key);
+    if (object?.customMetadata?.ownerId === uid) await env.MEDIA.delete(key);
+    return json({ ok: true }, 200, cors);
+  }
+
   // ── Profile ──────────────────────────────────────────────
   if (path === "/v1/profile" && request.method === "GET") {
     const row = await db
@@ -221,28 +260,6 @@ export async function handleProductRoutes(
       .bind(uid, body.display_name ?? body.name ?? null)
       .run();
     return json({ ok: true }, 200, cors);
-  }
-
-  // ── R2 file upload (multipart or raw) ────────────────────
-  if (path === "/v1/files/upload" && request.method === "POST") {
-    const key = url.searchParams.get("key");
-    if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
-    const fullKey = `${uid}/${key.replace(/^\//, "")}`;
-    const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
-    await env.MEDIA.put(fullKey, request.body, {
-      httpMetadata: { contentType },
-    });
-    return json({ path: fullKey }, 200, cors);
-  }
-
-  if (path === "/v1/files/sign" && request.method === "GET") {
-    const key = url.searchParams.get("key");
-    if (!key) return bad("Missing key");
-    // R2 public URL pattern depends on how the bucket is exposed.
-    // For private buckets use a Worker-signed download route instead.
-    const object = await env.MEDIA.head(key.startsWith(uid) ? key : `${uid}/${key}`);
-    if (!object) return json({ error: "not_found" }, 404, cors);
-    return json({ key: object.key, size: object.size, etag: object.etag }, 200, cors);
   }
 
   // ── Research (list / create project) ─────────────────────
@@ -304,6 +321,34 @@ export async function handleProductRoutes(
       .run();
     return json({ id, join_code: code }, 200, cors);
   }
+
+  // Annotations use a strict allow-list; user_id and product always come from the session.
+  const annotation = path.match(/^\/v1\/(bookmarks|highlights|notes)$/);
+  if (annotation) {
+    const table = annotation[1] as "bookmarks" | "highlights" | "notes";
+    if (request.method === "GET") {
+      const itemType=url.searchParams.get("item_type"), itemId=url.searchParams.get("item_id");
+      const extra=itemType && itemId ? " AND item_type=? AND item_id=?" : "";
+      const stmt=db.prepare(`SELECT * FROM ${table} WHERE user_id=? AND product='earshelf' AND deleted_at IS NULL${extra} ORDER BY created_at DESC LIMIT 500`);
+      const {results}=await (itemType && itemId ? stmt.bind(uid,itemType,itemId) : stmt.bind(uid)).all(); return json({[table]:results ?? []},200,cors);
+    }
+    if (request.method === "POST") {
+      const b=(await request.json()) as Json; const id=typeof b.id === "string" ? b.id : crypto.randomUUID(); const type=String(b.item_type ?? "document").slice(0,40); const item=String(b.item_id ?? "").slice(0,160); if(!item) return bad("item_id is required.");
+      if(table==="bookmarks") await db.prepare(`INSERT INTO bookmarks(id,user_id,product,item_type,item_id,position_ms,label) VALUES(?,?,'earshelf',?,?,?,?) ON CONFLICT(id) DO UPDATE SET position_ms=excluded.position_ms,label=excluded.label,deleted_at=NULL WHERE bookmarks.user_id=excluded.user_id`).bind(id,uid,type,item,Number(b.position_ms ?? 0),String(b.label ?? "").slice(0,160)).run();
+      if(table==="highlights") await db.prepare(`INSERT INTO highlights(id,user_id,product,item_type,item_id,start_offset,end_offset,color,note) VALUES(?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET start_offset=excluded.start_offset,end_offset=excluded.end_offset,color=excluded.color,note=excluded.note,deleted_at=NULL WHERE highlights.user_id=excluded.user_id`).bind(id,uid,type,item,Number(b.start_offset ?? 0),Number(b.end_offset ?? 0),String(b.color ?? "yellow").slice(0,24),String(b.note ?? "").slice(0,2000)).run();
+      if(table==="notes") await db.prepare(`INSERT INTO notes(id,user_id,product,item_type,item_id,body) VALUES(?,?,'earshelf',?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated_at=datetime('now'),deleted_at=NULL WHERE notes.user_id=excluded.user_id`).bind(id,uid,type,item,String(b.body ?? "").slice(0,10000)).run();
+      return json({id},201,cors);
+    }
+    if(request.method==="DELETE") { const id=url.searchParams.get("id"); if(!id) return bad("id is required."); await db.prepare(`UPDATE ${table} SET deleted_at=datetime('now') WHERE id=? AND user_id=? AND product='earshelf'`).bind(id,uid).run(); return json({ok:true},200,cors); }
+  }
+
+  // Activity API normalizes the frontend's seconds to the D1 schema's minutes.
+  if(path==="/v1/activity" && request.method==="GET") { const from=url.searchParams.get("from") ?? "0000-01-01"; const {results}=await db.prepare("SELECT day,minutes,sessions FROM activity_days WHERE user_id=? AND product='earshelf' AND day>=? ORDER BY day").bind(uid,from).all(); return json({days:results ?? []},200,cors); }
+  if(path==="/v1/activity" && request.method==="POST") { const b=(await request.json()) as Json; const day=String(b.day ?? ""); const seconds=Number(b.seconds ?? 0); if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(seconds)||seconds<0||seconds>86400) return bad("Invalid activity day or duration."); await db.prepare(`INSERT INTO activity_days(user_id,product,day,minutes,sessions) VALUES(?,'earshelf',?,?,?) ON CONFLICT(user_id,product,day) DO UPDATE SET minutes=activity_days.minutes+excluded.minutes,sessions=activity_days.sessions+excluded.sessions`).bind(uid,day,seconds/60,Number(b.sessions ?? 1)).run(); return json({ok:true},200,cors); }
+
+  if(path==="/v1/playback" && request.method==="GET") { const {results}=await db.prepare("SELECT item_type,item_id,position_ms,duration_ms,updated_at FROM playback_progress WHERE user_id=? AND product='earshelf'").bind(uid).all(); return json({progress:results ?? []},200,cors); }
+  if(path==="/v1/well-items" && request.method==="GET") { const wellId=url.searchParams.get("well_id"); if(!wellId) return bad("well_id is required."); const {results}=await db.prepare("SELECT wi.* FROM well_items wi JOIN wells w ON w.id=wi.well_id WHERE wi.well_id=? AND wi.user_id=? AND w.user_id=? AND w.product='earshelf' AND wi.deleted_at IS NULL ORDER BY wi.position").bind(wellId,uid,uid).all(); return json({items:results ?? []},200,cors); }
+  if(path==="/v1/well-items" && request.method==="POST") { const b=(await request.json()) as Json; const wellId=String(b.well_id ?? ""); const own=await db.prepare("SELECT 1 AS ok FROM wells WHERE id=? AND user_id=? AND product='earshelf'").bind(wellId,uid).first(); if(!own) return json({error:"not_found"},404,cors); const id=typeof b.id==="string"?b.id:crypto.randomUUID(); await db.prepare("INSERT INTO well_items(id,well_id,user_id,item_type,item_id,position) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET position=excluded.position,deleted_at=NULL WHERE well_items.user_id=excluded.user_id").bind(id,wellId,uid,String(b.item_type ?? "document"),String(b.item_id ?? ""),Number(b.position ?? 0)).run(); return json({id},201,cors); }
 
   return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
 }
