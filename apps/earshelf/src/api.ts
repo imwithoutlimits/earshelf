@@ -33,6 +33,21 @@ const api = makeApi({
 
 export const { apiUrl, accessToken, apiGet, apiPost, apiPut, apiBlob } = api;
 
+/** Download a private R2 object through the authenticated product Worker. */
+export async function apiDownload(path: string): Promise<Blob> {
+  const token = await accessToken();
+  if (!token) throw new Error("Sign in to download files.");
+  const response = await fetch(`${API_URL}${path}`, {
+    method: "GET", credentials: "include",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({})) as { message?: string };
+    throw new Error(result.message ?? `Download failed (${response.status}).`);
+  }
+  return response.blob();
+}
+
 /** Upload a binary file directly to the authenticated product Worker/R2 bucket. */
 export async function apiUpload(path: string, file: Blob): Promise<{ path: string }> {
   const token = await accessToken();
@@ -61,7 +76,7 @@ export async function currentSession() {
 /** Transitional shim — session only. Data/storage must use apiGet/apiPost. */
 // Temporary source-compatibility surface for modules not yet migrated to the
 // product API. Keep it permissive so legacy query chains do not poison the
-// application type graph; all new code must use apiGet/apiPost/apiUpload.
+// application type graph; all new code must use apiGet/apiPost/apiPut/apiUpload/apiDownload.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const supabase: any = {
   auth: {
