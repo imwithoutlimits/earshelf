@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import AppSession from @wells/auth
 import { db, deleteAllUserContent, getSetting, setSetting, type AnnotationRecord, type DocRecord } from './db';
 import { syncListening } from './activitySync';
 import { reportError } from './monitor';
-import { supabase } from './supabase';
+import { supabase } from './api';
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { canonicalSyncTable as canon, coalesceOutbox, makePullTable, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
 
