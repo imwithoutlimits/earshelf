@@ -9,7 +9,7 @@
     {
       "binding": "AUTH_DB",
       "database_name": "shared-auth-db",
-      "database_id": "66dae0a8-6719-43ac-...." // REPLACE with full ID from Cloudflare dashboard → D1 → shared-auth-db
+      "database_id": "66dae0a8-6719-43ac-8245-1dd7e02716a7" // REPLACE with full ID from Cloudflare dashboard → D1 → shared-auth-db
     }
   ],
   // Uncomment when product data phase starts:
