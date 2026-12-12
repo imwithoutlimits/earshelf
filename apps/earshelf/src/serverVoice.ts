@@ -3,7 +3,7 @@ import { audioCacheKey, bufferTargetSeconds, chunkIndexFor, estimateSeconds, pla
 import type { ChunkRange, NarrationOverrides, Utterance } from '@wells/core';
 import type { AudioChunk } from '@wells/audio-player';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { apiGet, apiPost, apiUrl, supabase } from './supabase';
+import { apiGet, apiPost, apiUrl, supabase } from './api';
 import { db, getSetting, type DocRecord } from './db';
 import { ensureDocumentSynced } from './sync';
 import { currentPlan, player } from './hooks';
