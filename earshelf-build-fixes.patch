@@ -1,0 +1,35 @@
+diff --git a/packages/auth/src/client.ts b/packages/auth/src/client.ts
+--- a/packages/auth/src/client.ts
++++ b/packages/auth/src/client.ts
+@@ -8,7 +8,7 @@
+ import { magicLinkClient } from "better-auth/client/plugins";
+ 
+-export type AuthClient = ReturnType<typeof createAuthClient>;
+-
+ /** Create the auth client for one product. Call once at app startup. */
+ export function createAppAuthClient(baseURL: string) {
+   return createAuthClient({
+@@ -20,6 +20,9 @@ export function createAppAuthClient(baseURL: string) {
+   });
+ }
+ 
++// Infer the client type from the configured factory so plugin methods such as
++// signIn.magicLink remain available to consumers of AuthClient.
++export type AuthClient = ReturnType<typeof createAppAuthClient>;
++
+ /** @deprecated — will throw if any code still tries to create a Supabase client. */
+ export function createSupabase(_url?: string, _key?: string): never {
+   throw new Error(
+     "[auth] createSupabase has been removed. Use createAppAuthClient(VITE_API_URL) and getSession(authClient)."
+   );
+ }
+diff --git a/apps/earshelf/src/views/Settings.tsx b/apps/earshelf/src/views/Settings.tsx
+--- a/apps/earshelf/src/views/Settings.tsx
++++ b/apps/earshelf/src/views/Settings.tsx
+@@ -34,7 +34,7 @@ import { VaultsCard } from '../components/VaultsCard';
+ import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
+ import { useUser } from '../auth';
+-import { ApiError, apiPost, apiUrl, supabase } from '../supabase';
++import { ApiError, apiPost, apiUrl, supabase } from '../api';
+ import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
+ import { openBillingPortal, planStore } from '../billing';
