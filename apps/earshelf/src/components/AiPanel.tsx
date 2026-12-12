@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Copy, Square, Volume2 } from 'lucide-react';
-import { ApiError, apiPost } from '../supabase';
+import { ApiError, apiPost } from '../api';
 import { saveGeneratedCards, launchAiResource } from '../aiResources';
 import { ensureDocumentSynced } from '../sync';
 import { useUser } from '../auth';
