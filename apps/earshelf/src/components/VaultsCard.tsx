@@ -13,7 +13,7 @@ const api = { get: apiGet, post: apiPost } as const;
 export function VaultsCard() {
   const plan = usePlan(); const user = useUser(); const pro = hasFeature(plan, 'shared_vaults');
   const [open, setOpen] = useState(false);
-  const meta = user?.user.user_metadata as { full_name?: string; name?: string } | undefined;
+  const displayName = user?.user.name ?? user?.user.email?.split('@')[0];
   const kinds: VaultKindOption[] = [
     { id: 'partner', label: 'Partner', hint: 'Two people sharing articles and notes.', allowed: pro, needs: 'Pro' },
     { id: 'group', label: 'Book club or study group', hint: 'Up to 25 people sharing articles and notes.', allowed: pro, needs: 'Pro' },
@@ -27,7 +27,7 @@ export function VaultsCard() {
       {open && (
         <Sheet label="Shared vaults" onClose={() => setOpen(false)}>
           <h2 className="sub">Shared vaults</h2>
-          <VaultsPanel product="earshelf" api={api} kinds={kinds} signedIn={!!user} displayName={meta?.full_name ?? meta?.name} onUpgrade={() => { setOpen(false); openPlans(); }}
+          <VaultsPanel product="earshelf" api={api} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { setOpen(false); openPlans(); }}
             renderItem={(it) => <VaultItem item={it} />}
             renderAdd={({ vaultId, reload }) => <AddToVault vaultId={vaultId} reload={reload} />} />
         </Sheet>
