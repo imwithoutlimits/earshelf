@@ -30,7 +30,7 @@ export function createAuth(env: AuthEnv) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     trustedOrigins: [
-      "https://tapestry.pages.dev",
+      "https://tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
       "http://localhost:5174",
       "http://localhost:4174",
