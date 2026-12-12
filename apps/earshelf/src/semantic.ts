@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ApiError, apiPost } from './supabase';
+import { ApiError, apiPost } from './api';
 import { db, getSetting, setSetting } from './db';
 import { ensureDocumentSynced } from './sync';
 import { reportError } from './monitor';
