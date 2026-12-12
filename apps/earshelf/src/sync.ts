@@ -168,7 +168,7 @@ export async function push() {
 
 function fromRemote<T>(row: Row): T {
   const stored = row.sync_data ? json<Row>(JSON.parse(row.sync_data)) : {};
-  const merged = { ...stored, ...row, sync_data: undefined };
+  const merged: Row = { ...stored, ...row, sync_data: undefined };
   if (typeof merged.smart_rule === 'string') { try { merged.smart_rule = JSON.parse(merged.smart_rule); } catch { /* preserve legacy value */ } }
   if (typeof merged.tags === 'string') { try { merged.tags = JSON.parse(merged.tags); } catch { merged.tags = []; } }
   return merged as T;
