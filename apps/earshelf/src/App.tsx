@@ -8,7 +8,7 @@ import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
-import { supabase } from './supabase';
+import { supabase } from './api';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
