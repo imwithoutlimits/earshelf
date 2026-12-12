@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS documents (
   last_played_at TEXT,
   deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
 CREATE INDEX IF NOT EXISTS idx_documents_user_status ON documents(user_id, status);
@@ -148,6 +149,9 @@ CREATE TABLE IF NOT EXISTS document_pronunciations (
   ipa TEXT,
   respelling TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT,
+  sync_data TEXT,
   UNIQUE(document_id, user_id, word)
 );
 
@@ -162,7 +166,8 @@ CREATE TABLE IF NOT EXISTS wells (
   voice_id TEXT,
   deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_wells_user ON wells(user_id);
 
@@ -174,7 +179,9 @@ CREATE TABLE IF NOT EXISTS well_items (
   item_id TEXT NOT NULL,
   position INTEGER NOT NULL DEFAULT 0,
   deleted_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT
 );
 
 -- Playback & annotations
@@ -186,6 +193,7 @@ CREATE TABLE IF NOT EXISTS playback_progress (
   position_ms INTEGER NOT NULL DEFAULT 0,
   duration_ms INTEGER,
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT,
   PRIMARY KEY (user_id, product, item_type, item_id)
 );
 
@@ -198,7 +206,9 @@ CREATE TABLE IF NOT EXISTS bookmarks (
   position_ms INTEGER,
   label TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT
 );
 
 CREATE TABLE IF NOT EXISTS highlights (
@@ -212,7 +222,9 @@ CREATE TABLE IF NOT EXISTS highlights (
   color TEXT,
   note TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sync_data TEXT
 );
 
 CREATE TABLE IF NOT EXISTS notes (
@@ -224,7 +236,8 @@ CREATE TABLE IF NOT EXISTS notes (
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  sync_data TEXT
 );
 
 CREATE TABLE IF NOT EXISTS review_cards (
@@ -240,7 +253,9 @@ CREATE TABLE IF NOT EXISTS review_cards (
   interval_days INTEGER,
   reps INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT,
+  sync_data TEXT
 );
 
 -- Activity
@@ -433,3 +448,14 @@ CREATE TABLE IF NOT EXISTS admin_user_seen (
   last_seen_at TEXT NOT NULL,
   PRIMARY KEY (user_id, product)
 );
+
+-- Offline sync indexes
+CREATE INDEX IF NOT EXISTS idx_documents_sync ON documents(user_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_wells_sync ON wells(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_well_items_sync ON well_items(user_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_playback_sync ON playback_progress(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_sync ON bookmarks(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_highlights_sync ON highlights(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_notes_sync ON notes(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_review_cards_sync ON review_cards(user_id, product, updated_at);
+CREATE INDEX IF NOT EXISTS idx_pronunciations_sync ON document_pronunciations(user_id, updated_at);
