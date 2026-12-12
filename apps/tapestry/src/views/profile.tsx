@@ -5,7 +5,7 @@ import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
 import { TRANSLATIONS } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
-import { api, supabase } from '../api';
+import { api, apiDownload, apiUpload, authClient } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
 import { Seg } from '../ui';
@@ -35,8 +35,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const [billNote, setBillNote] = useState('');
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
-  const [profileEmail, setProfileEmail] = useState('');
-  const [profilePassword, setProfilePassword] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [together, setTogether] = useState(false);
   const [togetherKey, setTogetherKey] = useState(0);
@@ -96,39 +95,42 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const downloaded = useLiveQuery(() => getSetting(`downloaded:${tr.id}`, false), [tr.id], false);
 
   const email = user?.user.email ?? '';
-  const displayName =
-    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.full_name ??
-    (user?.user.user_metadata as { full_name?: string; name?: string } | undefined)?.name ??
-    (email.includes('@') ? email.split('@')[0] : 'Reader');
+  const displayName = user?.user.name ?? (email.includes('@') ? email.split('@')[0] : 'Reader');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'T';
-  const avatarUrl = (user?.user.user_metadata as { avatar_url?: string; picture?: string } | undefined)?.avatar_url ?? (user?.user.user_metadata as { picture?: string } | undefined)?.picture;
+
+  useEffect(() => {
+    let live = true;
+    let objectUrl: string | null = null;
+    if (user) {
+      void apiDownload('/v1/avatar').then((blob) => {
+        if (!live) return;
+        objectUrl = URL.createObjectURL(blob);
+        setAvatarUrl(objectUrl);
+      }).catch(() => { if (live) setAvatarUrl(user.user.image ?? null); });
+    } else setAvatarUrl(null);
+    return () => { live = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [user?.user.id, user?.user.image]);
+
   const saveProfile = async () => {
-    if (!supabase || !user) return;
+    if (!user) return;
     setProfileBusy(true); setMsg('');
     try {
-      const updates: { data?: Record<string, unknown>; email?: string; password?: string } = { data: { full_name: profileName.trim(), name: profileName.trim() } };
-      if (profileEmail.trim() && profileEmail.trim() !== user.user.email) updates.email = profileEmail.trim();
-      if (profilePassword.trim()) updates.password = profilePassword;
-      const { error } = await supabase.auth.updateUser(updates);
-      if (error) throw error;
-      setProfilePassword(''); setEditingProfile(false);
-      setMsg(updates.email ? 'Profile saved. Check your new email for a confirmation link.' : 'Profile updated.');
+      const { error } = await authClient.updateUser({ name: profileName.trim() });
+      if (error) throw new Error(error.message ?? 'Could not update your profile.');
+      setEditingProfile(false);
+      setMsg('Profile updated.');
     } catch (error) { setMsg(error instanceof Error ? error.message : 'Could not update your profile.'); }
     finally { setProfileBusy(false); }
   };
   const uploadAvatar = async (file?: File) => {
-    if (!file || !supabase || !user) return;
+    if (!file || !user) return;
     setProfileBusy(true); setMsg('');
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const path = `${user.user.id}/avatar.${ext}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
-      if (uploadError) throw uploadError;
-      const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-      const { error } = await supabase.auth.updateUser({ data: { avatar_url: data.publicUrl } });
-      if (error) throw error;
+      await apiUpload('/v1/avatar', file);
+      const blob = await apiDownload('/v1/avatar');
+      setAvatarUrl(URL.createObjectURL(blob));
       setMsg('Profile photo updated.');
-    } catch (error) { setMsg(error instanceof Error ? `${error.message} Check the Supabase avatars bucket and upload policies.` : 'Could not upload your profile photo.'); }
+    } catch (error) { setMsg(error instanceof Error ? error.message : 'Could not upload your profile photo.'); }
     finally { setProfileBusy(false); }
   };
   const planName = String(planInfo?.paidPlan ?? planInfo?.plan ?? 'free').toUpperCase();
@@ -143,7 +145,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
             <label className="tapestry-profile-avatar" title={user ? 'Change profile photo' : undefined}>
               {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
-              {supabase && user && <><span className="tapestry-avatar-camera"><Camera size={11} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+              {authClient && user && <><span className="tapestry-avatar-camera"><Camera size={11} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
             </label>
             <div style={{ minWidth: 0 }}>
               <div className="row" style={{ gap: 8 }}>
@@ -171,15 +173,13 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           </div>
         </div>
 
-        {supabase && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+        {authClient && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         {editingProfile && <div className="stack tapestry-profile-form">
           <label className="field-sm">Full name<input className="input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label>
-          <label className="field-sm">Email address<input className="input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label>
-          <label className="field-sm">New password<input className="input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label>
           <button className="btn primary" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
         </div>}
         <div className="row" style={{ flexWrap: 'wrap', marginTop: 4, justifyContent: 'center' }}>
-          {!user && supabase && (
+          {!user && authClient && (
             <button type="button" className="btn primary" onClick={() => setSignIn(true)}>
               Sign in or create an account
             </button>
@@ -189,7 +189,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           </button>
         </div>
 
-        {!user && !supabase && (
+        {!user && !authClient && (
           <p className="sm mut">Account sign-in is not connected on this copy of the app.</p>
         )}
       </div>
@@ -340,13 +340,13 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </p>
       )}
 
-      {supabase && user && (
+      {authClient && user && (
         <div style={{ marginTop: 14 }}>
           <button
             type="button"
             className="btn"
             style={{ width: '100%' }}
-            onClick={() => void supabase?.auth.signOut()}
+            onClick={() => void authClient.signOut()}
           >
             Sign out
           </button>
@@ -499,7 +499,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
               {downloaded ? ' (the whole Bible)' : ''}. Passages you read are kept automatically.
             </p>
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              {supabase && (
+              {authClient && (
                 <button
                   type="button"
                   className="btn"
@@ -622,10 +622,10 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </Sheet>
       )}
 
-      {signIn && supabase && (
+      {signIn && authClient && (
         <Sheet label="Sign in" onClose={() => setSignIn(false)}>
           <SignIn
-            supabase={supabase}
+            auth={authClient}
             brand="tapestry"
             blurb="Find the passages you need, gather them into wells, and come back to them. New accounts get 7 days of Pro, free."
             onSkip={() => setSignIn(false)}

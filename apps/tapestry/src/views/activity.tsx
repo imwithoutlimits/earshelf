@@ -4,7 +4,7 @@ import { BADGES, analytics, dayIndex, localDay, type ProductActivityEvent } from
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { JOURNEYS, journeyById, readJourneys } from '@wells/scripture';
 import { usePlan } from '../billing';
-import { api, supabase } from '../api';
+import { api, currentSession } from '../api';
 import { flush, summary, today } from '../activity';
 import { syncPrefs } from '../sync';
 import { setSetting, db } from '../db';
@@ -85,7 +85,7 @@ export function Activity() {
       if (typeof navigator !== 'undefined' && !navigator.onLine) { if (live) { setRemoteLoading(false); setRemoteError('Offline — showing activity saved on this device.'); } return; }
       running = true;
       try {
-        const session = supabase ? (await supabase.auth.getSession()).data.session : null;
+        const { session } = await currentSession();
         if (!session) { if (live) { setRemoteLoading(false); setRemoteError('Sign in to bring activity from your other devices into this timeline.'); } return; }
         await syncPrefs();
         await flush();

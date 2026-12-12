@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHIP_TO_WELL, LINK_LABEL, STARTER_WELLS, TOPIC_CHIPS, BOOKS, classifyQuery, formatReference, parseRefKey, refKey, wellsForText, type Link } from '@wells/scripture';
-import { api, supabase } from '../api';
+import { api, publicApiGet, currentSession } from '../api';
 import { getSetting, setSetting } from '../db';
 import { createWell, loadPassage, searchLocal, getTranslation, type Passage } from '../data';
 import { useTranslation } from '../tr';
@@ -17,11 +17,14 @@ export async function run(q: string): Promise<Result> {
   if (c.kind === 'book') { const b = BOOKS.find((x) => x.name.toLowerCase() === c.text.toLowerCase() || x.code.toLowerCase() === c.text.toLowerCase()) ?? BOOKS.find((x) => x.name.toLowerCase().startsWith(c.text.toLowerCase())); return { kind: 'book', label: b ? `${b.name} has ${b.chapters} chapters` : '', hits: [], chapters: b ? { code: b.code, n: b.chapters } : undefined }; }
   if (c.kind === 'phrase') {
     let keys = await searchLocal(c.text);
-    if (!keys.length && supabase) { const { data } = await supabase.rpc('search_verses', { p_translation: await getTranslation(), p_query: c.text, p_limit: 20 }); keys = (data ?? []).map((r: { book: number; chapter: number; verse: number }) => `${BOOKS[r.book - 1].code}.${r.chapter}.${r.verse}`); }
+    if (!keys.length && navigator.onLine) {
+      const { verses } = await publicApiGet<{ verses: Array<{ book: number; chapter: number; verse: number }> }>(`/v1/search/verses?translation=${encodeURIComponent(await getTranslation())}&q=${encodeURIComponent(c.text)}&limit=20`);
+      keys = verses.map((r) => `${BOOKS[r.book - 1].code}.${r.chapter}.${r.verse}`);
+    }
     if (keys.length) return { kind: 'phrase', label: 'Exact matches', hits: keys.map((key) => ({ key })) };
   }
   // Feelings and situations: curated wells first (works offline and without AI), AI ordering when the account allows it.
-  if (supabase && api.apiUrl && (await supabase.auth.getSession()).data.session) {
+  if (api.apiUrl && (await currentSession()).session) {
     try { const r = await api.apiPost<{ source: string; label: string; items: Array<{ ref: string; link: Link; reason?: string; note?: string }>; wells: Array<{ name: string }> }>('/v1/tapestry/recommend', { query: q }); if (r.items.length) return { kind: 'discover', label: r.label, wellName: r.wells[0]?.name, hits: r.items.map((i) => ({ key: i.ref, link: i.link, reason: i.reason, note: i.note })) }; } catch { /* use the on-device version */ }
   }
   const hit = wellsForText(c.text)[0]; const w = STARTER_WELLS.find((x) => x.id === hit?.wellId);
