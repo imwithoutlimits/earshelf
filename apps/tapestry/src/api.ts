@@ -1,7 +1,7 @@
 import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
 
 // Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
-const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.workers.dev";
+const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev/";
 
 export const API_BASE_URL = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
