@@ -12,9 +12,13 @@ export interface AuthClientSession {
   } | null;
 }
 
+/** Structural subset of the official Better Auth React client.
+ * Better Auth versions differ in whether getSession resolves to a direct
+ * session payload, a { data } wrapper, or null; keep this boundary version-safe.
+ */
 export interface BetterAuthLikeClient {
-  getSession: (...args: any[]) => Promise<{ data: AuthClientSession | null; error?: any }>;
-  signOut: (...args: any[]) => Promise<any>;
+  getSession: (...args: any[]) => Promise<unknown>;
+  signOut: (...args: any[]) => Promise<unknown>;
 }
 
 export function resolveApiBaseUrl(explicitUrl?: string, defaultProdUrl?: string): string {
@@ -54,9 +58,12 @@ export async function getAuthBearerToken(client: Pick<BetterAuthLikeClient, "get
       if (stored) return stored;
     }
     const result = await client.getSession();
-    const data = (result as any)?.data;
-    const session = data?.session ?? (result as any)?.session;
-    const token = session?.token ?? data?.token ?? (result as any)?.token;
+    const payload = result && typeof result === "object" ? result as any : null;
+    // Better Auth getSession is a direct { user, session } result in current
+    // clients; retain support for older { data: { user, session } } wrappers.
+    const data = payload?.data && typeof payload.data === "object" ? payload.data : null;
+    const session = payload?.session ?? data?.session ?? payload?.data?.data?.session ?? null;
+    const token = session?.token ?? data?.token ?? payload?.token ?? null;
     return typeof token === "string" && token.length > 0 ? token : null;
   } catch {
     return null;
