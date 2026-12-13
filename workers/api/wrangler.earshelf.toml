@@ -1,0 +1,25 @@
+name = "earshelf-api"
+main = "src/index.ts"
+compatibility_date = "2026-08-04"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_BRAND = "earshelf"
+BETTER_AUTH_URL = "https://earshelf-api.workers.dev"
+TRUSTED_ORIGINS = "https://earshelf.pages.dev,https://tapestry.pages.dev,http://localhost:5173"
+KOKORO_TTS_URL = "https://tts.yourdomain.com"
+R2_PUBLIC_BASE_URL = "https://media.earshelf.yourdomain.com"
+
+[[d1_databases]]
+binding = "AUTH_DB"
+database_name = "shared-auth-db"
+database_id = "REPLACE_WITH_SHARED_AUTH_D1_ID"
+
+[[d1_databases]]
+binding = "APP_DB"
+database_name = "earshelf-db"
+database_id = "REPLACE_WITH_EARSHELF_D1_ID"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "earshelf-media"

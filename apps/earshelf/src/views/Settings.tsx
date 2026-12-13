@@ -42,7 +42,7 @@ import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
-import { ApiError, apiPost, apiPut, apiUrl, apiUpload, authClient, supabase } from '../api';
+import { API_BASE_URL, ApiError, apiPost, apiPut, apiUpload, authClient, signOutUser, supabase } from '../api';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
 import {
@@ -172,7 +172,7 @@ export function Settings() {
     player.pause();
     stopSync();
     await deleteAllUserContent();
-    await supabase.auth.signOut();
+    await signOutUser();
     location.reload();
   };
 
@@ -180,7 +180,7 @@ export function Settings() {
     setBusy(true);
     setNote(null);
     try {
-      if (user && apiUrl) await apiPost('/v1/account/delete-content', {});
+      if (user) await apiPost('/v1/account/delete-content', {});
       player.pause();
       stopSync();
       await deleteAllUserContent();
@@ -223,7 +223,7 @@ export function Settings() {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
       const key = `avatars/avatar.${ext}`;
       await apiUpload(`/v1/files/upload?key=${encodeURIComponent(key)}`, file);
-      const image = `${apiUrl}/v1/files/download?key=${encodeURIComponent(key)}`;
+      const image = `${API_BASE_URL}/v1/files/download?key=${encodeURIComponent(key)}`;
       const result = await authClient.updateUser({ image });
       if (result.error) throw new Error(result.error.message);
       setNote('Profile photo updated.');
