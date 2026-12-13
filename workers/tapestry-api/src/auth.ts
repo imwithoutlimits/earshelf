@@ -49,7 +49,7 @@ export function createAuth(env: AuthEnv) {
       },
     },
     plugins: [
-      // Allows the Coolify API to validate the session token without relying on third-party cookies.
+      // Enables the Coolify API to validate Tapestry Better Auth sessions using bearer tokens.
       bearer(),
       magicLink({
         sendMagicLink: async ({ email, url }) => {
