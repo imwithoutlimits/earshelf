@@ -228,7 +228,7 @@ export async function signOutUser() {
 
 export const tapestryApi = {
   API_BASE_URL,
-  apiUrl,
+  apiUrl: API_BASE_URL,
   apiGet,
   publicApiGet,
   apiPost,
