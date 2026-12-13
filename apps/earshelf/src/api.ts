@@ -1,7 +1,7 @@
 import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
 
 // Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
-const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.workers.dev";
+const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev/";
 
 export const API_BASE_URL = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
