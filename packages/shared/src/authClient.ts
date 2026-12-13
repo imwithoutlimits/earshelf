@@ -33,6 +33,42 @@ export interface BetterAuthLikeClient {
   useSession?: () => { data: AuthClientSession | null; isPending: boolean; error: any };
 }
 
+export interface AuthClientSession {
+  user?: {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+  } | null;
+  session?: {
+    id: string;
+    expiresAt?: string | number | Date;
+    token?: string;
+  } | null;
+}
+
+export interface BetterAuthLikeClient {
+  baseURL: string;
+  basePath: string;
+  signIn: {
+    email: (params: { email: string; password: string; callbackURL?: string }) => Promise<any>;
+    social?: (params: { provider: "google" | string; callbackURL?: string }) => Promise<any>;
+  };
+  signUp: {
+    email: (params: {
+      email: string;
+      password: string;
+      name: string;
+      callbackURL?: string;
+      signup_source?: string;
+    }) => Promise<any>;
+  };
+  signOut: (params?: Record<string, any>) => Promise<any>;
+  updateUser: (params: { name?: string; image?: string | null; [key: string]: any }) => Promise<any>;
+  getSession: () => Promise<{ data: AuthClientSession | null; error: any }>;
+  useSession?: () => { data: AuthClientSession | null; isPending: boolean; error: any };
+}
+
 export function resolveApiBaseUrl(explicitUrl?: string, defaultProdUrl?: string): string {
   const envUrl =
     explicitUrl ||
@@ -113,6 +149,11 @@ export function buildAuthClient(baseURL: string): BetterAuthLikeClient {
       authRequest("/sign-out", {
         method: "POST",
         body: JSON.stringify(params || {}),
+      }),
+    updateUser: (params) =>
+      authRequest("/update-user", {
+        method: "POST",
+        body: JSON.stringify(params),
       }),
     getSession: () => authRequest("/get-session", { method: "GET" }),
   };
