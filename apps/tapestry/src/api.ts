@@ -21,8 +21,6 @@ export const authClient: any = (() => {
   }
 })();
 
-export const supabase: any = null;
-
 export class ApiError extends Error {
   status: number;
   code: string;
