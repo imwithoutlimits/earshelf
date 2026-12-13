@@ -1,7 +1,7 @@
 import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
+import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
 
-// Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
-const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev/";
+const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.workers.dev";
 
 export const API_BASE_URL = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
@@ -58,6 +58,7 @@ export const earshelfApi = {
 
   narrateText: async (params: {
     text: string;
+    provider?: TtsProvider; // "kokoro" OR "deepgram"
     title?: string;
     voice?: string;
     speed?: number;
@@ -68,6 +69,7 @@ export const earshelfApi = {
     const res = await apiFetch<{
       ok: boolean;
       cached: boolean;
+      provider: TtsProvider;
       r2Key: string;
       audioUrl: string;
       voice: string;
@@ -77,11 +79,11 @@ export const earshelfApi = {
       method: "POST",
       body: JSON.stringify({
         ...params,
+        provider: params.provider || "kokoro",
         saveToLibrary: params.saveToLibrary ?? true,
       }),
     });
 
-    // Ensure relative proxy paths resolve cleanly against the Worker URL
     const resolvedAudioUrl = res.audioUrl.startsWith("http")
       ? res.audioUrl
       : `${API_BASE_URL}${res.audioUrl.startsWith("/") ? "" : "/"}${res.audioUrl}`;
