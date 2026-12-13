@@ -35,6 +35,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Returns the current Better Auth session for sync/push feature gates. */
+export async function currentSession() {
+  try {
+    const result = await authClient.getSession();
+    return result?.data ?? (result as any)?.session ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
