@@ -8,19 +8,21 @@ export const API_BASE_URL = resolveApiBaseUrl(
   DEFAULT_EARSHELF_WORKER_URL
 );
 
-export const authClient = buildAuthClient(API_BASE_URL);
+export const authClient: any = buildAuthClient(API_BASE_URL);
 
 // Supabase is being retired in favor of Cloudflare D1/R2/Better Auth; kept null so legacy references typecheck safely
 export const supabase: any = null;
 
 export class ApiError extends Error {
   status: number;
+  code: string;
   data: any;
 
-  constructor(message: string, status = 500, data: any = null) {
+  constructor(message: string, status = 500, data: any = null, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code || (data && typeof data === "object" && data.code) || `HTTP_${status}`;
     this.data = data;
   }
 }
@@ -66,7 +68,8 @@ async function rawApiFetch<T = any>(path: string, init: RequestInit = {}): Promi
       (data && typeof data === "object" && (data.error || data.message)) ||
       (typeof data === "string" && data) ||
       `Request failed (${res.status}) for ${path}`;
-    throw new ApiError(msg, res.status, data);
+    const errCode = (data && typeof data === "object" && data.code) || undefined;
+    throw new ApiError(msg, res.status, data, errCode);
   }
 
   return data as T;
@@ -129,9 +132,10 @@ export async function apiUpload<T = any>(
     payload = formDataOrFile;
   } else {
     payload = new FormData();
+    const blobPart = formDataOrFile as Blob;
     const filename =
       (formDataOrFile as File).name || `upload-${Date.now()}`;
-    payload.append(fieldName, formDataOrFile, filename);
+    payload.append(fieldName, blobPart, filename);
   }
 
   return rawApiFetch<T>(path, {
@@ -162,6 +166,18 @@ export async function apiDownload(path: string, init: RequestInit = {}): Promise
 
   return res.blob();
 }
+
+export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  return apiDownload(path, init);
+}
+
+export const planStoreClient = {
+  get: (path = "/api/profile") => apiGet(path),
+  post: (path: string, body?: unknown) => apiPost(path, body),
+  put: (path: string, body?: unknown) => apiPut(path, body),
+  checkout: (payload: Record<string, any> = {}) => apiPost("/api/billing/checkout", payload),
+  portal: (payload: Record<string, any> = {}) => apiPost("/api/billing/portal", payload),
+};
 
 export async function signOutUser() {
   await forceSignOut(authClient, "earshelf");
