@@ -1,8 +1,8 @@
-import { makePlanStore, type SupabaseLike } from '@wells/billing/src/planStore.ts';
-import { apiPost, planStoreClient } from './api';
+import { makePlanStore } from '@wells/billing/src/planStore.ts';
+import { apiGet, apiPost, authClient } from './api';
 
 /** The person's plan and free trial. Plans are only ever unlocked by Creem's confirmed payment message to the server, never by this app. */
-export const planStore = makePlanStore({ supabase: planStoreClient as unknown as SupabaseLike, product: 'earshelf' });
+export const planStore = makePlanStore({ product: 'earshelf', getSession: () => authClient.getSession(), getPlan: () => apiGet('/v1/plan?product=earshelf') });
 
 /** Asks the server for a Creem payment page for this person and goes there. */
 export async function startCheckout(plan: 'plus' | 'pro', interval: 'month' | 'year'): Promise<void> {
