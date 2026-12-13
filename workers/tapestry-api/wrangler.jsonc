@@ -4,6 +4,7 @@
   "compatibility_date": "2024-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  "keep_vars": true,
   "d1_databases": [
   {
     "binding": "AUTH_DB",
