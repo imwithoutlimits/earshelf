@@ -1,5 +1,5 @@
 import { createAuth, Env } from "./auth";
-import { generateNaturalNarration } from "./tts";
+import { generateNaturalNarration, TtsProvider } from "./tts";
 
 function buildCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin") || "*";
@@ -41,7 +41,6 @@ export default {
     const method = request.method.toUpperCase();
     const cors = buildCorsHeaders(request);
 
-    // Handle CORS preflight immediately
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
@@ -49,30 +48,18 @@ export default {
     const auth = createAuth(env, request);
 
     try {
-      // ======================================================================
-      // 1. HEALTH CHECK
-      // ======================================================================
       if (pathname === "/api/health" || pathname === "/health") {
         return jsonResponse(
           {
             ok: true,
             service: env.APP_BRAND || "monorepo-api",
             timestamp: new Date().toISOString(),
-            bindings: {
-              authDb: Boolean(env.AUTH_DB),
-              appDb: Boolean(env.APP_DB),
-              mediaBucket: Boolean(env.MEDIA_BUCKET),
-              kokoroConfigured: Boolean(env.KOKORO_TTS_URL),
-            },
           },
           200,
           cors
         );
       }
 
-      // ======================================================================
-      // 2. BETTER AUTH ROUTES (/api/auth/*)
-      // ======================================================================
       if (pathname.startsWith("/api/auth")) {
         const authResponse = await auth.handler(request);
         const newHeaders = new Headers(authResponse.headers);
@@ -86,9 +73,6 @@ export default {
         });
       }
 
-      // ======================================================================
-      // 3. R2 DIRECT AUDIO / MEDIA STREAMING PROXY (/api/media/*)
-      // ======================================================================
       if (pathname.startsWith("/api/media/") && method === "GET") {
         const key = decodeURIComponent(pathname.replace("/api/media/", ""));
         const object = await env.MEDIA_BUCKET.get(key);
@@ -107,15 +91,15 @@ export default {
         return new Response(object.body, { headers });
       }
 
-      // ======================================================================
-      // 4. NATURAL NARRATION / KOKORO TTS ROUTES (/api/tts/narrate & /api/narrate)
-      // ======================================================================
+      // Explicit Provider Selection ("kokoro" OR "deepgram")
       if ((pathname === "/api/tts/narrate" || pathname === "/api/narrate") && method === "POST") {
         const user = await getAuthenticatedUser(auth, request);
         const body = (await request.json()) as Record<string, any>;
+        const provider: TtsProvider = body.provider === "deepgram" ? "deepgram" : "kokoro";
 
         const result = await generateNaturalNarration(env, {
           text: body.text,
+          provider,
           voice: body.voice || body.voiceId,
           speed: body.speed,
           format: body.format || "mp3",
@@ -129,28 +113,30 @@ export default {
         return jsonResponse({ ok: true, ...result }, 200, cors);
       }
 
-      // Available Kokoro Voices Endpoint
       if (pathname === "/api/tts/voices" && method === "GET") {
         return jsonResponse(
           {
-            voices: [
-              { id: "af_bella", name: "Bella (Warm Female)", lang: "en-US" },
-              { id: "af_sarah", name: "Sarah (Clear Female)", lang: "en-US" },
-              { id: "af_nicole", name: "Nicole (Soft Female)", lang: "en-US" },
-              { id: "am_adam", name: "Adam (Deep Male)", lang: "en-US" },
-              { id: "am_michael", name: "Michael (Calm Male)", lang: "en-US" },
-              { id: "bf_emma", name: "Emma (British Female)", lang: "en-GB" },
-              { id: "bm_george", name: "George (British Male)", lang: "en-GB" },
-            ],
+            providers: ["kokoro", "deepgram"],
+            voices: {
+              kokoro: [
+                { id: "af_bella", name: "Bella (Warm Female)" },
+                { id: "af_sarah", name: "Sarah (Clear Female)" },
+                { id: "am_adam", name: "Adam (Deep Male)" },
+                { id: "bf_emma", name: "Emma (British Female)" },
+              ],
+              deepgram: [
+                { id: "aura-asteria-en", name: "Asteria (English)" },
+                { id: "aura-luna-en", name: "Luna (English)" },
+                { id: "aura-orion-en", name: "Orion (English)" },
+                { id: "aura-arcas-en", name: "Arcas (English)" },
+              ],
+            },
           },
           200,
           cors
         );
       }
 
-      // ======================================================================
-      // 5. PROFILE ROUTE (/api/profile) - Fully Ported from Supabase to D1
-      // ======================================================================
       if (pathname === "/api/profile") {
         const user = await getAuthenticatedUser(auth, request);
         if (!user) {
@@ -162,7 +148,6 @@ export default {
             .bind(user.id)
             .first();
 
-          // Auto-provision profile in D1 on first authenticated access
           if (!profile) {
             await env.APP_DB.prepare(
               `INSERT INTO profiles (id, email, display_name, avatar_url, app_context)
@@ -198,14 +183,14 @@ export default {
 
           await env.APP_DB.prepare(
             `INSERT INTO profiles (id, email, display_name, preferred_voice, narration_speed, bible_translation, preferences_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())
+             VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
              ON CONFLICT(id) DO UPDATE SET
                display_name = excluded.display_name,
                preferred_voice = excluded.preferred_voice,
                narration_speed = excluded.narration_speed,
                bible_translation = excluded.bible_translation,
                preferences_json = excluded.preferences_json,
-               updated_at = unixepoch()`
+               updated_at = strftime('%s', 'now')`
           )
             .bind(
               user.id,
@@ -226,10 +211,6 @@ export default {
         }
       }
 
-      // ======================================================================
-      // 6. SCRIPTURE ROUTE (/api/scripture & /api/scripture/passage) - Ported to D1
-      // ======================================================================
-      // Public or Authenticated Bible Passage Proxy (bible-api.com with fallback)
       if (pathname === "/api/scripture/passage" && method === "GET") {
         const book = url.searchParams.get("book") || "John";
         const chapter = url.searchParams.get("chapter") || "1";
@@ -245,7 +226,6 @@ export default {
         return jsonResponse({ ok: true, passage: passageData }, 200, cors);
       }
 
-      // User Saved Scripture Highlights, Notes & Audio
       if (pathname === "/api/scripture" || pathname.startsWith("/api/scripture/")) {
         const user = await getAuthenticatedUser(auth, request);
         if (!user) {
@@ -287,7 +267,7 @@ export default {
               note = excluded.note,
               highlight_color = excluded.highlight_color,
               tags_json = excluded.tags_json,
-              updated_at = unixepoch()`
+              updated_at = strftime('%s', 'now')`
           )
             .bind(
               id,
@@ -319,9 +299,6 @@ export default {
         }
       }
 
-      // ======================================================================
-      // 7. BOOKMARKS ROUTE (/api/bookmarks) - Tapestry Reading App Ported to D1
-      // ======================================================================
       if (pathname === "/api/bookmarks" || pathname.startsWith("/api/bookmarks/")) {
         const user = await getAuthenticatedUser(auth, request);
         if (!user) {
@@ -381,7 +358,7 @@ export default {
               is_archived = COALESCE(?, is_archived),
               is_favorite = COALESCE(?, is_favorite),
               audio_r2_key = COALESCE(?, audio_r2_key),
-              updated_at = unixepoch()
+              updated_at = strftime('%s', 'now')
              WHERE id = ? AND user_id = ?`
           )
             .bind(
@@ -404,9 +381,6 @@ export default {
         }
       }
 
-      // ======================================================================
-      // 8. EARSHELF AUDIO ITEMS & PRIVATE PODCAST FEED (/api/audio & /api/feed/:userId.xml)
-      // ======================================================================
       if (pathname === "/api/audio" || pathname.startsWith("/api/audio/")) {
         const user = await getAuthenticatedUser(auth, request);
         if (!user) {
@@ -443,7 +417,6 @@ export default {
         }
       }
 
-      // Private Podcast RSS Feed for Earshelf
       if (pathname.startsWith("/api/feed/") && pathname.endsWith(".xml") && method === "GET") {
         const userId = pathname.replace("/api/feed/", "").replace(".xml", "");
         const { results } = await env.APP_DB.prepare(
@@ -468,7 +441,8 @@ export default {
       <itunes:duration>${item.duration_seconds || 60}</itunes:duration>
     </item>`;
           })
-          .join("\n");
+          .join("
+");
 
         const rss = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">

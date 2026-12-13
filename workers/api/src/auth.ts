@@ -9,18 +9,17 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
   TRUSTED_ORIGINS?: string;
-  KOKORO_TTS_URL: string;
-  KOKORO_API_KEY?: string;
-  R2_PUBLIC_BASE_URL: string;
-  APP_BRAND?: string; // "earshelf" | "tapestry"
+  KOKORO_TTS_URL?: string;
+  KOKORO_URL?: string;
+  DEEPGRAM_URL?: string;
+  DEEPGRAM_API_KEY?: string;
+  OLLAMA_URL?: string;
+  R2_PUBLIC_BASE_URL?: string;
+  APP_BRAND?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
 }
 
-/**
- * Creates a request-scoped Better Auth instance bound to Cloudflare D1.
- * Avoids module-level singletons that cause D1 I/O context errors in Workers.
- */
 export function createAuth(env: Env, request?: Request) {
   const db = new Kysely<any>({
     dialect: new D1Dialect({ database: env.AUTH_DB }),
@@ -76,11 +75,11 @@ export function createAuth(env: Env, request?: Request) {
       },
     },
     session: {
-      expiresIn: 60 * 60 * 24 * 30, // 30 days
-      updateAge: 60 * 60 * 24, // refresh daily
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
       cookieCache: {
         enabled: true,
-        maxAge: 60 * 5, // 5 min stateless cookie cache
+        maxAge: 60 * 5,
       },
     },
     advanced: {
