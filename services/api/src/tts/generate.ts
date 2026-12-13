@@ -10,7 +10,7 @@ import { config } from '../config.ts';
 import type { TtsEngine } from './types.ts';
 
 export interface ChunkRequest {
-  userId: string; docId: string; docUpdatedAt: number; chunkIndex: number;
+  userId: string; dataToken?: string; docId: string; docUpdatedAt: number; chunkIndex: number;
   engine: TtsEngine; voice: string; mode: ReadingMode; pauseScale: number; prons: PronunciationEntry[];
   overrides?: NarrationOverrides; dialogueVoice?: string;
   /** STREAM_PLAN: short first parts so the first sound starts quickly. Left out by older apps and by exports, which keep the old plan. */
@@ -28,7 +28,23 @@ export interface ChunkResult {
   items: Array<{ index: number; startMs: number }>; url: string; cached: boolean; cacheKey: string;
 }
 
-export async function loadDocument(userId: string, docId: string): Promise<ParsedDocument> {
+export async function loadDocument(userId: string, docId: string, dataToken?: string): Promise<ParsedDocument> {
+  // New documents live in the user's private Cloudflare R2 bucket. The Oracle API
+  // uses the same short-lived Better Auth bearer token already validated for this request.
+  if (dataToken) {
+    const base = config.authWorkers.earshelf.replace(/\/$/, '');
+    const response = await fetch(`${base}/v1/files/download?key=${encodeURIComponent(`${docId}/content.json`)}`, {
+      headers: { Authorization: `Bearer ${dataToken}`, 'X-App-Source': 'earshelf', Accept: 'application/octet-stream' },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (response.ok) {
+      const text = await response.text();
+      return (JSON.parse(text) as { parsed: ParsedDocument }).parsed;
+    }
+    // A 404 can mean a legacy document still resides in Supabase. Do not mask
+    // authentication, availability or server errors as a legacy-storage miss.
+    if (response.status !== 404) throw new HttpError(response.status === 401 ? 401 : 502, 'document_storage_unavailable', `Cloud document storage returned ${response.status}.`);
+  }
   const buf = await storageDownload('originals', `${userId}/${docId}/content.json`);
   if (!buf) throw new HttpError(409, 'document_not_synced', 'This document has not finished syncing yet. Wait a moment and try again.');
   return (JSON.parse(buf.toString('utf8')) as { parsed: ParsedDocument }).parsed;
@@ -42,18 +58,18 @@ export const renderGate = makeGate(config.tts.renderSlots);
  * are kept in memory for a few minutes. The key includes updatedAt, so an edited document is never served from here.
  */
 const docCache = new Map<string, { at: number; parsed: ParsedDocument }>();
-async function loadDocumentCached(userId: string, docId: string, updatedAt: number): Promise<ParsedDocument> {
+async function loadDocumentCached(userId: string, docId: string, updatedAt: number, dataToken?: string): Promise<ParsedDocument> {
   const key = `${userId}/${docId}/${updatedAt}`;
   const hit = docCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60_000) { docCache.delete(key); docCache.set(key, hit); return hit.parsed; }
-  const parsed = await loadDocument(userId, docId);
+  const parsed = await loadDocument(userId, docId, dataToken);
   docCache.set(key, { at: Date.now(), parsed });
   while (docCache.size > 6) docCache.delete(docCache.keys().next().value as string);
   return parsed;
 }
 
 export async function generateChunk(r: ChunkRequest): Promise<ChunkResult> {
-  const parsed = await loadDocumentCached(r.userId, r.docId, r.docUpdatedAt);
+  const parsed = await loadDocumentCached(r.userId, r.docId, r.docUpdatedAt, r.dataToken);
   const utts = buildUtterances(parsed, scaledNarration(r.mode, r.pauseScale, r.overrides), r.prons);
   const streaming = r.planVersion === STREAM_PLAN;
   const plan = streaming ? planStreamingChunks(utts) : planChunks(utts);
