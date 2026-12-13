@@ -73,9 +73,17 @@ export async function getAuthBearerToken(client: Pick<BetterAuthLikeClient, "get
 /** Sign out through Better Auth, then clear the persisted Oracle bearer token. */
 export async function forceSignOut(authClient: BetterAuthLikeClient, _appPrefix = "app") {
   const result = await authClient.signOut();
-  if (result && typeof result === "object" && result.error) {
-    const error = result.error;
-    throw new Error(error.message || "Could not sign out. Please try again.");
+  const response = result && typeof result === "object"
+    ? result as Record<string, unknown>
+    : null;
+  const error = response?.error && typeof response.error === "object"
+    ? response.error as Record<string, unknown>
+    : null;
+  if (error) {
+    const message = typeof error.message === "string"
+      ? error.message
+      : "Could not sign out. Please try again.";
+    throw new Error(message);
   }
   if (typeof localStorage !== "undefined") {
     try { localStorage.removeItem("better-auth-bearer-token"); } catch { /* storage may be restricted */ }
