@@ -31,7 +31,7 @@ import { earshelfPushRoutes, startPushScheduler } from './earshelf/push.ts';
 import { adminRoutes, startAdminTracking, trackRequest } from './admin/wire.ts';
 
 type Json = Record<string, unknown>;
-interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSearchParams; origin: string; base: string; allowGemini: boolean; plan: () => Promise<Plan> }
+interface Ctx { user: { id: string; email?: string; token: string }; body: Json; query: URLSearchParams; origin: string; base: string; allowGemini: boolean; plan: () => Promise<Plan> }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,7 +69,7 @@ async function aiRun<T>(c: Ctx, feature: Feature, kind: string, fn: (ai: NonNull
   requireFeature(plan, feature);
   limit(`ai:${c.user.id}`, 60, 3600_000);
   await consume(c.user.id, plan, 'ai_requests', 1);
-  const doc = await loadDocument(c.user.id, docId(c.body));
+  const doc = await loadDocument(c.user.id, docId(c.body), c.user.token);
   try {
     const out = await fn(ai, doc);
     void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } }).catch(() => {});
@@ -162,7 +162,7 @@ const routes: Record<string, Route> = {
     const narr = narrationFrom(c.body, plan);
     return generateChunk({
       ...narr,
-      userId: c.user.id, docId: docId(c.body), docUpdatedAt: updated, chunkIndex: idx, engine: e, voice: c.body.voice, mode, pauseScale: scale,
+      userId: c.user.id, dataToken: c.user.token, docId: docId(c.body), docUpdatedAt: updated, chunkIndex: idx, engine: e, voice: c.body.voice, mode, pauseScale: scale,
       prons: plan === 'free' ? [] : prons(c.body),
       planVersion: c.body.plan === STREAM_PLAN ? STREAM_PLAN : undefined,
       ephemeral: preview,
@@ -298,7 +298,7 @@ const routes: Record<string, Route> = {
     if (!owned.length) throw new HttpError(404, 'no_such_document', 'That document was not found in your library.');
     limit(`index:${c.user.id}`, 60, 3600_000);
     await consume(c.user.id, plan, 'ai_requests', 1);
-    const doc = await loadDocument(c.user.id, id);
+    const doc = await loadDocument(c.user.id, id, c.user.token);
     try { return { indexed: await indexDocument({ embed: (t) => emb.embed(t), replace: replaceChunks }, doc, { userId: c.user.id, documentId: id, version: Number(c.body.updatedAt) || Date.now() }) }; }
     catch (e) { throw new HttpError(502, 'index_failed', e instanceof Error ? e.message : 'Indexing failed.'); }
   } },
@@ -410,7 +410,7 @@ const routes: Record<string, Route> = {
     const jobId = await startExport({
       ...narrationFrom(c.body, plan),
       priority: hasFeature(plan, 'priority_queue') ? 'high' : 'normal',
-      userId: c.user.id, docId: docId(c.body), docUpdatedAt: updated, engine: e, voice: c.body.voice, mode, pauseScale: scale, format,
+      userId: c.user.id, dataToken: c.user.token, docId: docId(c.body), docUpdatedAt: updated, engine: e, voice: c.body.voice, mode, pauseScale: scale, format,
       prons: plan === 'free' ? [] : prons(c.body),
       beforeSynthesis: async (minutes) => { await consume(c.user.id, plan, 'server_tts_minutes', minutes); },
     });
@@ -432,12 +432,12 @@ Object.assign(routes, earshelfPushRoutes({ limit, bad }));
 Object.assign(routes, adminRoutes({ limit }));
 
 const tokenCache = new Map<string, { id: string; email?: string; exp: number }>();
-async function authenticate(req: IncomingMessage): Promise<{ id: string; email?: string }> {
+async function authenticate(req: IncomingMessage): Promise<{ id: string; email?: string; token: string }> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
   if (!m) throw new HttpError(401, 'unauthorized', 'Sign in to use this.');
   const token = m[1].trim();
   const hit = tokenCache.get(token);
-  if (hit && hit.exp > Date.now()) return { id: hit.id, email: hit.email };
+  if (hit && hit.exp > Date.now()) return { id: hit.id, email: hit.email, token };
 
   // Better Auth lives on the product-specific Cloudflare Worker. Validate the bearer token
   // there; the Coolify API must not treat a Better Auth token as a Supabase JWT.
@@ -456,7 +456,7 @@ async function authenticate(req: IncomingMessage): Promise<{ id: string; email?:
         const verified = { id: user.id, email: user.email };
         tokenCache.set(token, { ...verified, exp: Date.now() + 30_000 });
         if (tokenCache.size > 2000) tokenCache.clear();
-        return verified;
+        return { ...verified, token };
       }
     }
   } catch (error) {
@@ -529,7 +529,7 @@ createServer(async (req, res) => {
     }
     const route = routes[`${req.method} ${url.pathname}`];
     if (!route) { res.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'not_found' })); return; }
-    const user: { id: string; email?: string } = route.auth ? await authenticate(req) : { id: '' };
+    const user: { id: string; email?: string; token: string } = route.auth ? await authenticate(req) : { id: '', token: '' };
     let body: Json = {};
     if (req.method === 'POST') { try { body = JSON.parse((await readBody(req)) || '{}') as Json; } catch (e) { if (e instanceof HttpError) throw e; throw bad('Body must be JSON.'); } }
     let planP: Promise<Plan> | null = null;
