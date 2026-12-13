@@ -1,7 +1,8 @@
-import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
+import { buildAuthClient, forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
 
-const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.workers.dev";
+const DEFAULT_TAPESTRY_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
+const DEFAULT_TAPESTRY_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL: string = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
@@ -10,7 +11,7 @@ export const API_BASE_URL: string = resolveApiBaseUrl(
 
 export const authClient: any = (() => {
   try {
-    return buildAuthClient(API_BASE_URL);
+    return buildAuthClient(resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL));
   } catch {
     return {
       getSession: async () => ({ data: null, error: null }),
@@ -59,6 +60,10 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   }
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "tapestry");
+  }
+  if (!headers.has("Authorization")) {
+    const token = await getAuthBearerToken(authClient);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
   const res = await fetch(url, {
@@ -187,6 +192,10 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "tapestry");
+  }
+  if (!headers.has("Authorization")) {
+    const token = await getAuthBearerToken(authClient);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
   const res = await fetch(url, {
