@@ -90,6 +90,10 @@ export function createAuth(env: AuthEnv) {
           waitUntil(promise);
         },
       },
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+      },
     },
   });
 }
