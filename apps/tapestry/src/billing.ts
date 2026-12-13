@@ -1,10 +1,10 @@
-import { makePlanStore, type SupabaseLike } from '@wells/billing/src/planStore.ts';
+import { makePlanStore } from '@wells/billing/src/planStore.ts';
 import { usePlanInfo } from '@wells/billing/src/react.tsx';
 import type { Plan } from '@wells/billing/src/plans.ts';
-import { api, planStoreClient } from './api';
+import { api, authClient } from './api';
 
 /** The person's Tapestry plan and free trial. Plans are only ever unlocked by Creem's confirmed payment message to the server, never by this app. */
-export const planStore = makePlanStore({ supabase: planStoreClient as unknown as SupabaseLike, product: 'tapestry' });
+export const planStore = makePlanStore({ product: 'tapestry', getSession: () => authClient.getSession(), getPlan: () => api.apiGet('/v1/plan?product=tapestry') });
 export const usePlan = (): Plan => usePlanInfo(planStore).plan;
 export const usePlanDetails = () => usePlanInfo(planStore);
 

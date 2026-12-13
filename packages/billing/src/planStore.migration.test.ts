@@ -2,36 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePlanStore } from './planStore.ts';
 
-test('PlanStore.start safely ignores a Better Auth API client passed as legacy Supabase', () => {
-  const apiClient = {
-    get: async () => ({}),
-    post: async () => ({}),
-    put: async () => ({}),
-  };
+const freePlan = { plan: 'free', source: 'free', paidPlan: 'free', trial: { status: 'none', plan: 'pro', startedAt: null, endsAt: null, daysLeft: 0 } } as const;
 
+test('Better Auth PlanStore loads the server-authoritative plan for the signed-in user', async () => {
+  let fetched = 0;
   const store = makePlanStore({
-    // This is the exact migration shape used by both apps: a truthy HTTP
-    // client incorrectly supplied to the legacy Supabase option.
-    supabase: apiClient as any,
-    product: 'earshelf',
-    storage: null,
+    product: 'earshelf', storage: null,
+    getSession: async () => ({ data: { user: { id: 'user-1' }, session: {} }, error: null }),
+    getPlan: async () => { fetched++; return freePlan as any; },
   });
-
-  assert.doesNotThrow(() => {
-    const stop = store.start();
-    assert.equal(typeof stop, 'function');
-    stop();
-  });
+  await store.refresh();
+  assert.equal(store.uid(), 'user-1');
+  assert.equal(store.get().plan, 'free');
+  assert.equal(fetched, 1);
 });
 
-test('PlanStore.refresh safely ignores a non-Supabase API client', async () => {
-  const apiClient = { get: async () => ({}) };
+test('Better Auth PlanStore clears cached identity when signed out', async () => {
+  let signedIn = true;
   const store = makePlanStore({
-    supabase: apiClient as any,
-    product: 'tapestry',
-    storage: null,
+    product: 'tapestry', storage: null,
+    getSession: async () => ({ data: signedIn ? { user: { id: 'user-2' } } : null, error: null }),
+    getPlan: async () => freePlan as any,
   });
-
-  await assert.doesNotReject(() => store.refresh());
+  await store.refresh();
+  assert.equal(store.uid(), 'user-2');
+  signedIn = false;
+  await store.refresh();
   assert.equal(store.uid(), '');
 });
