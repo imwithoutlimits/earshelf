@@ -48,7 +48,17 @@ export function makePlanStore(opts: { supabase: SupabaseLike | null; product: Pr
   const save = () => { try { storage?.setItem(KEY, JSON.stringify(raw)); } catch { /* storage full or blocked */ } };
 
   async function refresh() {
-    if (!supabase) return;
+    // During the Better Auth migration the apps still pass their API client
+    // through the old Supabase-shaped option. It has no `auth`, `from`, or
+    // `rpc` members. Treat that legacy adapter as unavailable rather than
+    // crashing the entire React tree during PlanHost startup.
+    if (
+      !supabase ||
+      !supabase.auth ||
+      typeof supabase.auth.getSession !== 'function' ||
+      typeof supabase.from !== 'function' ||
+      typeof supabase.rpc !== 'function'
+    ) return;
     const { data } = await supabase.auth.getSession();
     const uid = data.session?.user.id ?? '';
     if (!uid) { if (raw.uid) { raw = { uid: '', ent: null, trial: null }; try { storage?.removeItem(KEY); } catch { /* ignore */ } emit(); } return; }
@@ -94,7 +104,17 @@ export function makePlanStore(opts: { supabase: SupabaseLike | null; product: Pr
       return false;
     },
     start() {
-      if (!supabase) return () => {};
+      // A non-null API client is not necessarily a Supabase client. In
+      // particular, planStoreClient only exposes HTTP methods after the
+      // Better Auth migration. Do not call Supabase-only methods on it.
+      if (
+        !supabase ||
+        !supabase.auth ||
+        typeof supabase.auth.getSession !== 'function' ||
+        typeof supabase.auth.onAuthStateChange !== 'function' ||
+        typeof supabase.from !== 'function' ||
+        typeof supabase.rpc !== 'function'
+      ) return () => {};
       void refresh().catch(() => {});
       const { data } = supabase.auth.onAuthStateChange(() => { void refresh().catch(() => {}); });
       const again = () => { if (typeof document === 'undefined' || document.visibilityState === 'visible') void refresh().catch(() => {}); };
