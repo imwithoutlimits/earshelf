@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "workspaces": [
-  "apps/*",
-  "packages/*",
-  "services/*",
-  "workers/*"
+    "apps/*",
+    "packages/*",
+    "services/*",
+    "workers/*"
   ]
   "scripts": {
     "dev": "npm run dev -w @wells/earshelf",
