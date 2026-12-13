@@ -76,6 +76,24 @@ export function resolveApiBaseUrl(explicitUrl?: string, defaultProdUrl?: string)
   throw new Error("Missing VITE_API_URL and no production Worker fallback URL provided.");
 }
 
+export function resolveAuthBaseUrl(explicitUrl?: string, defaultUrl?: string): string {
+  const value = (explicitUrl || (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_AUTH_URL) || defaultUrl || "").trim();
+  if (!value) throw new Error("Missing VITE_AUTH_URL and no product authentication Worker URL was provided.");
+  return value.replace(/\/$/, "");
+}
+
+export async function getAuthBearerToken(client: Pick<BetterAuthLikeClient, "getSession">): Promise<string | null> {
+  try {
+    const result = await client.getSession();
+    const data = (result as any)?.data;
+    const session = data?.session ?? (result as any)?.session;
+    const token = session?.token ?? data?.token ?? (result as any)?.token;
+    return typeof token === "string" && token.length > 0 ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildAuthClient(baseURL: string): BetterAuthLikeClient {
   const normalizedBase = baseURL.replace(/\/$/, "");
   const authBase = `${normalizedBase}/api/auth`;

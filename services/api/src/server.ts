@@ -433,15 +433,44 @@ Object.assign(routes, adminRoutes({ limit }));
 
 const tokenCache = new Map<string, { id: string; email?: string; exp: number }>();
 async function authenticate(req: IncomingMessage): Promise<{ id: string; email?: string }> {
-  const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
   if (!m) throw new HttpError(401, 'unauthorized', 'Sign in to use this.');
-  const hit = tokenCache.get(m[1]);
+  const token = m[1].trim();
+  const hit = tokenCache.get(token);
   if (hit && hit.exp > Date.now()) return { id: hit.id, email: hit.email };
-  const u = await getUser(m[1]);
-  if (!u) throw new HttpError(401, 'unauthorized', 'Your session has expired. Sign in again.');
-  tokenCache.set(m[1], { id: u.id, email: u.email, exp: Date.now() + 60_000 });
-  if (tokenCache.size > 2000) tokenCache.clear();
-  return { id: u.id, email: u.email };
+
+  // Better Auth lives on the product-specific Cloudflare Worker. Validate the bearer token
+  // there; the Coolify API must not treat a Better Auth token as a Supabase JWT.
+  const app = String(req.headers['x-app-source'] ?? '').toLowerCase() === 'tapestry' ? 'tapestry' : 'earshelf';
+  const authBase = config.authWorkers[app];
+  try {
+    const response = await fetch(`${authBase}/api/auth/get-session`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) {
+      const payload = await response.json() as { user?: { id?: string; email?: string }; session?: unknown; data?: { user?: { id?: string; email?: string }; session?: unknown } };
+      const user = payload.user ?? payload.data?.user;
+      if (user?.id) {
+        const verified = { id: user.id, email: user.email };
+        tokenCache.set(token, { ...verified, exp: Date.now() + 30_000 });
+        if (tokenCache.size > 2000) tokenCache.clear();
+        return verified;
+      }
+    }
+  } catch (error) {
+    console.warn(`[auth] Better Auth verification unavailable for ${app}:`, error instanceof Error ? error.message : 'request failed');
+  }
+
+  // Temporary compatibility for users whose sessions are still Supabase-issued during migration.
+  const legacy = await getUser(token).catch(() => null);
+  if (legacy) {
+    tokenCache.set(token, { ...legacy, exp: Date.now() + 30_000 });
+    if (tokenCache.size > 2000) tokenCache.clear();
+    return legacy;
+  }
+  throw new HttpError(401, 'unauthorized', 'Your session has expired. Sign in again.');
 }
 
 async function readBody(req: IncomingMessage, max = 2_000_000): Promise<string> {
@@ -453,12 +482,12 @@ async function readBody(req: IncomingMessage, max = 2_000_000): Promise<string> 
 
 function cors(req: IncomingMessage, res: ServerResponse) {
   const o = req.headers.origin;
-  if (o && (config.allowedOrigins.includes('*') || config.allowedOrigins.includes(o))) {
-    res.setHeader('Access-Control-Allow-Origin', o);
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, x-ai-gemini-consent');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  }
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, x-ai-gemini-consent, x-app-source');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  if (o && config.allowedOrigins.includes(o)) res.setHeader('Access-Control-Allow-Origin', o);
 }
 
 createServer(async (req, res) => {

@@ -3,30 +3,28 @@ import { createAuth, type AuthEnv } from "./auth";
 export interface Env extends AuthEnv {
   TAPESTRY_DB?: D1Database;
   MEDIA?: R2Bucket;
+  /** Coolify/Oracle API that owns AI, TTS, streaming and export routes. */
+  API_ORIGIN?: string;
 }
 
 function corsHeaders(origin: string | null): HeadersInit {
-  const allowed = [
+  const allowed = new Set([
     "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
     "http://localhost:5174",
     "http://localhost:4174",
     "http://127.0.0.1:5174",
-  ];
-  const allow =
-    origin &&
-    (allowed.includes(origin) ||
-      origin.startsWith("http://localhost") ||
-      origin.startsWith("http://127.0.0.1"))
-      ? origin
-      : allowed[0];
-  return {
-    "Access-Control-Allow-Origin": allow ?? "*",
+  ]);
+  // Never reflect an arbitrary Origin when credentials are enabled.
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-AI-Gemini-Consent",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-AI-Gemini-Consent, X-App-Source",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Max-Age": "86400",
+    "Vary": "Origin",
   };
+  if (origin && allowed.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  return headers;
 }
 
 export default {
@@ -80,6 +78,28 @@ export default {
         statusText: response.statusText,
         headers,
       });
+    }
+
+    // The Cloudflare Worker is the public product gateway for the Oracle/Coolify AI and TTS API.
+    // Keep these routes on the existing backend; do not duplicate its provider, queue or storage logic here.
+    const oracleRoutes = new Set([
+      "/v1/capabilities",
+      "/v1/voices",
+      "/v1/chunks",
+      "/v1/export/audio",
+      "/v1/jobs",
+      "/v1/tapestry/narrate",
+    ]);
+    if (oracleRoutes.has(url.pathname)) {
+      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
+      const upstreamUrl = `${origin}${url.pathname}${url.search}`;
+      const upstreamRequest = new Request(upstreamUrl, request);
+      upstreamRequest.headers.set("X-App-Source", "tapestry" );
+      const upstream = await fetch(upstreamRequest);
+      const headers = new Headers(upstream.headers);
+      for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
+      headers.set("Vary", "Origin");
+      return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
 
     if (url.pathname.startsWith("/v1/") && env.TAPESTRY_DB) {
