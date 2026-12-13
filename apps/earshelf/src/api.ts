@@ -1,224 +1,96 @@
-/**
- * Earshelf — split auth URL vs product API URL.
- *
- * VITE_AUTH_URL  → Better Auth Worker (Google / email / session)
- * VITE_API_URL   → product API (Coolify today, Worker /v1 later)
- */
-import { createAppAuthClient, makeApi, getSession, isSignedIn } from "@wells/auth";
-import { reportError } from "./monitor";
+import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
 
-/** Product API (Coolify or Worker). Do not use this for auth. */
-const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+// Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
+const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.workers.dev";
 
-/**
- * Auth Worker only.
- * Must be the Cloudflare Worker that runs Better Auth, e.g.
- * https://earshelf-api.buildingsaasapps.workers.dev
- */
-const AUTH_URL = (
-  import.meta.env.VITE_AUTH_URL ??
-  import.meta.env.VITE_API_URL ??
-  "https://earshelf-api.buildingsaasapps.workers.dev"
-).replace(/\/$/, "");
+export const API_BASE_URL = resolveApiBaseUrl(
+  (import.meta as any).env?.VITE_API_URL,
+  DEFAULT_EARSHELF_WORKER_URL
+);
 
-export const authClient = createAppAuthClient(AUTH_URL);
+export const authClient = buildAuthClient(API_BASE_URL);
 
-const api = makeApi({
-  auth: authClient,
-  apiUrl: API_URL,
-  appName: "earshelf",
-  onServerError: (path, status) =>
-    reportError(new Error(`${path} returned ${status}`), "api", { status }),
-});
+export async function signOutUser() {
+  await forceSignOut(authClient, "earshelf");
+}
 
-export const { apiUrl, accessToken, apiGet, apiPost, apiPut, apiBlob } = api;
-
-/** Download a private R2 object through the authenticated product Worker. */
-export async function apiDownload(path: string): Promise<Blob> {
-  const token = await accessToken();
-  if (!token) throw new Error("Sign in to download files.");
-  const response = await fetch(`${API_URL}${path}`, {
-    method: "GET", credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({})) as { message?: string };
-    throw new Error(result.message ?? `Download failed (${response.status}).`);
+async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("Content-Type") && init.body && typeof init.body === "string") {
+    headers.set("Content-Type", "application/json");
   }
-  return response.blob();
-}
+  headers.set("X-App-Source", "earshelf");
 
-/** Upload a binary file directly to the authenticated product Worker/R2 bucket. */
-export async function apiUpload(path: string, file: Blob): Promise<{ path: string }> {
-  const token = await accessToken();
-  if (!token) throw new Error('Sign in to upload files.');
-  const response = await fetch(`${API_URL}${path}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': file.type || 'application/octet-stream',
-    },
-    body: file,
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    credentials: "include",
   });
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({})) as { message?: string };
-    throw new Error(result.message ?? `Upload failed (${response.status}).`);
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status}) for ${path}`);
   }
-  return response.json() as Promise<{ path: string }>;
-}
-export { ApiError, getSession, isSignedIn } from "@wells/auth";
-
-export async function currentSession() {
-  return getSession(authClient);
+  return data as T;
 }
 
-/**
- * Dedicated compatibility adapter for the shared billing store.
- *
- * Keep this separate from `supabase` below: that shim is deliberately
- * session-only and throws for database/RPC operations. The billing store
- * needs these reads and the start_trial operation, all routed through the
- * authenticated EarShelf product API (Better Auth + D1).
- */
-export const planStoreClient = {
-  auth: {
-    async getSession() {
-      const { session } = await currentSession();
-      return {
-        data: {
-          session: session ? { user: { id: session.user.id } } : null,
-        },
-      };
-    },
-    onAuthStateChange(
-      callback: (event: string, session: { user: { id: string } } | null) => void,
-    ) {
-      let active = true;
-      let last = "";
-      const check = async () => {
-        if (!active) return;
-        try {
-          const { session } = await currentSession();
-          if (!active) return;
-          const next = session?.user.id ?? "";
-          if (next !== last) {
-            last = next;
-            callback("SESSION_CHANGED", session ? { user: { id: next } } : null);
-          }
-        } catch {
-          // A temporary session lookup failure must not break app startup.
-        }
-      };
-      const timer = window.setInterval(() => void check(), 30_000);
-      void check();
-      return {
-        data: {
-          subscription: {
-            unsubscribe: () => {
-              active = false;
-              window.clearInterval(timer);
-            },
-          },
-        },
-      };
-    },
-  },
-  from(table: string) {
-    let selected = "";
+export const earshelfApi = {
+  getProfile: () => apiFetch("/api/profile"),
+  updateProfile: (payload: {
+    display_name?: string;
+    preferred_voice?: string;
+    narration_speed?: number;
+    preferences?: Record<string, unknown>;
+  }) =>
+    apiFetch("/api/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getAudioLibrary: () => apiFetch("/api/audio"),
+  deleteAudioItem: (id: string) =>
+    apiFetch(`/api/audio/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  getVoices: () => apiFetch("/api/tts/voices"),
+
+  narrateText: async (params: {
+    text: string;
+    title?: string;
+    voice?: string;
+    speed?: number;
+    sourceType?: "article" | "scripture" | "note" | "upload";
+    sourceId?: string;
+    saveToLibrary?: boolean;
+  }) => {
+    const res = await apiFetch<{
+      ok: boolean;
+      cached: boolean;
+      r2Key: string;
+      audioUrl: string;
+      voice: string;
+      speed: number;
+      sizeBytes: number;
+    }>("/api/tts/narrate", {
+      method: "POST",
+      body: JSON.stringify({
+        ...params,
+        saveToLibrary: params.saveToLibrary ?? true,
+      }),
+    });
+
+    // Ensure relative proxy paths resolve cleanly against the Worker URL
+    const resolvedAudioUrl = res.audioUrl.startsWith("http")
+      ? res.audioUrl
+      : `${API_BASE_URL}${res.audioUrl.startsWith("/") ? "" : "/"}${res.audioUrl}`;
+
     return {
-      select(columns: string) {
-        selected = columns;
-        return this;
-      },
-      eq(_column: string, _value: unknown) {
-        return this;
-      },
-      async maybeSingle() {
-        if (!selected) return { data: null, error: null };
-        try {
-          if (table === "entitlements") {
-            const value = await apiGet<{
-              plan: string;
-              active: boolean;
-              expires_at: string | null;
-            }>("/v1/entitlements");
-            return {
-              data: {
-                plan: value.plan,
-                active: value.active,
-                expires_at: value.expires_at,
-              },
-              error: null,
-            };
-          }
-          if (table === "trials") {
-            const value = await apiGet<{
-              trial: {
-                plan: string;
-                started_at: string;
-                ends_at: string;
-              } | null;
-            }>("/v1/trials");
-            return { data: value.trial, error: null };
-          }
-          return { data: null, error: null };
-        } catch (error) {
-          return { data: null, error };
-        }
-      },
+      ...res,
+      audioUrl: resolvedAudioUrl,
     };
   },
-  async rpc(name: string, args?: Record<string, unknown>) {
-    if (name !== "start_trial") {
-      return { data: null, error: new Error(`Unsupported API operation: ${name}`) };
-    }
-    try {
-      return {
-        data: await apiPost("/v1/trials/start", {
-          product: args?.p_product ?? "earshelf",
-        }),
-        error: null,
-      };
-    } catch (error) {
-      return { data: null, error };
-    }
-  },
-};
 
-/** Transitional shim — session only. Data/storage must use apiGet/apiPost. */
-// Temporary source-compatibility surface for modules not yet migrated to the
-// product API. Keep it permissive so legacy query chains do not poison the
-// application type graph; all new code must use apiGet/apiPost/apiPut/apiUpload/apiDownload.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const supabase: any = {
-  auth: {
-    async getSession() {
-      const s = await getSession(authClient);
-      return {
-        data: {
-          session: s.session
-            ? { access_token: s.token ?? "", user: s.session.user }
-            : null,
-        },
-      };
-    },
-    async signOut() {
-      await authClient.signOut();
-    },
-    async updateUser() {
-      throw new Error("[auth] Use POST /v1/profile on the product API.");
-    },
-  },
-  from(table: string) {
-    throw new Error(`[data] supabase.from('${table}') removed. Use apiGet/apiPost.`);
-  },
-  storage: {
-    from() {
-      throw new Error("[storage] Direct storage removed. Use product API file routes.");
-    },
-  },
-  rpc(fn: string) {
-    throw new Error(`[data] RPC '${fn}' must be a Worker/product API route.`);
-  },
+  getPrivateFeedUrl: (userId: string) => `${API_BASE_URL}/api/feed/${encodeURIComponent(userId)}.xml`,
 };
