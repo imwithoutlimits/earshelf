@@ -21,8 +21,6 @@ export const authClient: any = (() => {
   }
 })();
 
-export const supabase: any = null;
-
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -213,7 +211,7 @@ export const earshelfApi = {
   deleteAudioItem: (id: string) =>
     rawApiFetch(`/api/audio/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getVoices: () => apiGet("/api/tts/voices"),
+  getVoices: (provider = "kokoro") => apiGet(`/v1/voices?provider=${encodeURIComponent(provider)}`),
 
   narrateText: async (params: {
     text: string;

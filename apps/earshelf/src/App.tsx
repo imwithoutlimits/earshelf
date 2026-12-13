@@ -8,7 +8,6 @@ import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
-import { supabase } from './api';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
@@ -124,7 +123,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const gateOpen = ready && (!supabase || !!session || localOnly);
+  const gateOpen = ready && (!!session || localOnly);
   // Show one brief arrival greeting per app opening, never a permanent banner.
   useEffect(() => {
     if (!gateOpen || welcomeInitialized.current) return;
@@ -183,7 +182,7 @@ export default function App() {
   const openResearch = (tab: ResearchTab = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
-  if (supabase && !session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
+  if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
     <AuthContext.Provider value={session}>

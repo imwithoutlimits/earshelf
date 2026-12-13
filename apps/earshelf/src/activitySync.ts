@@ -1,5 +1,5 @@
 import { db, getSetting, setSetting } from './db';
-import { apiPost, supabase } from './api';
+import { apiGet, apiPost, currentSession } from './api';
 import { reportError } from './monitor';
 import { isDay, localDay } from '@wells/activity';
 
@@ -16,9 +16,8 @@ let learningTimer: ReturnType<typeof setTimeout> | null = null;
 let learningFlush: Promise<void> | null = null;
 
 async function signedIn(): Promise<boolean> {
-  if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) return false;
-  const { data } = await supabase.auth.getSession();
-  return !!data.session;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  return !!(await currentSession())?.user?.id;
 }
 
 /** Sends time the server has not seen. A failed send changes nothing, so it is simply tried again next time. */
@@ -36,13 +35,12 @@ export async function pushListening(): Promise<void> {
 
 /** Copies the server's per-day totals (all devices) for roughly the last 13 months. */
 export async function pullListening(): Promise<void> {
-  if (!supabase) return;
+  if (!(await signedIn())) return;
   const from = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
-  const { data, error } = await supabase.from('activity_days').select('day,seconds,learning_active').eq('product', PRODUCT).gte('day', from);
-  if (error) throw error;
+  const { days } = await apiGet<{ days: Array<{ day: string; seconds: number; learning_active?: boolean }> }>(`/v1/earshelf/activity?from=${encodeURIComponent(from)}`);
   await db.transaction('rw', db.remoteDays, async () => {
     await db.remoteDays.clear();
-    await db.remoteDays.bulkPut((data ?? []).map((r: { day: string; seconds: number; learning_active?: boolean }) => ({ day: r.day, seconds: r.seconds, learningActive: !!r.learning_active })));
+    await db.remoteDays.bulkPut((days ?? []).map((r: { day: string; seconds: number; learning_active?: boolean }) => ({ day: r.day, seconds: r.seconds, learningActive: !!r.learning_active })));
   });
 }
 
@@ -104,7 +102,7 @@ export function syncListening(): Promise<void> {
 
 /** Called after each local save while listening: sends a little later so a session goes up as one report, not many. */
 export function syncListeningSoon(ms = 30_000): void {
-  if (timer || !supabase) return;
+  if (timer) return;
   timer = setTimeout(() => { timer = null; void syncListening(); }, ms);
 }
 
