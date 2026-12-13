@@ -1,212 +1,254 @@
-/**
- * Product data routes for Tapestry.
- */
-import type { AuthInstance } from "../auth";
-import type { ProductEnv } from "../db/client";
+// Patched route: workers/tapestry-api/src/routes/product.ts
+// Supports Creem.io checkout/webhook/entitlements and sslip.io + DuckDNS origin validation.
 
-type Json = Record<string, unknown>;
-
-async function requireUser(auth: AuthInstance, request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user?.id) return null;
-  return session.user;
+export interface TapestryProductEnv {
+  CREEM_API_KEY: string;
+  CREEM_WEBHOOK_SECRET: string;
+  CREEM_TAPESTRY_PRODUCT_ID?: string;
+  APP_PUBLIC_URL?: string;
+  DUCKDNS_DOMAIN?: string;
+  SSLIP_HOST?: string;
+  DB?: D1Database;
 }
 
-function json(data: unknown, status = 200, headers: HeadersInit = {}) {
-  return Response.json(data, { status, headers });
+export interface CheckoutRequestBody {
+  productId?: string;
+  successUrl?: string;
+  cancelUrl?: string;
+  customerEmail?: string;
+  customerName?: string;
+  userId?: string;
+  discountCode?: string;
+  units?: number;
 }
 
-export async function handleProductRoutes(
+function getAllowedHostSuffixes(env: TapestryProductEnv): string[] {
+  const suffixes = [".sslip.io", ".duckdns.org"];
+  if (env.DUCKDNS_DOMAIN) {
+    const clean = env.DUCKDNS_DOMAIN.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (clean) suffixes.push(clean);
+  }
+  if (env.SSLIP_HOST) {
+    const clean = env.SSLIP_HOST.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (clean) suffixes.push(clean);
+  }
+  return suffixes;
+}
+
+export function isTrustedOriginOrHost(candidate: string | undefined, env: TapestryProductEnv): boolean {
+  if (!candidate) return false;
+  try {
+    const normalized = candidate.includes("://") ? candidate : `https://${candidate}`;
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") return true;
+    return getAllowedHostSuffixes(env).some((suffix) =>
+      suffix.startsWith(".") ? host.endsWith(suffix) : host === suffix || host.endsWith(`.${suffix}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveBaseUrl(request: Request, env: TapestryProductEnv): string {
+  const originHeader = request.headers.get("Origin");
+  if (isTrustedOriginOrHost(originHeader ?? undefined, env)) {
+    return new URL(originHeader!).origin;
+  }
+  const forwardedHost = request.headers.get("X-Forwarded-Host") || request.headers.get("Host");
+  if (isTrustedOriginOrHost(forwardedHost ?? undefined, env)) {
+    const proto = request.headers.get("X-Forwarded-Proto") || "https";
+    return `${proto}://${forwardedHost}`;
+  }
+  if (env.APP_PUBLIC_URL) {
+    return env.APP_PUBLIC_URL.replace(/\/$/, "");
+  }
+  return "https://tapestry.duckdns.org";
+}
+
+async function verifyCreemSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string
+): Promise<boolean> {
+  if (!signatureHeader || !secret) return false;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuffer = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
+  const computedHex = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const cleanProvided = signatureHeader.trim().toLowerCase();
+  if (computedHex.length !== cleanProvided.length) return false;
+
+  let mismatch = 0;
+  for (let i = 0; i < computedHex.length; i++) {
+    mismatch |= computedHex.charCodeAt(i) ^ cleanProvided.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
+
+export async function handleTapestryProductRoute(
   request: Request,
-  env: ProductEnv,
-  auth: AuthInstance,
-  url: URL,
-  cors: HeadersInit
-): Promise<Response | null> {
+  env: TapestryProductEnv
+): Promise<Response> {
+  const url = new URL(request.url);
   const path = url.pathname;
-  if (!path.startsWith("/v1/")) return null;
 
-  const db = env.TAPESTRY_DB;
-
-  // Scripture content is public and read-only; it must work before sign-in and
-  // on a fresh device. Bound pagination prevents unbounded D1 responses.
-  if (path === "/v1/translations" && request.method === "GET") {
-    const { results } = await db.prepare(
-      `SELECT id FROM translations ORDER BY id`
-    ).all<{ id: string }>();
-    return json({ translations: results ?? [] }, 200, cors);
+  const corsHeaders: Record<string, string> = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Creem-Signature, creem-signature",
+  };
+  const requestOrigin = request.headers.get("Origin");
+  if (isTrustedOriginOrHost(requestOrigin ?? undefined, env)) {
+    corsHeaders["Access-Control-Allow-Origin"] = requestOrigin!;
+    corsHeaders["Access-Control-Allow-Credentials"] = "true";
   }
 
-  if (path === "/v1/verses" && request.method === "GET") {
-    const tr = url.searchParams.get("translation") ?? "engwebp";
-    const book = Number(url.searchParams.get("book") ?? "0");
-    const chapter = Number(url.searchParams.get("chapter") ?? "0");
-    const offset = Math.max(0, Number(url.searchParams.get("offset") ?? "0") || 0);
-    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit") ?? "1000") || 1000));
-    let query = `SELECT book, chapter, verse, text FROM bible_verses WHERE translation_id = ?`;
-    const bindings: Array<string | number> = [tr];
-    if (book > 0) { query += ` AND book = ?`; bindings.push(book); }
-    if (chapter > 0) { query += ` AND chapter = ?`; bindings.push(chapter); }
-    query += ` ORDER BY book, chapter, verse LIMIT ? OFFSET ?`;
-    bindings.push(limit, offset);
-    const { results } = await db.prepare(query).bind(...bindings).all();
-    return json({ verses: results ?? [] }, 200, cors);
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  if (path === "/v1/search/verses" && request.method === "GET") {
-    const tr = url.searchParams.get("translation") ?? "engwebp";
-    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
-    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") ?? "20") || 20));
-    if (q.length < 3) return json({ verses: [] }, 200, cors);
-    const { results } = await db.prepare(
-      `SELECT book, chapter, verse FROM bible_verses
-       WHERE translation_id = ? AND text LIKE ? ESCAPE '\\'
-       ORDER BY book, chapter, verse LIMIT ?`
-    ).bind(tr, `%${q.replace(/[\\%_]/g, "\\$&")}%`, limit).all();
-    return json({ verses: results ?? [] }, 200, cors);
-  }
-
-  const user = await requireUser(auth, request);
-  if (!user) {
-    return json({ error: "unauthorized", message: "Sign in required." }, 401, cors);
-  }
-  const uid = user.id;
-
-  if (path === "/v1/avatar" && request.method === "POST") {
-    const form = await request.formData();
-    const file = form.get("file");
-    if (!(file instanceof File)) return json({ error: "bad_request", message: "A profile image is required." }, 400, cors);
-    if (file.size > 5 * 1024 * 1024) return json({ error: "too_large", message: "Profile images must be 5 MB or smaller." }, 413, cors);
-    if (!file.type.startsWith("image/") || !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
-      return json({ error: "unsupported_media", message: "Use a JPEG, PNG, WebP or GIF image." }, 415, cors);
-    }
-    await env.MEDIA.put(`${uid}/avatar`, file.stream(), { httpMetadata: { contentType: file.type } });
-    return json({ ok: true }, 200, cors);
-  }
-
-  if (path === "/v1/avatar" && request.method === "GET") {
-    const object = await env.MEDIA.get(`${uid}/avatar`);
-    if (!object) return json({ error: "not_found", message: "No profile photo uploaded." }, 404, cors);
-    const headers = new Headers(cors);
-    object.writeHttpMetadata(headers);
-    headers.set("Cache-Control", "private, no-store");
-    headers.set("Content-Length", String(object.size));
-    return new Response(object.body, { status: 200, headers });
-  }
-
-  if (path === "/v1/preferences" && request.method === "GET") {
-    const row = await db
-      .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`)
-      .bind(uid)
-      .first<{ prefs: string }>();
-    return json({ prefs: row ? JSON.parse(row.prefs || "{}") : {} }, 200, cors);
-  }
-
-  if (path === "/v1/preferences" && request.method === "PUT") {
-    const body = (await request.json()) as Json;
-    const prefs = JSON.stringify(body.prefs ?? body);
-    await db
-      .prepare(
-        `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
-         VALUES (?, 'tapestry', ?, datetime('now'))
-         ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`
-      )
-      .bind(uid, prefs)
-      .run();
-    return json({ ok: true }, 200, cors);
-  }
-
-  if (path === "/v1/trials/start" && request.method === "POST") {
-    const body = (await request.json().catch(() => ({}))) as Json;
-    const product = body.product === "tapestry" ? "tapestry" : null;
-    if (!product) return json({ error: "bad_request", message: "Unknown product." }, 400, cors);
-    const started = new Date();
-    const ends = new Date(started.getTime() + 7 * 86_400_000);
-    await db.prepare(
-      `INSERT OR IGNORE INTO trials (user_id, product, plan, started_at, ends_at)
-       VALUES (?, ?, 'pro', ?, ?)`
-    ).bind(uid, product, started.toISOString(), ends.toISOString()).run();
-    return json({ ok: true }, 200, cors);
-  }
-
-  if (path === "/v1/trials" && request.method === "GET") {
-    const row = await db.prepare(
-      `SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'`
-    ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>();
-    return json({ trial: row ?? null }, 200, cors);
-  }
-
-  if (path === "/v1/entitlements" && request.method === "GET") {
-    const row = await db
-      .prepare(
-        `SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'tapestry'`
-      )
-      .bind(uid)
-      .first<{ plan: string; active: number; expires_at: string | null }>();
-    return json(
-      { plan: row?.plan ?? "free", active: !!(row?.active), expires_at: row?.expires_at ?? null },
-      200,
-      cors
-    );
-  }
-
-  if (path === "/v1/wells" && request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        `SELECT id, name, kind, smart_rule, created_at FROM wells
-         WHERE user_id = ? AND product = 'tapestry' AND deleted_at IS NULL`
-      )
-      .bind(uid)
-      .all();
-    return json({ wells: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/wells" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    const id = (body.id as string) || crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO wells (id, user_id, product, name, kind, smart_rule, created_at, updated_at)
-         VALUES (?, ?, 'tapestry', ?, ?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
-           smart_rule = excluded.smart_rule, updated_at = datetime('now'), deleted_at = NULL`
-      )
-      .bind(id, uid, body.name ?? "Well", body.kind ?? null, body.smart_rule ?? null)
-      .run();
-    return json({ id }, 200, cors);
-  }
-
-  if (path === "/v1/profile" && request.method === "GET") {
-    const row = await db
-      .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
-      .bind(uid)
-      .first<{ display_name: string | null }>();
-    return json(
+  // GET /api/tapestry/product or /product
+  if (request.method === "GET" && (path.endsWith("/product") || path.endsWith("/product/info"))) {
+    const productId = env.CREEM_TAPESTRY_PRODUCT_ID || "prod_tapestry_pro";
+    return Response.json(
       {
-        id: uid,
-        email: user.email,
-        name: user.name,
-        image: user.image,
-        display_name: row?.display_name ?? user.name,
+        app: "tapestry",
+        productId,
+        provider: "creem.io",
+        features: [
+          "Unlimited saved passages & reading highlights",
+          "Offline D1 & R2 sync across web and mobile",
+          "TTS voice playback integration",
+          "Priority custom domain & sslip.io/DuckDNS endpoint support",
+        ],
       },
-      200,
-      cors
+      { headers: corsHeaders }
     );
   }
 
-  if (path === "/v1/profile" && request.method === "PUT") {
-    const body = (await request.json()) as Json;
-    await db
-      .prepare(
-        `INSERT INTO profiles (id, display_name, created_at, updated_at)
-         VALUES (?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, updated_at = datetime('now')`
-      )
-      .bind(uid, body.display_name ?? body.name ?? null)
-      .run();
-    return json({ ok: true }, 200, cors);
+  // POST /api/tapestry/product/checkout or /product/checkout
+  if (request.method === "POST" && path.includes("/checkout")) {
+    let body: CheckoutRequestBody;
+    try {
+      body = (await request.json()) as CheckoutRequestBody;
+    } catch {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: corsHeaders });
+    }
+
+    const productId = body.productId || env.CREEM_TAPESTRY_PRODUCT_ID;
+    if (!productId) {
+      return Response.json(
+        { error: "Missing Creem productId (set CREEM_TAPESTRY_PRODUCT_ID or pass productId)" },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const baseUrl = resolveBaseUrl(request, env);
+    const successUrl =
+      body.successUrl && isTrustedOriginOrHost(body.successUrl, env)
+        ? body.successUrl
+        : `${baseUrl}/billing/success?app=tapestry`;
+
+    const payload: Record<string, unknown> = {
+      product_id: productId,
+      success_url: successUrl,
+      units: body.units ?? 1,
+      metadata: {
+        app: "tapestry",
+        userId: body.userId ?? "anonymous",
+        source: "cloudflare-worker",
+      },
+    };
+
+    if (body.discountCode) payload.discount_code = body.discountCode;
+    if (body.customerEmail) {
+      payload.customer = {
+        email: body.customerEmail,
+        ...(body.customerName ? { name: body.customerName } : {}),
+      };
+    }
+
+    const creemRes = await fetch("https://api.creem.io/v1/checkouts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": env.CREEM_API_KEY,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await creemRes.json().catch(() => ({}));
+    if (!creemRes.ok) {
+      return Response.json(
+        { error: "Creem checkout creation failed", details: data },
+        { status: creemRes.status, headers: corsHeaders }
+      );
+    }
+
+    return Response.json(
+      {
+        checkoutUrl: (data as Record<string, unknown>).checkout_url ?? (data as Record<string, unknown>).url,
+        checkoutId: (data as Record<string, unknown>).id,
+        raw: data,
+      },
+      { status: 200, headers: corsHeaders }
+    );
   }
 
+  // POST /api/tapestry/product/webhook or /product/webhook
+  if (request.method === "POST" && path.includes("/webhook")) {
+    const rawBody = await request.text();
+    const sigHeader =
+      request.headers.get("creem-signature") || request.headers.get("x-creem-signature");
 
-  return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
+    const valid = await verifyCreemSignature(rawBody, sigHeader, env.CREEM_WEBHOOK_SECRET);
+    if (!valid) {
+      return Response.json({ error: "Invalid webhook signature" }, { status: 401, headers: corsHeaders });
+    }
+
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return Response.json({ error: "Malformed webhook payload" }, { status: 400, headers: corsHeaders });
+    }
+
+    const eventType = String(event.eventType || event.type || "");
+    const obj = (event.object || event.data || {}) as Record<string, unknown>;
+    const metadata = (obj.metadata || {}) as Record<string, unknown>;
+    const userId = String(metadata.userId || obj.referenceId || "");
+
+    if (
+      env.DB &&
+      userId &&
+      (eventType === "checkout.completed" ||
+        eventType === "subscription.active" ||
+        eventType === "subscription.paid")
+    ) {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO entitlements (user_id, app, status, updated_at)
+           VALUES (?1, 'tapestry', 'active', datetime('now'))
+           ON CONFLICT(user_id, app) DO UPDATE SET status = 'active', updated_at = datetime('now')`
+        )
+          .bind(userId)
+          .run();
+      } catch (dbErr) {
+        console.error("Failed to upsert Tapestry entitlement in D1:", dbErr);
+      }
+    }
+
+    return Response.json({ received: true, eventType }, { status: 200, headers: corsHeaders });
+  }
+
+  return Response.json({ error: "Not found" }, { status: 404, headers: corsHeaders });
 }
