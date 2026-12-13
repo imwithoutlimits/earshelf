@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type TtsProvider = "kokoro" | "deepgram";
+export type TtsProvider = string;
 
 export interface NarrateFnParams {
   text: string;
