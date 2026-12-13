@@ -1,4 +1,37 @@
-import { createAuthClient } from "better-auth/react";
+export interface AuthClientSession {
+  user?: {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+  } | null;
+  session?: {
+    id: string;
+    expiresAt?: string | number | Date;
+    token?: string;
+  } | null;
+}
+
+export interface BetterAuthLikeClient {
+  baseURL: string;
+  basePath: string;
+  signIn: {
+    email: (params: { email: string; password: string; callbackURL?: string }) => Promise<any>;
+    social?: (params: { provider: "google" | string; callbackURL?: string }) => Promise<any>;
+  };
+  signUp: {
+    email: (params: {
+      email: string;
+      password: string;
+      name: string;
+      callbackURL?: string;
+      signup_source?: string;
+    }) => Promise<any>;
+  };
+  signOut: (params?: Record<string, any>) => Promise<any>;
+  getSession: () => Promise<{ data: AuthClientSession | null; error: any }>;
+  useSession?: () => { data: AuthClientSession | null; isPending: boolean; error: any };
+}
 
 export function resolveApiBaseUrl(explicitUrl?: string, defaultProdUrl?: string): string {
   const envUrl =
@@ -24,23 +57,73 @@ export function resolveApiBaseUrl(explicitUrl?: string, defaultProdUrl?: string)
   throw new Error("Missing VITE_API_URL and no production Worker fallback URL provided.");
 }
 
-export function buildAuthClient(baseURL: string) {
-  return createAuthClient({
-    baseURL,
-    basePath: "/api/auth",
-    fetchOptions: {
+export function buildAuthClient(baseURL: string): BetterAuthLikeClient {
+  const normalizedBase = baseURL.replace(/\/$/, "");
+  const authBase = `${normalizedBase}/api/auth`;
+
+  async function authRequest(path: string, init: RequestInit = {}) {
+    const headers = new Headers(init.headers || {});
+    if (!headers.has("Content-Type") && init.body) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const res = await fetch(`${authBase}${path.startsWith("/") ? path : `/${path}`}`, {
+      ...init,
+      headers,
       credentials: "include",
+    });
+
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        data: null,
+        error: {
+          status: res.status,
+          message: data?.message || data?.error || `Auth request failed (${res.status})`,
+        },
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  return {
+    baseURL: normalizedBase,
+    basePath: "/api/auth",
+    signIn: {
+      email: (params) =>
+        authRequest("/sign-in/email", {
+          method: "POST",
+          body: JSON.stringify(params),
+        }),
+      social: (params) =>
+        authRequest("/sign-in/social", {
+          method: "POST",
+          body: JSON.stringify(params),
+        }),
     },
-  });
+    signUp: {
+      email: (params) =>
+        authRequest("/sign-up/email", {
+          method: "POST",
+          body: JSON.stringify(params),
+        }),
+    },
+    signOut: (params) =>
+      authRequest("/sign-out", {
+        method: "POST",
+        body: JSON.stringify(params || {}),
+      }),
+    getSession: () => authRequest("/get-session", { method: "GET" }),
+  };
 }
 
 /**
  * Guaranteed sign-out helper:
- * 1. Calls Better Auth `/api/auth/sign-out` on the Cloudflare Worker.
- * 2. Even if offline or un-synced local state exists, clears stale local/session storage keys
- *    so the user is NEVER trapped in an un-logoutable state.
+ * Calls Better Auth `/api/auth/sign-out` on the Cloudflare Worker and purges
+ * local/session storage keys so un-synced local state never traps the user.
  */
-export async function forceSignOut(authClient: ReturnType<typeof buildAuthClient>, appPrefix = "app") {
+export async function forceSignOut(authClient: BetterAuthLikeClient, appPrefix = "app") {
   try {
     await authClient.signOut();
   } catch (err) {
