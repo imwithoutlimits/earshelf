@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "better-auth": "^1.2.8",
-    "drizzle-orm": "^0.39.3"
+    "drizzle-orm": "^0.45.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250317.0",
