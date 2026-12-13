@@ -94,6 +94,10 @@ export function createAuth(env: AuthEnv) {
           waitUntil(promise);
         },
       },
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+      },
       // Cross-subdomain cookies if you later put API on api.earshelf...
       // crossSubDomainCookies: { enabled: false },
     },
