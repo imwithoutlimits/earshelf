@@ -5,10 +5,22 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "d1_databases": [
-    {
-      "binding": "AUTH_DB",
-      "database_name": "shared-auth-db",
-      "database_id": "66dae0a8-6719-43ac-8245-1dd7e02716a7"
-    }
-  ]
+  {
+    "binding": "AUTH_DB",
+    "database_name": "shared-auth-db",
+    "database_id": "66dae0a8-6719-43ac-8245-1dd7e02716a7"
+  },
+  {
+    "binding": "TAPESTRY_DB",
+    "database_name": "tapestry-db",
+    "database_id": "YOUR_TAPESTRY_DB_ID"
+  }
+],
+"r2_buckets": [
+  {
+    "binding": "MEDIA",
+    "bucket_name": "tapestry-media"
+  }
+]
+
 }
