@@ -32,13 +32,62 @@ export function Home() {
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const plan = usePlan(); const memos = useLiveQuery(() => db.memo.toArray(), [], []);
-  useEffect(() => { void (async () => {
-    const recent = await lastListenedWellId();
-    const w = (recent && await wellView(recent)) || await wellView(wellId) || await wellView('courage-for-difficult-days'); if (!w) return;
-    const v = await verseOfWell(w);
-    setWell(w); setIdx(v?.itemIndex ?? 0); setP(v?.passage ?? null);
-    setOne(v ? { key: v.key, text: v.verse.text, label: formatReference({ ...v.passage.ref, verseStart: v.verse.n, verseEnd: v.verse.n } as Ref) } : null);
-  })(); }, [wellId, prog, pl.queue[0]?.wellId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      // A stale or damaged listening/progress record must not prevent Home
+      // from falling back to the selected well or the built-in starter well.
+      let recent: string | null = null;
+      try {
+        recent = await lastListenedWellId();
+      } catch {
+        // Continue with the selected/default well.
+      }
+
+      const safelyLoadWell = async (id: string | null | undefined) => {
+        if (!id) return null;
+        try {
+          return await wellView(id);
+        } catch {
+          return null;
+        }
+      };
+
+      const w =
+        (await safelyLoadWell(recent)) ??
+        (await safelyLoadWell(wellId)) ??
+        (await safelyLoadWell('courage-for-difficult-days'));
+      if (!w || cancelled) return;
+
+      // Display the well immediately. Loading its optional verse is a
+      // separate operation and must not hold the entire Home screen hostage.
+      setWell(w);
+      setIdx(0);
+      setP(null);
+      setOne(null);
+
+      try {
+        const v = await verseOfWell(w);
+        if (cancelled) return;
+        setIdx(v?.itemIndex ?? 0);
+        setP(v?.passage ?? null);
+        setOne(v ? {
+          key: v.key,
+          text: v.verse.text,
+          label: formatReference({
+            ...v.passage.ref,
+            verseStart: v.verse.n,
+            verseEnd: v.verse.n,
+          } as Ref),
+        } : null);
+      } catch {
+        // Home remains usable even if the Scripture API is unavailable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [wellId, prog, pl.queue[0]?.wellId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void Promise.all(pinned.map((id) => wellView(id))).then((v) => setPins(v.filter((x): x is WellView => !!x))); }, [pinned.join(','), prog]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!well) return <div className="screen"><p className="mut">Loading…</p></div>;
   const due = hasFeature(plan, 'recall_scheduling') ? dueRecall(memos) : [];
