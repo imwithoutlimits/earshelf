@@ -1,7 +1,7 @@
 import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
+import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
 
-// Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
-const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev/";
+const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.workers.dev";
 
 export const API_BASE_URL = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
@@ -36,7 +36,6 @@ async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<
 }
 
 export const tapestryApi = {
-  // Profile (D1)
   getProfile: () => apiFetch("/api/profile"),
   updateProfile: (payload: {
     display_name?: string;
@@ -50,7 +49,6 @@ export const tapestryApi = {
       body: JSON.stringify(payload),
     }),
 
-  // Scripture Passage & User Highlights/Notes (D1)
   getScripturePassage: (book: string, chapter: number, translation = "WEB") =>
     apiFetch(
       `/api/scripture/passage?book=${encodeURIComponent(book)}&chapter=${encodeURIComponent(
@@ -88,7 +86,6 @@ export const tapestryApi = {
       method: "DELETE",
     }),
 
-  // Bookmarks / Reader (D1)
   getBookmarks: () => apiFetch("/api/bookmarks"),
   saveBookmark: (bookmark: {
     url: string;
@@ -120,9 +117,9 @@ export const tapestryApi = {
       method: "DELETE",
     }),
 
-  // Natural Narration via Kokoro TTS + R2
   narrateText: async (params: {
     text: string;
+    provider?: TtsProvider; // "kokoro" OR "deepgram"
     title?: string;
     voice?: string;
     speed?: number;
@@ -133,6 +130,7 @@ export const tapestryApi = {
     const res = await apiFetch<{
       ok: boolean;
       cached: boolean;
+      provider: TtsProvider;
       r2Key: string;
       audioUrl: string;
       voice: string;
@@ -140,7 +138,10 @@ export const tapestryApi = {
       sizeBytes: number;
     }>("/api/tts/narrate", {
       method: "POST",
-      body: JSON.stringify(params),
+      body: JSON.stringify({
+        ...params,
+        provider: params.provider || "kokoro",
+      }),
     });
 
     const resolvedAudioUrl = res.audioUrl.startsWith("http")
