@@ -73,6 +73,119 @@ export async function currentSession() {
   return getSession(authClient);
 }
 
+/**
+ * Dedicated compatibility adapter for the shared billing store.
+ *
+ * Keep this separate from `supabase` below: that shim is deliberately
+ * session-only and throws for database/RPC operations. The billing store
+ * needs these reads and the start_trial operation, all routed through the
+ * authenticated EarShelf product API (Better Auth + D1).
+ */
+export const planStoreClient = {
+  auth: {
+    async getSession() {
+      const { session } = await currentSession();
+      return {
+        data: {
+          session: session ? { user: { id: session.user.id } } : null,
+        },
+      };
+    },
+    onAuthStateChange(
+      callback: (event: string, session: { user: { id: string } } | null) => void,
+    ) {
+      let active = true;
+      let last = "";
+      const check = async () => {
+        if (!active) return;
+        try {
+          const { session } = await currentSession();
+          if (!active) return;
+          const next = session?.user.id ?? "";
+          if (next !== last) {
+            last = next;
+            callback("SESSION_CHANGED", session ? { user: { id: next } } : null);
+          }
+        } catch {
+          // A temporary session lookup failure must not break app startup.
+        }
+      };
+      const timer = window.setInterval(() => void check(), 30_000);
+      void check();
+      return {
+        data: {
+          subscription: {
+            unsubscribe: () => {
+              active = false;
+              window.clearInterval(timer);
+            },
+          },
+        },
+      };
+    },
+  },
+  from(table: string) {
+    let selected = "";
+    return {
+      select(columns: string) {
+        selected = columns;
+        return this;
+      },
+      eq(_column: string, _value: unknown) {
+        return this;
+      },
+      async maybeSingle() {
+        if (!selected) return { data: null, error: null };
+        try {
+          if (table === "entitlements") {
+            const value = await apiGet<{
+              plan: string;
+              active: boolean;
+              expires_at: string | null;
+            }>("/v1/entitlements");
+            return {
+              data: {
+                plan: value.plan,
+                active: value.active,
+                expires_at: value.expires_at,
+              },
+              error: null,
+            };
+          }
+          if (table === "trials") {
+            const value = await apiGet<{
+              trial: {
+                plan: string;
+                started_at: string;
+                ends_at: string;
+              } | null;
+            }>("/v1/trials");
+            return { data: value.trial, error: null };
+          }
+          return { data: null, error: null };
+        } catch (error) {
+          return { data: null, error };
+        }
+      },
+    };
+  },
+  async rpc(name: string, args?: Record<string, unknown>) {
+    if (name !== "start_trial") {
+      return { data: null, error: new Error(`Unsupported API operation: ${name}`) };
+    }
+    try {
+      return {
+        data: await apiPost("/v1/trials/start", {
+          product: args?.p_product ?? "earshelf",
+        }),
+        error: null,
+      };
+    } catch (error) {
+      return { data: null, error };
+    }
+  },
+};
+
 /** Transitional shim — session only. Data/storage must use apiGet/apiPost. */
 // Temporary source-compatibility surface for modules not yet migrated to the
 // product API. Keep it permissive so legacy query chains do not poison the
