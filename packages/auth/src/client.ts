@@ -18,7 +18,7 @@ export function createAppAuthClient(baseURL: string) {
           catch { return ""; }
         },
       },
-      onSuccess: (ctx) => {
+      onSuccess: (ctx: { response: Response }) => {
         // The server-side bearer() plugin returns the API token in this header.
         // Keep it on this app origin so Oracle requests can use Authorization.
         const token = ctx.response.headers.get("set-auth-token");
