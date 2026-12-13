@@ -15,6 +15,18 @@ export const authClient = createAppAuthClient(
 
 export const supabase: any = null;
 
+/** Return the live Better Auth session in the same shape used by Tapestry.
+ * Kept as a compatibility export for activity sync and other legacy callers.
+ */
+export async function currentSession(): Promise<any> {
+  try {
+    const result = await authClient.getSession();
+    return result?.data ?? { session: null, user: null };
+  } catch {
+    return { session: null, user: null };
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
