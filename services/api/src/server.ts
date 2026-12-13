@@ -431,7 +431,7 @@ Object.assign(routes, earshelfActivityRoutes({ limit, bad }));
 Object.assign(routes, earshelfPushRoutes({ limit, bad }));
 Object.assign(routes, adminRoutes({ limit }));
 
-const tokenCache = new Map<string, { id: string; email?: string; exp: number }>();
+const tokenCache = new Map<string, { id: string; email?: string; token: string; exp: number }>();
 async function authenticate(req: IncomingMessage): Promise<{ id: string; email?: string; token: string }> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
   if (!m) throw new HttpError(401, 'unauthorized', 'Sign in to use this.');
@@ -453,7 +453,7 @@ async function authenticate(req: IncomingMessage): Promise<{ id: string; email?:
       const payload = await response.json() as { user?: { id?: string; email?: string }; session?: unknown; data?: { user?: { id?: string; email?: string }; session?: unknown } };
       const user = payload.user ?? payload.data?.user;
       if (user?.id) {
-        const verified = { id: user.id, email: user.email };
+        const verified = { id: user.id, email: user.email, token };
         tokenCache.set(token, { ...verified, exp: Date.now() + 30_000 });
         if (tokenCache.size > 2000) tokenCache.clear();
         return { ...verified, token };
@@ -466,9 +466,10 @@ async function authenticate(req: IncomingMessage): Promise<{ id: string; email?:
   // Temporary compatibility for users whose sessions are still Supabase-issued during migration.
   const legacy = await getUser(token).catch(() => null);
   if (legacy) {
-    tokenCache.set(token, { ...legacy, exp: Date.now() + 30_000 });
+    const verifiedLegacy = { ...legacy, token };
+    tokenCache.set(token, { ...verifiedLegacy, exp: Date.now() + 30_000 });
     if (tokenCache.size > 2000) tokenCache.clear();
-    return legacy;
+    return verifiedLegacy;
   }
   throw new HttpError(401, 'unauthorized', 'Your session has expired. Sign in again.');
 }
