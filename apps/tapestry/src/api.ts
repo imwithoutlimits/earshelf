@@ -10,7 +10,6 @@ export const API_BASE_URL = resolveApiBaseUrl(
 
 export const authClient: any = buildAuthClient(API_BASE_URL);
 
-// Supabase is being retired in favor of Cloudflare D1/R2/Better Auth; kept null for legacy compatibility
 export const supabase: any = null;
 
 export class ApiError extends Error {
@@ -40,7 +39,7 @@ export function getErrorMessage(err: unknown, fallback = "Unexpected error"): st
   return fallback;
 }
 
-async function rawApiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}): Promise<T> {
   const url = apiUrl(path);
   const headers = new Headers(init.headers || {});
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
@@ -53,7 +52,7 @@ async function rawApiFetch<T = any>(path: string, init: RequestInit = {}): Promi
   }
 
   const res = await fetch(url, {
-    ...init,
+    ...(init as RequestInit),
     headers,
     credentials: "include",
   });
@@ -75,14 +74,14 @@ async function rawApiFetch<T = any>(path: string, init: RequestInit = {}): Promi
   return data as T;
 }
 
-export async function apiGet<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiGet<T = any>(path: string, init: Record<string, any> = {}): Promise<T> {
   return rawApiFetch<T>(path, { ...init, method: "GET" });
 }
 
 export async function apiPost<T = any>(
   path: string,
   body?: unknown,
-  init: RequestInit = {}
+  init: Record<string, any> = {}
 ): Promise<T> {
   const serialized =
     body === undefined
@@ -103,7 +102,7 @@ export async function apiPost<T = any>(
 export async function apiPut<T = any>(
   path: string,
   body?: unknown,
-  init: RequestInit = {}
+  init: Record<string, any> = {}
 ): Promise<T> {
   const serialized =
     body === undefined
@@ -125,7 +124,7 @@ export async function apiUpload<T = any>(
   path: string,
   formDataOrFile: FormData | Blob | File,
   fieldName = "file",
-  init: RequestInit = {}
+  init: Record<string, any> = {}
 ): Promise<T> {
   let payload: FormData;
   if (typeof FormData !== "undefined" && formDataOrFile instanceof FormData) {
@@ -144,7 +143,7 @@ export async function apiUpload<T = any>(
   });
 }
 
-export async function apiDownload(path: string, init: RequestInit = {}): Promise<Blob> {
+export async function apiDownload(path: string, init: Record<string, any> = {}): Promise<Blob> {
   const url = apiUrl(path);
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
@@ -152,7 +151,7 @@ export async function apiDownload(path: string, init: RequestInit = {}): Promise
   }
 
   const res = await fetch(url, {
-    ...init,
+    ...(init as RequestInit),
     method: init.method || "GET",
     headers,
     credentials: "include",
@@ -166,7 +165,7 @@ export async function apiDownload(path: string, init: RequestInit = {}): Promise
   return res.blob();
 }
 
-export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+export async function apiBlob(path: string, init: Record<string, any> = {}): Promise<Blob> {
   return apiDownload(path, init);
 }
 
@@ -190,8 +189,7 @@ export const tapestryApi = {
     narration_speed?: number;
     bible_translation?: string;
     preferences?: Record<string, unknown>;
-  }) =>
-    apiPut("/api/profile", payload),
+  }) => apiPut("/api/profile", payload),
 
   getScripturePassage: (book: string, chapter: number, translation = "WEB") =>
     apiGet(
