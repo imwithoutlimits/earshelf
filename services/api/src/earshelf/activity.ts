@@ -37,6 +37,14 @@ export function checkLearningDay(body: Json, now: number): LearningDayChecked {
 
 export function earshelfActivityRoutes({ limit, bad }: Deps): Record<string, Route> {
   return {
+    'GET /v1/earshelf/activity': { auth: true, run: async (c) => {
+      const from = c.query.get('from') ?? addDays(localDay(Date.now(), 'UTC'), -400);
+      if (!isDay(from)) throw bad('The activity start date is invalid.');
+      const days = await rest<Array<{ day: string; seconds: number; learning_active?: boolean }>>(
+        `activity_days?select=day,seconds,learning_active&user_id=eq.${encodeURIComponent(c.user.id)}&product=eq.earshelf&day=gte.${encodeURIComponent(from)}&order=day.asc`,
+      );
+      return { days: days ?? [] };
+    } },
     'POST /v1/earshelf/learning-day': { auth: true, run: async (c) => {
       limit(`e-learn:${c.user.id}`, 600, 3600_000);
       const r = checkLearningDay(c.body, Date.now());
