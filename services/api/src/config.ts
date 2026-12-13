@@ -38,7 +38,25 @@ export const config = {
   // New projects have sb_publishable_ / sb_secret_ keys. The older anon / service_role names are still accepted.
   anonKey: e('SUPABASE_PUBLISHABLE_KEY') || e('SUPABASE_ANON_KEY'),
   serviceKey: e('SUPABASE_SECRET_KEY') || e('SUPABASE_SERVICE_ROLE_KEY'),
-  allowedOrigins: list(e('ALLOWED_ORIGINS')),
+  // Keep the two production Pages origins enabled even when ALLOWED_ORIGINS is omitted.
+  // Operators can add preview/custom domains through ALLOWED_ORIGINS without losing these defaults.
+  allowedOrigins: [...new Set([
+    'https://earshelf.pages.dev',
+    'https://tapestry-29h.pages.dev',
+    'https://earshelf.lehemnetwork.org',
+    'https://tapestry.lehemnetwork.org',
+    'http://localhost:5173',
+    'http://localhost:4173',
+    'http://localhost:5174',
+    'http://localhost:4174',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5174',
+    ...list(e('ALLOWED_ORIGINS')),
+  ])],
+  authWorkers: {
+    earshelf: e('EARSHELF_AUTH_URL', 'https://earshelf-api.buildingsaasapps.workers.dev').replace(/\/$/, ''),
+    tapestry: e('TAPESTRY_AUTH_URL', 'https://tapestry-api.buildingsaasapps.workers.dev').replace(/\/$/, ''),
+  },
   ls: { secret: '', plus: '', pro: '', tapestryPlus: '', tapestryPro: '' }, // Lemon Squeezy removed — Creem only
   // Creem is the payment provider. Lemon Squeezy above is kept only so an old webhook does not break; new sales go through Creem.
   creem: { apiKey: e('CREEM_API_KEY'), webhookSecret: e('CREEM_WEBHOOK_SECRET'), testMode: e('CREEM_TEST_MODE') === 'true', products: creemProductMap(process.env) },
@@ -50,6 +68,12 @@ export const config = {
   tts: {
     sampleRate: 24000,
     kokoroHostPort: hostPort(e('TTS_KOKORO_HOSTPORT')),
+    deepgram: {
+      key: e('DEEPGRAM_API_KEY'),
+      base: e('DEEPGRAM_BASE_URL', 'https://api.deepgram.com').replace(/\/$/, ''),
+      model: e('TTS_DEEPGRAM_MODEL'),
+      voices: list(e('TTS_DEEPGRAM_VOICES')),
+    },
     eleven: { key: e('ELEVENLABS_API_KEY'), base: 'https://api.elevenlabs.io', model: e('ELEVENLABS_MODEL', 'eleven_multilingual_v2'), voiceIds: list(e('ELEVENLABS_VOICE_IDS')), concurrency: Number(e('ELEVENLABS_CONCURRENCY', '2')), stability: 0.5 },
     renderSlots: Number(e('TTS_RENDER_SLOTS', '2')),
     pool: ttsPool,
