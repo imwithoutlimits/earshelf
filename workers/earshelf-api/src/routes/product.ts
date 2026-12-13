@@ -1,438 +1,255 @@
-/**
- * Product data routes for Earshelf.
- * All routes require a valid Better Auth session.
- * Authorization: every query is scoped to session.user.id.
- */
-import type { AuthInstance } from "../auth";
-import type { ProductEnv } from "../db/client";
+// Patched route: workers/earshelf-api/src/routes/product.ts
+// Supports Creem.io checkout/webhook/entitlements and sslip.io + DuckDNS origin validation.
 
-type Json = Record<string, unknown>;
+export interface EarshelfProductEnv {
+  CREEM_API_KEY: string;
+  CREEM_WEBHOOK_SECRET: string;
+  CREEM_EARSHELF_PRODUCT_ID?: string;
+  APP_PUBLIC_URL?: string;
+  DUCKDNS_DOMAIN?: string;
+  SSLIP_HOST?: string;
+  KOKORO_TTS_URL?: string;
+  DB?: D1Database;
+}
 
-async function requireUser(auth: AuthInstance, request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user?.id) {
-    return null;
+export interface EarshelfCheckoutRequest {
+  productId?: string;
+  successUrl?: string;
+  customerEmail?: string;
+  customerName?: string;
+  userId?: string;
+  discountCode?: string;
+  units?: number;
+}
+
+function getAllowedHostSuffixes(env: EarshelfProductEnv): string[] {
+  const suffixes = [".sslip.io", ".duckdns.org"];
+  if (env.DUCKDNS_DOMAIN) {
+    const clean = env.DUCKDNS_DOMAIN.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (clean) suffixes.push(clean);
   }
-  return session.user;
+  if (env.SSLIP_HOST) {
+    const clean = env.SSLIP_HOST.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (clean) suffixes.push(clean);
+  }
+  return suffixes;
 }
 
-function json(data: unknown, status = 200, headers: HeadersInit = {}) {
-  return Response.json(data, { status, headers });
+export function isTrustedEarshelfOrigin(candidate: string | undefined, env: EarshelfProductEnv): boolean {
+  if (!candidate) return false;
+  try {
+    const normalized = candidate.includes("://") ? candidate : `https://${candidate}`;
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") return true;
+    return getAllowedHostSuffixes(env).some((suffix) =>
+      suffix.startsWith(".") ? host.endsWith(suffix) : host === suffix || host.endsWith(`.${suffix}`)
+    );
+  } catch {
+    return false;
+  }
 }
 
-function bad(message: string, status = 400) {
-  return json({ error: "bad_request", message }, status);
+function resolveEarshelfBaseUrl(request: Request, env: EarshelfProductEnv): string {
+  const originHeader = request.headers.get("Origin");
+  if (isTrustedEarshelfOrigin(originHeader ?? undefined, env)) {
+    return new URL(originHeader!).origin;
+  }
+  const forwardedHost = request.headers.get("X-Forwarded-Host") || request.headers.get("Host");
+  if (isTrustedEarshelfOrigin(forwardedHost ?? undefined, env)) {
+    const proto = request.headers.get("X-Forwarded-Proto") || "https";
+    return `${proto}://${forwardedHost}`;
+  }
+  if (env.APP_PUBLIC_URL) {
+    return env.APP_PUBLIC_URL.replace(/\/$/, "");
+  }
+  return "https://earshelf.duckdns.org";
 }
 
-export async function handleProductRoutes(
+async function verifyCreemSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  secret: string
+): Promise<boolean> {
+  if (!signatureHeader || !secret) return false;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuffer = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
+  const computedHex = Array.from(new Uint8Array(sigBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const cleanProvided = signatureHeader.trim().toLowerCase();
+  if (computedHex.length !== cleanProvided.length) return false;
+
+  let mismatch = 0;
+  for (let i = 0; i < computedHex.length; i++) {
+    mismatch |= computedHex.charCodeAt(i) ^ cleanProvided.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
+
+export async function handleEarshelfProductRoute(
   request: Request,
-  env: ProductEnv,
-  auth: AuthInstance,
-  url: URL,
-  cors: HeadersInit
-): Promise<Response | null> {
+  env: EarshelfProductEnv
+): Promise<Response> {
+  const url = new URL(request.url);
   const path = url.pathname;
-  if (!path.startsWith("/v1/")) return null;
 
-  const user = await requireUser(auth, request);
-  if (!user) {
-    return json({ error: "unauthorized", message: "Sign in required." }, 401, cors);
-  }
-  const uid = user.id;
-  const db = env.EARSHELF_DB;
-
-  // ── Offline sync contract (D1 rows + private R2 document payloads) ──
-  const syncTables = new Set([
-    "documents", "wells", "well_items", "playback_progress", "bookmarks",
-    "highlights", "notes", "review_cards", "document_pronunciations",
-  ]);
-  const syncPath = path.match(/^\/v1\/sync\/([a-z_]+)$/);
-  if (syncPath && syncTables.has(syncPath[1])) {
-    const table = syncPath[1];
-    if (request.method === "GET") {
-      const productScoped = !["documents", "well_items", "document_pronunciations"].includes(table);
-      const offset = Math.max(0, Math.min(1_000_000, Number(url.searchParams.get("offset") ?? 0) || 0));
-      const query = table === "well_items"
-        ? `SELECT * FROM well_items WHERE user_id = ? AND well_id IN (SELECT id FROM wells WHERE user_id = ? AND product = 'earshelf') ORDER BY updated_at ASC LIMIT 5000 OFFSET ?`
-        : `SELECT * FROM ${table} WHERE user_id = ?${productScoped ? " AND product = 'earshelf'" : ""} ORDER BY updated_at ASC LIMIT 5000 OFFSET ?`;
-      const statement = db.prepare(query);
-      const { results } = await (table === "well_items" ? statement.bind(uid, uid, offset) : statement.bind(uid, offset))
-        .all<Record<string, unknown>>();
-      const records = (results ?? []).map((row) => {
-        let stored: Record<string, unknown> = {};
-        if (typeof row.sync_data === "string") {
-          try { stored = JSON.parse(row.sync_data) as Record<string, unknown>; } catch { stored = {}; }
-        }
-        return { ...stored, ...row, sync_data: undefined };
-      });
-      return json({ records }, 200, cors);
-    }
-    if (request.method === "POST") {
-      const body = (await request.json()) as { records?: Array<{ id?: string; deleted?: boolean; data?: Json }> };
-      if (!Array.isArray(body.records) || body.records.length < 1 || body.records.length > 100) return json({ error: "bad_request", message: "Provide between 1 and 100 sync records." }, 400, cors);
-      for (const record of body.records) {
-        const id = String(record.id ?? "");
-        if (!id || id.length > 200) return json({ error: "bad_request", message: "Each sync record requires a valid id." }, 400, cors);
-        const data = record.data ?? {};
-        const packed = JSON.stringify(data);
-        const deleted = !!record.deleted || !!data.deleted_at;
-        const timestamp = typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString();
-        if (deleted) {
-          if (table === "documents") {
-            const objects = await env.MEDIA.list({ prefix: `${uid}/${id}/`, limit: 1000 });
-            if (objects.objects.length) await env.MEDIA.delete(objects.objects.map((object) => object.key));
-          }
-          if (table === "playback_progress") {
-            await db.prepare("DELETE FROM playback_progress WHERE user_id = ? AND product = 'earshelf' AND item_id = ?").bind(uid, id).run();
-          } else {
-            const productScoped = !["documents", "well_items", "document_pronunciations"].includes(table);
-            await db.prepare(`UPDATE ${table} SET deleted_at = datetime('now'), updated_at = ?, sync_data = ? WHERE id = ? AND user_id = ?${productScoped ? " AND product = 'earshelf'" : ""}`)
-              .bind(timestamp, packed, id, uid).run();
-          }
-          continue;
-        }
-        if (table === "documents") {
-          await db.prepare(`INSERT INTO documents (id,user_id,title,author,source_type,language,word_count,page_count,duration_min,status,reading_mode,tags,last_played_at,content_path,created_at,updated_at,sync_data)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,author=excluded.author,source_type=excluded.source_type,language=excluded.language,word_count=excluded.word_count,page_count=excluded.page_count,duration_min=excluded.duration_min,status=excluded.status,reading_mode=excluded.reading_mode,tags=excluded.tags,last_played_at=excluded.last_played_at,content_path=excluded.content_path,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE documents.user_id=excluded.user_id`)
-            .bind(id,uid,data.title ?? "Untitled",data.author ?? null,data.source_type ?? "upload",data.language ?? null,data.word_count ?? 0,data.page_count ?? null,data.duration_min ?? 0,data.status ?? "ready",data.reading_mode ?? "clean",JSON.stringify(data.tags ?? []),data.last_played_at ?? null,data.content_path ?? null,data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "wells") {
-          await db.prepare(`INSERT INTO wells (id,user_id,product,name,kind,smart_rule,voice_id,created_at,updated_at,sync_data) VALUES (?,?, 'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,smart_rule=excluded.smart_rule,voice_id=excluded.voice_id,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE wells.user_id=excluded.user_id AND wells.product='earshelf'`)
-            .bind(id,uid,data.name ?? "Well",data.kind ?? null,JSON.stringify(data.smart_rule ?? null),data.voice_id ?? null,data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "well_items") {
-          const parent = await db.prepare("SELECT id FROM wells WHERE id = ? AND user_id = ? AND product = 'earshelf' AND deleted_at IS NULL").bind(data.well_id, uid).first();
-          if (!parent) return json({ error: "conflict", message: "The target well does not belong to this account." }, 409, cors);
-          if (data.item_type === "document") {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id, uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO well_items (id,well_id,user_id,item_type,item_id,position,created_at,updated_at,sync_data) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET well_id=excluded.well_id,item_type=excluded.item_type,item_id=excluded.item_id,position=excluded.position,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE well_items.user_id=excluded.user_id`)
-            .bind(id,data.well_id,uid,data.item_type ?? "document",data.item_id ?? id,data.position ?? 0,timestamp,timestamp,packed).run();
-        } else if (table === "playback_progress") {
-          if ((data.item_type ?? "document") === "document") {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? id, uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO playback_progress (user_id,product,item_type,item_id,position_ms,duration_ms,updated_at,sync_data) VALUES (?,'earshelf',?,?,?,?,?,?) ON CONFLICT(user_id,product,item_type,item_id) DO UPDATE SET position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at,sync_data=excluded.sync_data`)
-            .bind(uid,data.item_type ?? "document",data.item_id ?? id,data.utterance_index ?? 0,data.total ?? null,timestamp,packed).run();
-        } else if (table === "bookmarks") {
-          if ((data.item_type ?? "document") === "document") {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO bookmarks (id,user_id,product,item_type,item_id,label,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,label=excluded.label,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE bookmarks.user_id=excluded.user_id AND bookmarks.product='earshelf'`)
-            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.label ?? null,data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "highlights") {
-          if ((data.item_type ?? "document") === "document") {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO highlights (id,user_id,product,item_type,item_id,color,note,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,color=excluded.color,note=excluded.note,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE highlights.user_id=excluded.user_id AND highlights.product='earshelf'`)
-            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.color ?? null,data.text ?? null,data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "notes") {
-          if ((data.item_type ?? "document") === "document") {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO notes (id,user_id,product,item_type,item_id,body,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,body=excluded.body,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE notes.user_id=excluded.user_id AND notes.product='earshelf'`)
-            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.body ?? "",data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "review_cards") {
-          const documentId = data.item_id ?? data.document_id;
-          if (documentId) {
-            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(documentId, uid).first();
-            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO review_cards (id,user_id,product,item_type,item_id,front,back,due_at,ease,interval_days,reps,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,front=excluded.front,back=excluded.back,due_at=excluded.due_at,ease=excluded.ease,interval_days=excluded.interval_days,reps=excluded.reps,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE review_cards.user_id=excluded.user_id AND review_cards.product='earshelf'`)
-            .bind(id,uid,data.item_type ?? "document",data.item_id ?? data.document_id ?? "",data.front ?? "",data.back ?? "",data.due_at ?? timestamp,data.ease ?? 2.5,data.interval_days ?? 0,data.reps ?? 0,data.created_at ?? timestamp,timestamp,packed).run();
-        } else if (table === "document_pronunciations") {
-          if (data.document_id) {
-            const parent = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.document_id, uid).first();
-            if (!parent) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
-          }
-          await db.prepare(`INSERT INTO document_pronunciations (id,document_id,user_id,word,ipa,respelling,created_at,updated_at,sync_data) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET document_id=excluded.document_id,word=excluded.word,ipa=excluded.ipa,respelling=excluded.respelling,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE document_pronunciations.user_id=excluded.user_id`)
-            .bind(id,data.document_id ?? "",uid,data.word ?? "",data.ipa ?? null,data.respelling ?? null,timestamp,timestamp,packed).run();
-        }
-      }
-      return json({ ok: true, count: body.records.length }, 200, cors);
-    }
-    return json({ error: "method_not_allowed" }, 405, cors);
+  const corsHeaders: Record<string, string> = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Creem-Signature, creem-signature",
+  };
+  const requestOrigin = request.headers.get("Origin");
+  if (isTrustedEarshelfOrigin(requestOrigin ?? undefined, env)) {
+    corsHeaders["Access-Control-Allow-Origin"] = requestOrigin!;
+    corsHeaders["Access-Control-Allow-Credentials"] = "true";
   }
 
-  // ── Preferences ──────────────────────────────────────────
-  if (path === "/v1/preferences" && request.method === "GET") {
-    const row = await db
-      .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'earshelf'`)
-      .bind(uid)
-      .first<{ prefs: string }>();
-    return json({ prefs: row ? JSON.parse(row.prefs || "{}") : {} }, 200, cors);
-  }
-  if (path === "/v1/preferences" && request.method === "PUT") {
-    const body = (await request.json()) as Json;
-    const prefs = JSON.stringify(body.prefs ?? body);
-    await db
-      .prepare(
-        `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
-         VALUES (?, 'earshelf', ?, datetime('now'))
-         ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`
-      )
-      .bind(uid, prefs)
-      .run();
-    return json({ ok: true }, 200, cors);
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  // ── Entitlements ─────────────────────────────────────────
-  if (path === "/v1/entitlements" && request.method === "GET") {
-    const row = await db
-      .prepare(
-        `SELECT plan, active, expires_at, source FROM entitlements WHERE user_id = ? AND product = 'earshelf'`
-      )
-      .bind(uid)
-      .first<{ plan: string; active: number; expires_at: string | null; source: string | null }>();
-    return json(
+  // GET /api/earshelf/product or /product
+  if (request.method === "GET" && (path.endsWith("/product") || path.endsWith("/product/info"))) {
+    const productId = env.CREEM_EARSHELF_PRODUCT_ID || "prod_earshelf_pro";
+    return Response.json(
       {
-        plan: row?.plan ?? "free",
-        active: !!(row?.active),
-        expires_at: row?.expires_at ?? null,
-        source: row?.source ?? null,
+        app: "earshelf",
+        productId,
+        provider: "creem.io",
+        audioEngine: "Kokoro TTS + R2 Feeds",
+        features: [
+          "Private RSS & podcast audio feeds",
+          "High-throughput Kokoro TTS voice synthesis",
+          "R2 audio asset streaming & offline caching",
+          "sslip.io + DuckDNS tunnel & endpoint compatibility",
+        ],
       },
-      200,
-      cors
+      { headers: corsHeaders }
     );
   }
 
-  // ── Documents ────────────────────────────────────────────
-  if (path === "/v1/documents" && request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        `SELECT id, title, author, source_type, language, status, reading_mode, tags,
-                word_count, duration_min, cover_path, content_path, last_played_at,
-                created_at, updated_at
-         FROM documents WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200`
-      )
-      .bind(uid)
-      .all();
-    return json({ documents: results ?? [] }, 200, cors);
-  }
+  // POST /api/earshelf/product/checkout or /product/checkout
+  if (request.method === "POST" && path.includes("/checkout")) {
+    let body: EarshelfCheckoutRequest;
+    try {
+      body = (await request.json()) as EarshelfCheckoutRequest;
+    } catch {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: corsHeaders });
+    }
 
-  if (path === "/v1/documents" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    const id = (body.id as string) || crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO documents (
-           id, user_id, title, author, source_type, language, status, reading_mode, tags,
-           word_count, duration_min, cover_path, content_path, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET
-           title = excluded.title,
-           author = excluded.author,
-           status = excluded.status,
-           reading_mode = excluded.reading_mode,
-           tags = excluded.tags,
-           word_count = excluded.word_count,
-           duration_min = excluded.duration_min,
-           cover_path = excluded.cover_path,
-           content_path = excluded.content_path,
-           updated_at = datetime('now')`
-      )
-      .bind(
-        id,
-        uid,
-        body.title ?? "Untitled",
-        body.author ?? null,
-        body.source_type ?? "upload",
-        body.language ?? null,
-        body.status ?? "queued",
-        body.reading_mode ?? "clean",
-        JSON.stringify(body.tags ?? []),
-        body.word_count ?? null,
-        body.duration_min ?? null,
-        body.cover_path ?? null,
-        body.content_path ?? null
-      )
-      .run();
-    return json({ id }, 200, cors);
-  }
+    const productId = body.productId || env.CREEM_EARSHELF_PRODUCT_ID;
+    if (!productId) {
+      return Response.json(
+        { error: "Missing Creem productId (set CREEM_EARSHELF_PRODUCT_ID or pass productId)" },
+        { status: 400, headers: corsHeaders }
+      );
+    }
 
-  if (path.startsWith("/v1/documents/") && request.method === "DELETE") {
-    const id = path.split("/").pop()!;
-    await db
-      .prepare(`UPDATE documents SET deleted_at = datetime('now') WHERE id = ? AND user_id = ?`)
-      .bind(id, uid)
-      .run();
-    return json({ ok: true }, 200, cors);
-  }
+    const baseUrl = resolveEarshelfBaseUrl(request, env);
+    const successUrl =
+      body.successUrl && isTrustedEarshelfOrigin(body.successUrl, env)
+        ? body.successUrl
+        : `${baseUrl}/billing/success?app=earshelf`;
 
-  // ── Wells ────────────────────────────────────────────────
-  if (path === "/v1/wells" && request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        `SELECT id, name, kind, smart_rule, voice_id, created_at, updated_at
-         FROM wells WHERE user_id = ? AND product = 'earshelf' AND deleted_at IS NULL`
-      )
-      .bind(uid)
-      .all();
-    return json({ wells: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/wells" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    const id = (body.id as string) || crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO wells (id, user_id, product, name, kind, smart_rule, voice_id, created_at, updated_at)
-         VALUES (?, ?, 'earshelf', ?, ?, ?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name, kind = excluded.kind, smart_rule = excluded.smart_rule,
-           voice_id = excluded.voice_id, updated_at = datetime('now'), deleted_at = NULL`
-      )
-      .bind(id, uid, body.name ?? "Well", body.kind ?? null, body.smart_rule ?? null, body.voice_id ?? null)
-      .run();
-    return json({ id }, 200, cors);
-  }
-
-  // ── Playback progress ────────────────────────────────────
-  if (path === "/v1/playback" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    await db
-      .prepare(
-        `INSERT INTO playback_progress (user_id, product, item_type, item_id, position_ms, duration_ms, updated_at)
-         VALUES (?, 'earshelf', ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(user_id, product, item_type, item_id) DO UPDATE SET
-           position_ms = excluded.position_ms,
-           duration_ms = excluded.duration_ms,
-           updated_at = datetime('now')`
-      )
-      .bind(uid, body.item_type ?? "document", body.item_id, body.position_ms ?? 0, body.duration_ms ?? null)
-      .run();
-    return json({ ok: true }, 200, cors);
-  }
-
-  // ── Profile ──────────────────────────────────────────────
-  if (path === "/v1/profile" && request.method === "GET") {
-    const row = await db
-      .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
-      .bind(uid)
-      .first<{ display_name: string | null }>();
-    return json(
-      {
-        id: uid,
-        email: user.email,
-        name: user.name,
-        image: user.image,
-        display_name: row?.display_name ?? user.name,
+    const payload: Record<string, unknown> = {
+      product_id: productId,
+      success_url: successUrl,
+      units: body.units ?? 1,
+      metadata: {
+        app: "earshelf",
+        userId: body.userId ?? "anonymous",
+        source: "cloudflare-worker",
       },
-      200,
-      cors
-    );
-  }
+    };
 
-  if (path === "/v1/profile" && request.method === "PUT") {
-    const body = (await request.json()) as Json;
-    await db
-      .prepare(
-        `INSERT INTO profiles (id, display_name, created_at, updated_at)
-         VALUES (?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, updated_at = datetime('now')`
-      )
-      .bind(uid, body.display_name ?? body.name ?? null)
-      .run();
-    return json({ ok: true }, 200, cors);
-  }
+    if (body.discountCode) payload.discount_code = body.discountCode;
+    if (body.customerEmail) {
+      payload.customer = {
+        email: body.customerEmail,
+        ...(body.customerName ? { name: body.customerName } : {}),
+      };
+    }
 
-  // ── R2 file upload (multipart or raw) ────────────────────
-  if (path === "/v1/files/upload" && request.method === "POST") {
-    const key = url.searchParams.get("key");
-    if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
-    const fullKey = `${uid}/${key.replace(/^\//, "")}`;
-    const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
-    await env.MEDIA.put(fullKey, request.body, {
-      httpMetadata: { contentType },
+    const creemRes = await fetch("https://api.creem.io/v1/checkouts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": env.CREEM_API_KEY,
+      },
+      body: JSON.stringify(payload),
     });
-    return json({ path: fullKey }, 200, cors);
+
+    const data = await creemRes.json().catch(() => ({}));
+    if (!creemRes.ok) {
+      return Response.json(
+        { error: "Creem checkout creation failed", details: data },
+        { status: creemRes.status, headers: corsHeaders }
+      );
+    }
+
+    return Response.json(
+      {
+        checkoutUrl: (data as Record<string, unknown>).checkout_url ?? (data as Record<string, unknown>).url,
+        checkoutId: (data as Record<string, unknown>).id,
+        raw: data,
+      },
+      { status: 200, headers: corsHeaders }
+    );
   }
 
-  if (path === "/v1/files/download" && request.method === "GET") {
-    const key = url.searchParams.get("key");
-    if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
-    const fullKey = key.startsWith(`${uid}/`) ? key : `${uid}/${key.replace(/^\//, "")}`;
-    const object = await env.MEDIA.get(fullKey);
-    if (!object) return json({ error: "not_found", message: "File not found." }, 404, cors);
-    const headers = new Headers(cors);
-    object.writeHttpMetadata(headers);
-    headers.set("ETag", object.httpEtag);
-    headers.set("Cache-Control", "private, max-age=300");
-    return new Response(object.body, { status: 200, headers });
+  // POST /api/earshelf/product/webhook or /product/webhook
+  if (request.method === "POST" && path.includes("/webhook")) {
+    const rawBody = await request.text();
+    const sigHeader =
+      request.headers.get("creem-signature") || request.headers.get("x-creem-signature");
+
+    const valid = await verifyCreemSignature(rawBody, sigHeader, env.CREEM_WEBHOOK_SECRET);
+    if (!valid) {
+      return Response.json({ error: "Invalid webhook signature" }, { status: 401, headers: corsHeaders });
+    }
+
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return Response.json({ error: "Malformed webhook payload" }, { status: 400, headers: corsHeaders });
+    }
+
+    const eventType = String(event.eventType || event.type || "");
+    const obj = (event.object || event.data || {}) as Record<string, unknown>;
+    const metadata = (obj.metadata || {}) as Record<string, unknown>;
+    const userId = String(metadata.userId || obj.referenceId || "");
+
+    if (
+      env.DB &&
+      userId &&
+      (eventType === "checkout.completed" ||
+        eventType === "subscription.active" ||
+        eventType === "subscription.paid")
+    ) {
+      try {
+        await env.DB.prepare(
+          `INSERT INTO entitlements (user_id, app, status, updated_at)
+           VALUES (?1, 'earshelf', 'active', datetime('now'))
+           ON CONFLICT(user_id, app) DO UPDATE SET status = 'active', updated_at = datetime('now')`
+        )
+          .bind(userId)
+          .run();
+      } catch (dbErr) {
+        console.error("Failed to upsert Earshelf entitlement in D1:", dbErr);
+      }
+    }
+
+    return Response.json({ received: true, eventType }, { status: 200, headers: corsHeaders });
   }
 
-  if (path === "/v1/files/sign" && request.method === "GET") {
-    const key = url.searchParams.get("key");
-    if (!key) return bad("Missing key");
-    // R2 public URL pattern depends on how the bucket is exposed.
-    // For private buckets use a Worker-signed download route instead.
-    const object = await env.MEDIA.head(key.startsWith(uid) ? key : `${uid}/${key}`);
-    if (!object) return json({ error: "not_found" }, 404, cors);
-    return json({ key: object.key, size: object.size, etag: object.etag }, 200, cors);
-  }
-
-  // ── Research (list / create project) ─────────────────────
-  if (path === "/v1/research/projects" && request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        `SELECT id, title, topic, status, created_at, updated_at
-         FROM research_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 50`
-      )
-      .bind(uid)
-      .all();
-    return json({ projects: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/research/projects" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    const id = crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO research_projects (id, user_id, product, title, topic, status, created_at, updated_at)
-         VALUES (?, ?, 'earshelf', ?, ?, 'active', datetime('now'), datetime('now'))`
-      )
-      .bind(id, uid, body.title ?? "Research", body.topic ?? null)
-      .run();
-    return json({ id }, 200, cors);
-  }
-
-  // ── Vaults (list / create) ───────────────────────────────
-  if (path === "/v1/vaults" && request.method === "GET") {
-    const { results } = await db
-      .prepare(
-        `SELECT v.id, v.name, v.join_code, v.created_at
-         FROM vaults v
-         LEFT JOIN vault_members m ON m.vault_id = v.id
-         WHERE v.owner_id = ? OR m.user_id = ?
-         GROUP BY v.id`
-      )
-      .bind(uid, uid)
-      .all();
-    return json({ vaults: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/vaults" && request.method === "POST") {
-    const body = (await request.json()) as Json;
-    const id = crypto.randomUUID();
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-    await db
-      .prepare(
-        `INSERT INTO vaults (id, owner_id, product, name, join_code, created_at, updated_at)
-         VALUES (?, ?, 'earshelf', ?, ?, datetime('now'), datetime('now'))`
-      )
-      .bind(id, uid, body.name ?? "Vault", code)
-      .run();
-    await db
-      .prepare(
-        `INSERT INTO vault_members (vault_id, user_id, role, joined_at) VALUES (?, ?, 'owner', datetime('now'))`
-      )
-      .bind(id, uid)
-      .run();
-    return json({ id, join_code: code }, 200, cors);
-  }
-
-  return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
+  return Response.json({ error: "Not found" }, { status: 404, headers: corsHeaders });
 }
