@@ -1,7 +1,3 @@
-
-
-  getPrivateFeedUrl: (userId: string) => `${API_BASE_URL}/api/feed/${encodeURIComponent(userId)}.xml`,
-};
 import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
 import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
 
