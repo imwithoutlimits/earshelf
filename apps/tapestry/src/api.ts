@@ -3,7 +3,7 @@ import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarrati
 
 const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.workers.dev";
 
-export const API_BASE_URL = resolveApiBaseUrl(
+export const API_BASE_URL: string = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
   DEFAULT_TAPESTRY_WORKER_URL
 );
@@ -59,15 +59,15 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
 
   const contentType = res.headers.get("content-type") || "";
   const data = contentType.includes("application/json")
-    ? await res.json().catch(() => null)
-    : await res.text().catch(() => null);
+    ? await res.json().catch(() => ({}))
+    : await res.text().catch(() => "");
 
   if (!res.ok) {
     const msg =
-      (data && typeof data === "object" && (data.error || data.message)) ||
+      (data && typeof data === "object" && ((data as any).error || (data as any).message)) ||
       (typeof data === "string" && data) ||
       `Request failed (${res.status}) for ${path}`;
-    const errCode = (data && typeof data === "object" && data.code) || undefined;
+    const errCode = (data && typeof data === "object" && (data as any).code) || undefined;
     throw new ApiError(msg, res.status, data, errCode);
   }
 
@@ -75,6 +75,10 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
 }
 
 export async function apiGet<T = any>(path: string, init: Record<string, any> = {}): Promise<T> {
+  return rawApiFetch<T>(path, { ...init, method: "GET" });
+}
+
+export async function publicApiGet<T = any>(path: string, init: Record<string, any> = {}): Promise<T> {
   return rawApiFetch<T>(path, { ...init, method: "GET" });
 }
 
@@ -118,6 +122,31 @@ export async function apiPut<T = any>(
     method: "PUT",
     body: serialized,
   });
+}
+
+export async function apiPatch<T = any>(
+  path: string,
+  body?: unknown,
+  init: Record<string, any> = {}
+): Promise<T> {
+  const serialized =
+    body === undefined
+      ? undefined
+      : typeof FormData !== "undefined" && body instanceof FormData
+      ? body
+      : typeof body === "string"
+      ? body
+      : JSON.stringify(body);
+
+  return rawApiFetch<T>(path, {
+    ...init,
+    method: "PATCH",
+    body: serialized,
+  });
+}
+
+export async function apiDelete<T = any>(path: string, init: Record<string, any> = {}): Promise<T> {
+  return rawApiFetch<T>(path, { ...init, method: "DELETE" });
 }
 
 export async function apiUpload<T = any>(
@@ -169,6 +198,22 @@ export async function apiBlob(path: string, init: Record<string, any> = {}): Pro
   return apiDownload(path, init);
 }
 
+export async function currentSession(): Promise<any> {
+  try {
+    if (authClient && typeof authClient.getSession === "function") {
+      const res = await authClient.getSession();
+      if (res && typeof res === "object" && "data" in res) {
+        return (res as any).data ?? null;
+      }
+      return res ?? null;
+    }
+    const res = await apiGet<{ session?: any; user?: any; data?: any }>("/api/auth/get-session");
+    return res?.data ?? res?.session ?? (res?.user ? { user: res.user } : null);
+  } catch {
+    return null;
+  }
+}
+
 export const planStoreClient = {
   get: (path = "/api/profile") => apiGet(path),
   post: (path: string, body?: unknown) => apiPost(path, body),
@@ -182,17 +227,31 @@ export async function signOutUser() {
 }
 
 export const tapestryApi = {
-  getProfile: () => apiGet("/api/profile"),
+  API_BASE_URL,
+  apiUrl,
+  apiGet,
+  publicApiGet,
+  apiPost,
+  apiPut,
+  apiPatch,
+  apiDelete,
+  apiUpload,
+  apiDownload,
+  apiBlob,
+  currentSession,
+  signOutUser,
+
+  getProfile: () => apiGet<any>("/api/profile"),
   updateProfile: (payload: {
     display_name?: string;
     preferred_voice?: string;
     narration_speed?: number;
     bible_translation?: string;
     preferences?: Record<string, unknown>;
-  }) => apiPut("/api/profile", payload),
+  }) => apiPut<any>("/api/profile", payload),
 
   getScripturePassage: (book: string, chapter: number, translation = "WEB") =>
-    apiGet(
+    apiGet<any>(
       `/api/scripture/passage?book=${encodeURIComponent(book)}&chapter=${encodeURIComponent(
         String(chapter)
       )}&translation=${encodeURIComponent(translation)}`
@@ -203,7 +262,7 @@ export const tapestryApi = {
     if (book) params.set("book", book);
     if (chapter !== undefined) params.set("chapter", String(chapter));
     const qs = params.toString();
-    return apiGet(`/api/scripture${qs ? `?${qs}` : ""}`);
+    return apiGet<any>(`/api/scripture${qs ? `?${qs}` : ""}`);
   },
 
   saveScriptureEntry: (entry: {
@@ -217,12 +276,12 @@ export const tapestryApi = {
     note?: string;
     highlight_color?: string;
     tags?: string[];
-  }) => apiPost("/api/scripture", entry),
+  }) => apiPost<any>("/api/scripture", entry),
 
   deleteScriptureEntry: (id: string) =>
-    rawApiFetch(`/api/scripture/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    apiDelete<any>(`/api/scripture/${encodeURIComponent(id)}`),
 
-  getBookmarks: () => apiGet("/api/bookmarks"),
+  getBookmarks: () => apiGet<any>("/api/bookmarks"),
   saveBookmark: (bookmark: {
     url: string;
     title: string;
@@ -233,15 +292,15 @@ export const tapestryApi = {
     author?: string;
     cover_image_url?: string;
     tags?: string[];
-  }) => apiPost("/api/bookmarks", bookmark),
+  }) => apiPost<any>("/api/bookmarks", bookmark),
 
   updateBookmark: (
     id: string,
     updates: { is_archived?: boolean; is_favorite?: boolean; audio_r2_key?: string }
-  ) => rawApiFetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(updates) }),
+  ) => apiPatch<any>(`/api/bookmarks/${encodeURIComponent(id)}`, updates),
 
   deleteBookmark: (id: string) =>
-    rawApiFetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    apiDelete<any>(`/api/bookmarks/${encodeURIComponent(id)}`),
 
   narrateText: async (params: {
     text: string;
