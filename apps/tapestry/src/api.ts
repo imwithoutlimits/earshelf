@@ -8,7 +8,17 @@ export const API_BASE_URL: string = resolveApiBaseUrl(
   DEFAULT_TAPESTRY_WORKER_URL
 );
 
-export const authClient: any = buildAuthClient(API_BASE_URL);
+export const authClient: any = (() => {
+  try {
+    return buildAuthClient(API_BASE_URL);
+  } catch {
+    return {
+      getSession: async () => ({ data: null, error: null }),
+      signOut: async () => ({ data: null, error: null }),
+      updateUser: async () => ({ data: null, error: null }),
+    };
+  }
+})();
 
 export const supabase: any = null;
 
