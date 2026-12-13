@@ -8,7 +8,7 @@
     "packages/*",
     "services/*",
     "workers/*"
-  ]
+  ],
   "scripts": {
     "dev": "npm run dev -w @wells/earshelf",
     "build": "npm run build -w @wells/earshelf",
