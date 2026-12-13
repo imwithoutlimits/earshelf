@@ -1,115 +1,155 @@
-/**
- * Tapestry — split auth URL vs product API URL.
- *
- * VITE_AUTH_URL  → Better Auth Worker
- * VITE_API_URL   → Tapestry product API (Cloudflare Worker)
- */
-import { createAppAuthClient, makeApi, getSession, isSignedIn } from "@wells/auth";
-import { reportError } from "./monitor";
+import { buildAuthClient, forceSignOut, resolveApiBaseUrl } from "../../../packages/shared/src/authClient";
 
-const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+// Production fallback prevents 404s when VITE_API_URL is omitted in Cloudflare Pages build settings
+const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.workers.dev";
 
-const AUTH_URL = (
-  import.meta.env.VITE_AUTH_URL ??
-  import.meta.env.VITE_API_URL ??
-  "https://tapestry-api.buildingsaasapps.workers.dev"
-).replace(/\/$/, "");
+export const API_BASE_URL = resolveApiBaseUrl(
+  (import.meta as any).env?.VITE_API_URL,
+  DEFAULT_TAPESTRY_WORKER_URL
+);
 
-export const authClient = createAppAuthClient(AUTH_URL);
+export const authClient = buildAuthClient(API_BASE_URL);
 
-export const api = makeApi({
-  auth: authClient,
-  apiUrl: API_URL,
-  appName: "tapestry",
-  onServerError: (p, s) => reportError(new Error(`${p} ${s}`), "api"),
-});
-
-export { ApiError, getSession, isSignedIn } from "@wells/auth";
-
-export async function currentSession() {
-  return getSession(authClient);
+export async function signOutUser() {
+  await forceSignOut(authClient, "tapestry");
 }
 
-/** Public Scripture endpoints intentionally do not require an account. */
-export async function publicApiGet<T>(path: string): Promise<T> {
-  if (!API_URL) throw new Error("The Tapestry API is not configured.");
-  const response = await fetch(`${API_URL}${path}`, { credentials: "omit" });
-  if (!response.ok) throw new Error(`Scripture request failed (${response.status}).`);
-  return response.json() as Promise<T>;
-}
-
-/** Authenticated R2 upload/download helpers. */
-export async function apiUpload(path: string, file: File): Promise<void> {
-  const token = await api.accessToken();
-  if (!token) throw new Error("Sign in to upload a profile photo.");
-  const form = new FormData();
-  form.set("file", file);
-  const response = await fetch(`${API_URL}${path}`, {
-    method: "POST",
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
-    body: form,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { message?: string };
-    throw new Error(body.message ?? `Upload failed (${response.status}).`);
+async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("Content-Type") && init.body && typeof init.body === "string") {
+    headers.set("Content-Type", "application/json");
   }
-}
+  headers.set("X-App-Source", "tapestry");
 
-export async function apiDownload(path: string): Promise<Blob> {
-  const token = await api.accessToken();
-  if (!token) throw new Error("Sign in to access your profile photo.");
-  const response = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(url, {
+    ...init,
+    headers,
     credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) throw new Error(`Download failed (${response.status}).`);
-  return response.blob();
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status}) for ${path}`);
+  }
+  return data as T;
 }
 
+export const tapestryApi = {
+  // Profile (D1)
+  getProfile: () => apiFetch("/api/profile"),
+  updateProfile: (payload: {
+    display_name?: string;
+    preferred_voice?: string;
+    narration_speed?: number;
+    bible_translation?: string;
+    preferences?: Record<string, unknown>;
+  }) =>
+    apiFetch("/api/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
-/** Adapter for the shared plan-store's legacy read interface; all data still comes from Better Auth and D1. */
-export const planStoreClient = {
-  auth: {
-    async getSession() {
-      const { session } = await currentSession();
-      return { data: { session: session ? { user: { id: session.user.id } } : null } };
-    },
-    onAuthStateChange(callback: (event: string, session: { user: { id: string } } | null) => void) {
-      let last = '';
-      const timer = window.setInterval(() => {
-        void currentSession().then(({ session }) => {
-          const next = session?.user.id ?? '';
-          if (next !== last) { last = next; callback('SESSION_CHANGED', session ? { user: { id: next } } : null); }
-        });
-      }, 30_000);
-      return { data: { subscription: { unsubscribe: () => window.clearInterval(timer) } } };
-    },
+  // Scripture Passage & User Highlights/Notes (D1)
+  getScripturePassage: (book: string, chapter: number, translation = "WEB") =>
+    apiFetch(
+      `/api/scripture/passage?book=${encodeURIComponent(book)}&chapter=${encodeURIComponent(
+        String(chapter)
+      )}&translation=${encodeURIComponent(translation)}`
+    ),
+
+  getScriptureEntries: (book?: string, chapter?: number) => {
+    const params = new URLSearchParams();
+    if (book) params.set("book", book);
+    if (chapter !== undefined) params.set("chapter", String(chapter));
+    const qs = params.toString();
+    return apiFetch(`/api/scripture${qs ? `?${qs}` : ""}`);
   },
-  from(table: string) {
-    let selected = '';
+
+  saveScriptureEntry: (entry: {
+    id?: string;
+    book: string;
+    chapter: number;
+    verse_start: number;
+    verse_end?: number;
+    translation?: string;
+    verse_text: string;
+    note?: string;
+    highlight_color?: string;
+    tags?: string[];
+  }) =>
+    apiFetch("/api/scripture", {
+      method: "POST",
+      body: JSON.stringify(entry),
+    }),
+
+  deleteScriptureEntry: (id: string) =>
+    apiFetch(`/api/scripture/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  // Bookmarks / Reader (D1)
+  getBookmarks: () => apiFetch("/api/bookmarks"),
+  saveBookmark: (bookmark: {
+    url: string;
+    title: string;
+    excerpt?: string;
+    content_html?: string;
+    content_text?: string;
+    site_name?: string;
+    author?: string;
+    cover_image_url?: string;
+    tags?: string[];
+  }) =>
+    apiFetch("/api/bookmarks", {
+      method: "POST",
+      body: JSON.stringify(bookmark),
+    }),
+
+  updateBookmark: (
+    id: string,
+    updates: { is_archived?: boolean; is_favorite?: boolean; audio_r2_key?: string }
+  ) =>
+    apiFetch(`/api/bookmarks/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+
+  deleteBookmark: (id: string) =>
+    apiFetch(`/api/bookmarks/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  // Natural Narration via Kokoro TTS + R2
+  narrateText: async (params: {
+    text: string;
+    title?: string;
+    voice?: string;
+    speed?: number;
+    sourceType?: "article" | "scripture" | "note";
+    sourceId?: string;
+    saveToLibrary?: boolean;
+  }) => {
+    const res = await apiFetch<{
+      ok: boolean;
+      cached: boolean;
+      r2Key: string;
+      audioUrl: string;
+      voice: string;
+      speed: number;
+      sizeBytes: number;
+    }>("/api/tts/narrate", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+
+    const resolvedAudioUrl = res.audioUrl.startsWith("http")
+      ? res.audioUrl
+      : `${API_BASE_URL}${res.audioUrl.startsWith("/") ? "" : "/"}${res.audioUrl}`;
+
     return {
-      select(columns: string) { selected = columns; return this; },
-      eq(_column: string, _value: unknown) { return this; },
-      async maybeSingle() {
-        if (!selected) return { data: null, error: null };
-        try {
-          if (table === 'entitlements') {
-            const value = await api.apiGet<{ plan: string; active: boolean; expires_at: string | null }>('/v1/entitlements');
-            return { data: { plan: value.plan, active: value.active, expires_at: value.expires_at }, error: null };
-          }
-          if (table === 'trials') {
-            const value = await api.apiGet<{ trial: { plan: string; started_at: string; ends_at: string } | null }>('/v1/trials');
-            return { data: value.trial, error: null };
-          }
-          return { data: null, error: null };
-        } catch (error) { return { data: null, error }; }
-      },
+      ...res,
+      audioUrl: resolvedAudioUrl,
     };
-  },
-  async rpc(name: string, args?: Record<string, unknown>) {
-    if (name !== 'start_trial') return { data: null, error: new Error(`Unsupported API operation: ${name}`) };
-    try { return { data: await api.apiPost('/v1/trials/start', { product: args?.p_product ?? 'tapestry' }), error: null }; }
-    catch (error) { return { data: null, error }; }
   },
 };
