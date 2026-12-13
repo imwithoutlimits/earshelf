@@ -10,17 +10,45 @@ export const API_BASE_URL = resolveApiBaseUrl(
 
 export const authClient = buildAuthClient(API_BASE_URL);
 
-export async function signOutUser() {
-  await forceSignOut(authClient, "earshelf");
+// Supabase is being retired in favor of Cloudflare D1/R2/Better Auth; kept null so legacy references typecheck safely
+export const supabase: any = null;
+
+export class ApiError extends Error {
+  status: number;
+  data: any;
+
+  constructor(message: string, status = 500, data: any = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
 }
 
-async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export function getErrorMessage(err: unknown, fallback = "Unexpected error"): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err.trim().length > 0) return err;
+  if (err && typeof err === "object" && "message" in err && typeof (err as any).message === "string") {
+    return (err as any).message;
+  }
+  return fallback;
+}
+
+async function rawApiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = apiUrl(path);
   const headers = new Headers(init.headers || {});
-  if (!headers.has("Content-Type") && init.body && typeof init.body === "string") {
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+
+  if (!isFormData && !headers.has("Content-Type") && init.body && typeof init.body === "string") {
     headers.set("Content-Type", "application/json");
   }
-  headers.set("X-App-Source", "earshelf");
+  if (!headers.has("X-App-Source")) {
+    headers.set("X-App-Source", "earshelf");
+  }
 
   const res = await fetch(url, {
     ...init,
@@ -28,37 +56,135 @@ async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<
     credentials: "include",
   });
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await res.json().catch(() => null)
+    : await res.text().catch(() => null);
+
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status}) for ${path}`);
+    const msg =
+      (data && typeof data === "object" && (data.error || data.message)) ||
+      (typeof data === "string" && data) ||
+      `Request failed (${res.status}) for ${path}`;
+    throw new ApiError(msg, res.status, data);
   }
+
   return data as T;
 }
 
+export async function apiGet<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  return rawApiFetch<T>(path, { ...init, method: "GET" });
+}
+
+export async function apiPost<T = any>(
+  path: string,
+  body?: unknown,
+  init: RequestInit = {}
+): Promise<T> {
+  const serialized =
+    body === undefined
+      ? undefined
+      : typeof FormData !== "undefined" && body instanceof FormData
+      ? body
+      : typeof body === "string"
+      ? body
+      : JSON.stringify(body);
+
+  return rawApiFetch<T>(path, {
+    ...init,
+    method: "POST",
+    body: serialized,
+  });
+}
+
+export async function apiPut<T = any>(
+  path: string,
+  body?: unknown,
+  init: RequestInit = {}
+): Promise<T> {
+  const serialized =
+    body === undefined
+      ? undefined
+      : typeof FormData !== "undefined" && body instanceof FormData
+      ? body
+      : typeof body === "string"
+      ? body
+      : JSON.stringify(body);
+
+  return rawApiFetch<T>(path, {
+    ...init,
+    method: "PUT",
+    body: serialized,
+  });
+}
+
+export async function apiUpload<T = any>(
+  path: string,
+  formDataOrFile: FormData | Blob | File,
+  fieldName = "file",
+  init: RequestInit = {}
+): Promise<T> {
+  let payload: FormData;
+  if (typeof FormData !== "undefined" && formDataOrFile instanceof FormData) {
+    payload = formDataOrFile;
+  } else {
+    payload = new FormData();
+    const filename =
+      (formDataOrFile as File).name || `upload-${Date.now()}`;
+    payload.append(fieldName, formDataOrFile, filename);
+  }
+
+  return rawApiFetch<T>(path, {
+    ...init,
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function apiDownload(path: string, init: RequestInit = {}): Promise<Blob> {
+  const url = apiUrl(path);
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("X-App-Source")) {
+    headers.set("X-App-Source", "earshelf");
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    method: init.method || "GET",
+    headers,
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => `Download failed (${res.status})`);
+    throw new ApiError(errText || `Download failed (${res.status})`, res.status);
+  }
+
+  return res.blob();
+}
+
+export async function signOutUser() {
+  await forceSignOut(authClient, "earshelf");
+}
+
 export const earshelfApi = {
-  getProfile: () => apiFetch("/api/profile"),
+  getProfile: () => apiGet("/api/profile"),
   updateProfile: (payload: {
     display_name?: string;
     preferred_voice?: string;
     narration_speed?: number;
     preferences?: Record<string, unknown>;
-  }) =>
-    apiFetch("/api/profile", {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    }),
+  }) => apiPost("/api/profile", payload),
 
-  getAudioLibrary: () => apiFetch("/api/audio"),
+  getAudioLibrary: () => apiGet("/api/audio"),
   deleteAudioItem: (id: string) =>
-    apiFetch(`/api/audio/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    rawApiFetch(`/api/audio/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getVoices: () => apiFetch("/api/tts/voices"),
+  getVoices: () => apiGet("/api/tts/voices"),
 
   narrateText: async (params: {
     text: string;
-    provider?: TtsProvider; // "kokoro" OR "deepgram"
+    provider?: TtsProvider;
     title?: string;
     voice?: string;
     speed?: number;
@@ -66,7 +192,7 @@ export const earshelfApi = {
     sourceId?: string;
     saveToLibrary?: boolean;
   }) => {
-    const res = await apiFetch<{
+    const res = await apiPost<{
       ok: boolean;
       cached: boolean;
       provider: TtsProvider;
@@ -76,12 +202,9 @@ export const earshelfApi = {
       speed: number;
       sizeBytes: number;
     }>("/api/tts/narrate", {
-      method: "POST",
-      body: JSON.stringify({
-        ...params,
-        provider: params.provider || "kokoro",
-        saveToLibrary: params.saveToLibrary ?? true,
-      }),
+      ...params,
+      provider: params.provider || "kokoro",
+      saveToLibrary: params.saveToLibrary ?? true,
     });
 
     const resolvedAudioUrl = res.audioUrl.startsWith("http")
