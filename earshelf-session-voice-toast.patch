@@ -1,0 +1,157 @@
+--- a/apps/earshelf/src/App.tsx
++++ b/apps/earshelf/src/App.tsx
+@@ -50,12 +50,19 @@
+   const avatarUrl = account?.user.image ?? undefined;
+   const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('earshelf-local-only') === '1');
+   const sync = useSyncStatus();
++  const [syncNoticeVisible, setSyncNoticeVisible] = useState(false);
+   const plan = usePlan();
+   const caps = useCapabilities(!!session);
+   const [reviewing, setReviewing] = useState(false);
+   const [searching, setSearching] = useState(false);
+   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
+   const [welcomeVisible, setWelcomeVisible] = useState(false);
++  useEffect(() => {
++    if (sync.state !== 'error') { setSyncNoticeVisible(false); return; }
++    setSyncNoticeVisible(true);
++    const timer = window.setTimeout(() => setSyncNoticeVisible(false), 7000);
++    return () => window.clearTimeout(timer);
++  }, [sync.state, sync.error]);
+   const welcomeInitialized = useRef(false);
+   const [fullPlayer, setFullPlayer] = useState(false);
+   // Something shared from the phone's Share menu or the browser extension arrives in the address.
+@@ -211,7 +218,6 @@
+         </header>
+         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
+         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
+-        {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
+         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+           <>
+             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
+@@ -226,6 +232,12 @@
+       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
+       {recap && <RecapSheet docId={recap} />}
+       {notice && <p className="toast" role="status">{notice}</p>}
++      {!notice && online && sync.state === 'error' && syncNoticeVisible && (
++        <p className="toast" role="status">
++          Your changes are saved on this device but could not sync yet.
++          <button className="link-btn inline" onClick={() => { setSyncNoticeVisible(false); void syncNow(true); }}> Try again</button>
++        </p>
++      )}
+       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
+       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
+ 
+--- a/apps/earshelf/src/views/Settings.tsx
++++ b/apps/earshelf/src/views/Settings.tsx
+@@ -42,7 +42,7 @@
+ import { VaultsCard } from '../components/VaultsCard';
+ import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
+ import { useUser } from '../auth';
+-import { API_BASE_URL, ApiError, apiPost, apiPut, apiUpload, authClient, signOutUser, supabase } from '../api';
++import { API_BASE_URL, ApiError, apiPost, apiPut, apiUpload, authClient, signOutUser } from '../api';
+ import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
+ import { openBillingPortal, planStore } from '../billing';
+ import {
+@@ -158,7 +158,7 @@
+   };
+ 
+   const signOut = async () => {
+-    if (!supabase) return;
++    if (!user) return;
+     setBusy(true);
+     setNote(null);
+     await syncNow(false);
+@@ -200,7 +200,7 @@
+   const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
+   const avatarUrl = user?.user.image ?? undefined;
+   const saveProfile = async () => {
+-    if (!supabase || !user) return;
++    if (!user) return;
+     setProfileBusy(true); setNote(null);
+     try {
+       if (profileEmail.trim() && profileEmail.trim() !== user.user.email) {
+@@ -217,7 +217,7 @@
+     finally { setProfileBusy(false); }
+   };
+   const uploadAvatar = async (file?: File) => {
+-    if (!file || !supabase || !user) return;
++    if (!file || !user) return;
+     setProfileBusy(true); setNote(null);
+     try {
+       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+@@ -253,23 +253,23 @@
+         <div className="settings-identity settings-identity-centered">
+           <label className="settings-avatar settings-avatar-upload" title="Change profile photo">
+             {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
+-            {supabase && user && <><span className="settings-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
++            {user && <><span className="settings-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+           </label>
+           <div className="settings-identity-meta">
+             <div className="settings-identity-top"><strong className="settings-identity-name">{displayName}</strong><span className="settings-plan-pill">{planBadge}</span></div>
+             <p className="hint settings-identity-sub">{email}</p>
+-            {supabase && user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
++            {user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
+           </div>
+-          {supabase && user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
++          {user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+         </div>
+         {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
+ 
+         <div className="settings-profile-billing">
+           <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
+         </div>
+-        {(!supabase || !user) && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
++        {!user && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
+ 
+-        {note && supabase && (
++        {note && user && (
+           <p role="alert" className="error-text">
+             {note}
+           </p>
+@@ -434,7 +434,7 @@
+           </div>
+         )}
+ 
+-        {note && !supabase && (
++        {note && !user && (
+           <p role="alert" className="error-text">
+             {note}
+           </p>
+@@ -442,7 +442,7 @@
+       </SettingsSection>
+ 
+       {/* Tier 4B: Separate Standalone Sign Out Button */}
+-      {supabase && user && (
++      {user && (
+         <div className="settings-signout-wrap">
+           <button
+             type="button"
+--- a/apps/earshelf/src/serverVoice.ts
++++ b/apps/earshelf/src/serverVoice.ts
+@@ -3,7 +3,7 @@
+ import type { ChunkRange, NarrationOverrides, Utterance } from '@wells/core';
+ import type { AudioChunk } from '@wells/audio-player';
+ import { hasFeature } from '@wells/billing/src/plans.ts';
+-import { apiGet, apiPost, apiUrl, supabase } from './api';
++import { API_BASE_URL, apiGet, apiPost } from './api';
+ import { db, getSetting, type DocRecord } from './db';
+ import { ensureDocumentSynced } from './sync';
+ import { currentPlan, player } from './hooks';
+@@ -176,7 +176,7 @@
+     if (!a || player.getSnapshot().documentId !== a.doc.id) return;
+     const s = await voiceSettings();
+     if (!s.on || !s.provider || !s.voice) { if (loaded.size) { loaded.clear(); publish(); } return; }
+-    if (!supabase || !apiUrl) throw new Error('The earshelf server is not connected.');
++    if (!API_BASE_URL) throw new Error('The earshelf server is not connected.');
+     // Free plan: a daily preview of the free Kokoro voice only. Everything else needs Plus.
+     if (!hasFeature(await currentPlan(), 'natural_tts') && s.provider !== 'kokoro') throw new Error('Natural voices are included with Plus. The free preview uses the Kokoro voice.');
+     const ci = chunkIndexFor(a.plan, index);
+@@ -227,7 +227,7 @@
+ export function useCapabilities(signedIn: boolean): Capabilities | null {
+   const [c, setC] = useState<Capabilities | null>(null);
+   useEffect(() => {
+-    if (!signedIn || !apiUrl) { setC(null); return; }
++    if (!signedIn || !API_BASE_URL) { setC(null); return; }
+     let live = true;
+     apiGet<Capabilities>('/v1/capabilities').then((r) => live && setC(r)).catch(() => live && setC(null));
+     return () => { live = false; };
