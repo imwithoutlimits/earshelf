@@ -4,7 +4,7 @@ import { planAtLeast, type Interval } from '../../../packages/billing/src/plans.
 import { SELLABLE } from '../../../packages/billing/src/pitch.ts';
 import { config } from './config.ts';
 import { HttpError, getPlanInfo } from './entitlements.ts';
-import { rest } from './supa.ts';
+import { rest } from './persistence.ts';
 
 // ---------- Creem (current payment provider) ----------
 const creemStore: CreemStore = {
