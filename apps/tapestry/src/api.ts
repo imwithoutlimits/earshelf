@@ -1,7 +1,7 @@
 import { createAppAuthClient } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
-const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
+const DEFAULT_TAPESTRY_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
 const DEFAULT_TAPESTRY_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL: string = resolveApiBaseUrl(
@@ -12,6 +12,7 @@ export const API_BASE_URL: string = resolveApiBaseUrl(
 export const authClient = createAppAuthClient(
   resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL)
 );
+
 
 export class ApiError extends Error {
   status: number;
@@ -210,15 +211,7 @@ export async function apiBlob(path: string, init: Record<string, any> = {}): Pro
 export async function currentSession(): Promise<any> {
   try {
     const result = await authClient.getSession();
-    const payload = result && typeof result === 'object' ? result as any : null;
-    // Better Auth versions may return either { data: { session, user } } or
-    // the { session, user } payload directly. Do not turn a valid direct
-    // session into a signed-out state (natural TTS and sync depend on this).
-    const value = payload?.data && typeof payload.data === 'object'
-      ? payload.data
-      : payload;
-    if (!value?.session || !value?.user) return { session: null, user: null };
-    return value;
+    return result?.data ?? { session: null, user: null };
   } catch {
     return { session: null, user: null };
   }

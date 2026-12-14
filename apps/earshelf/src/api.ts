@@ -1,7 +1,7 @@
 import { createAppAuthClient } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
-const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
+const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
 const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL = resolveApiBaseUrl(
@@ -13,21 +13,14 @@ export const authClient = createAppAuthClient(
   resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_EARSHELF_AUTH_URL)
 );
 
+
 /** Return the live Better Auth session in the same shape used by Tapestry.
  * Kept as a compatibility export for activity sync and other legacy callers.
  */
 export async function currentSession(): Promise<any> {
   try {
     const result = await authClient.getSession();
-    const payload = result && typeof result === 'object' ? result as any : null;
-    // Better Auth versions may return either { data: { session, user } } or
-    // the { session, user } payload directly. Do not turn a valid direct
-    // session into a signed-out state (natural TTS and sync depend on this).
-    const value = payload?.data && typeof payload.data === 'object'
-      ? payload.data
-      : payload;
-    if (!value?.session || !value?.user) return { session: null, user: null };
-    return value;
+    return result?.data ?? { session: null, user: null };
   } catch {
     return { session: null, user: null };
   }
