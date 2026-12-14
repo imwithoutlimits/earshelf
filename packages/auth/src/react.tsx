@@ -1,11 +1,11 @@
 /**
  * React bindings for Better Auth.
- * Shared Better Auth session/context layer.
+ * Shared session context for Better Auth.
  */
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { AuthClient } from "./client.ts";
 
-/** Shared app session shape derived from Better Auth. */
+/** Shared session shape exposed by the Better Auth client. */
 export type AppSession = {
   user: {
     id: string;

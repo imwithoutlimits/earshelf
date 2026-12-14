@@ -1,6 +1,5 @@
 /**
- * Session helpers for Better Auth session access.
- * Both apps import these instead of reaching into the auth client directly.
+ * Shared Better Auth session helpers. Both apps use these instead of reaching into provider-specific auth clients.
  */
 import type { AuthClient } from "./client.ts";
 import type { AppSession } from "./react.tsx";
