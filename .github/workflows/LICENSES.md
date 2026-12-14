@@ -12,7 +12,6 @@ Status of every entry is **not yet reviewed**. Licenses below are what each proj
 | pdfjs-dist | Apache-2.0 | |
 | mammoth | BSD-2-Clause | |
 | JSZip | MIT or GPL-3.0 (dual) | Use under MIT. |
-| @supabase/supabase-js | MIT | |
 | Tesseract.js | Apache-2.0 | Language data downloads at first use. |
 | @mozilla/readability | Apache-2.0 | Server-side article extraction. |
 | linkedom | ISC | |
