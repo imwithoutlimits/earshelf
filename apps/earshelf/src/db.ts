@@ -45,7 +45,7 @@ export interface ListeningRecord { day: string; seconds: number; updatedAt: numb
 /** What the server holds for each day, across all of the person's devices. A cache for the Activity screen. */
 export interface RemoteDayRecord { day: string; seconds: number; learningActive?: boolean }
 export interface PronRecord { id: string; term: string; say: string; docId?: string }
-/** Pending changes to push to Supabase once sync is wired. Local writes never wait on the network. */
+/** Pending changes to push to the EarShelf D1 sync routes. Local writes never wait on the network. */
 export interface OutboxRecord { id?: number; table: string; recordId: string; op: 'put' | 'delete'; createdAt: number }
 export interface SettingRecord { key: string; value: unknown; /** When it was last changed, so synced settings can be merged by time. */ updatedAt?: number }
 /** A flashcard scheduled for spaced review. */

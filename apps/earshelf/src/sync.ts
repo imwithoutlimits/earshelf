@@ -9,7 +9,7 @@ import { canonicalSyncTable as canon, coalesceOutbox, makeStatusStore, mergePref
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PRODUCT = 'earshelf';
-export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol', 'listeningQueue', 'recoveryState', 'readerSize', 'readerWeight'];
+export const SYNCED_SETTINGS = ['theme', 'homeLayout', 'weeklyTarget', 'notifyPrefs', 'voiceProfile', 'rate', 'pauseScale', 'defaultMode', 'voiceURI', 'useServerVoice', 'ttsProvider', 'ttsVoice', 'ttsVoiceByProvider', 'narrCitations', 'narrEquations', 'narrTables', 'dialogueVoice', 'pinnedWells', 'prepareAhead', 'ambient', 'ambientVol', 'listeningQueue', 'recoveryState', 'readerSize', 'readerWeight'];
 const iso = (value: number | undefined) => value ? new Date(value).toISOString() : null;
 const ms = (value: string | null | undefined) => value ? Date.parse(value) : undefined;
 const json = <T,>(value: unknown): T => value as T;

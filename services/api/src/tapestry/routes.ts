@@ -23,10 +23,21 @@ const P = 'tapestry';
 const has = (plan: Plan, f: Feature) => { try { requireFeature(plan, f); return true; } catch { return false; } };
 
 export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
-  /** The verse text for each chosen passage, from this server's own copy of the Bible. */
+  /** Scripture is served from the product's Cloudflare D1 database, not legacy Supabase REST. */
+  const d1Verses = async (translation: string, book: number, chapter: number, from: number, to: number) => {
+    const url = new URL('/v1/verses', config.authWorkers.tapestry);
+    url.searchParams.set('translation', translation);
+    url.searchParams.set('book', String(book));
+    url.searchParams.set('chapter', String(chapter));
+    url.searchParams.set('limit', String(Math.min(1000, Math.max(1, to - from + 1))));
+    const response = await fetch(url);
+    if (!response.ok) throw new HttpError(503, 'scripture_unavailable', 'The Scripture store could not be reached.');
+    const payload = await response.json() as { verses?: Array<{ verse: number; text: string }> };
+    return (payload.verses ?? []).filter((row) => row.verse >= from && row.verse <= to);
+  };
   const loadPassages = (refs: string[]) => Promise.all(refs.map(async (key) => {
     const ref = parseRefKey(key)!; const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
-    const rows = await rest<Array<{ text: string }>>(`bible_verses?translation_id=eq.${config.tapestry.translationId}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=text&order=verse`);
+    const rows = await d1Verses(config.tapestry.translationId, ref.book.n, ref.chapter, from, to);
     return { key, label: formatReference(ref), text: rows.map((r) => r.text).join(' ') };
   }));
   const log = (c: Ctx, kind: string, input: unknown, output: unknown, ai: ReturnType<typeof getAiProvider>) => {
@@ -34,8 +45,14 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
   };
   const textHits = async (q: string): Promise<Candidate[]> => {
     try {
-      const rows = await rest<Array<{ book: number; chapter: number; verse: number }>>('rpc/search_verses', { method: 'POST', body: { p_translation: config.tapestry.translationId, p_query: q, p_limit: 12 } });
-      return rows.map((r) => ({ ref: `${bookCode(r.book)}.${r.chapter}.${r.verse}`, link: 'related' as const, from: 'Text match' })).filter((c) => parseRefKey(c.ref));
+      const url = new URL('/v1/search/verses', config.authWorkers.tapestry);
+      url.searchParams.set('translation', config.tapestry.translationId);
+      url.searchParams.set('q', q);
+      url.searchParams.set('limit', '12');
+      const response = await fetch(url);
+      if (!response.ok) return [];
+      const payload = await response.json() as { verses?: Array<{ book: number; chapter: number; verse: number }> };
+      return (payload.verses ?? []).map((r) => ({ ref: `${bookCode(r.book)}.${r.chapter}.${r.verse}`, link: 'related' as const, from: 'Text match' })).filter((c) => parseRefKey(c.ref));
     } catch { return []; }
   };
   const tzOf = async (id: string) => (await rest<Array<{ timezone: string }>>(`profiles?id=eq.${id}&select=timezone`).catch(() => []))[0]?.timezone ?? 'UTC';
@@ -60,7 +77,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       const plan = await c.plan(); const ai = has(plan, 'reflection_ai') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
       if (ai) await consume(c.user.id, plan, 'ai_requests', 1, P);
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
-      const rows = await rest<Array<{ text: string }>>(`bible_verses?translation_id=eq.${config.tapestry.translationId}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=text&order=verse`);
+      const rows = await d1Verses(config.tapestry.translationId, ref.book.n, ref.chapter, from, to);
       const out = await reflect(ai, formatReference(ref), rows.map((r) => r.text).join(' '));
       log(c, 'reflect', { ref: refKey(ref) }, out, ai);
       return out;
@@ -127,7 +144,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       const engine = engineFor(wanted, c.user.id);
       if (!engine) throw new HttpError(wanted === 'kokoro' ? 503 : 404, 'voice_unavailable', wanted === 'kokoro' ? 'The natural voice is not switched on for this server.' : 'That voice engine is not available.');
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
-      const rows = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
+      const rows = await d1Verses(translation, ref.book.n, ref.chapter, from, Math.min(to, from + MAX_NARRATED_VERSES - 1));
       if (!rows.length) throw new HttpError(404, 'no_text', 'That passage is not loaded in this translation.');
       const parts = planNarration(rows.map((r) => ({ n: r.verse, text: r.text })));
       const idx = Number(c.body.chunk ?? 0);

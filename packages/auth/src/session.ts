@@ -1,6 +1,6 @@
 /**
- * Session helpers that replace every supabase.auth.getSession() call site.
- * Both apps import these instead of reaching into a Supabase client.
+ * Session helpers for Better Auth session access.
+ * Both apps import these instead of reaching into the auth client directly.
  */
 import type { AuthClient } from "./client.ts";
 import type { AppSession } from "./react.tsx";

@@ -1,11 +1,11 @@
 /**
  * React bindings for Better Auth.
- * Drop-in replacement for the old Supabase session/context layer.
+ * Shared Better Auth session/context layer.
  */
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { AuthClient } from "./client.ts";
 
-/** Session shape the rest of the app expects (compatible with previous Supabase Session usage). */
+/** Shared app session shape derived from Better Auth. */
 export type AppSession = {
   user: {
     id: string;

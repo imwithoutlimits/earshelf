@@ -63,7 +63,7 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
         {(plan !== 'free' ? engines : engines.filter((e) => e.id === 'kokoro')).length > 1 && (
           <label className="field-sm"><span className="label">Voice model</span>
-            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
+            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
               {engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
             </Select>
           </label>

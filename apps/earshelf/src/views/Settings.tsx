@@ -42,8 +42,9 @@ import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
-import { API_BASE_URL, ApiError, apiPost, apiPut, apiUpload, authClient, signOutUser, supabase } from '../api';
+import { API_BASE_URL, ApiError, apiDownload, apiPost, apiPut, authClient, signOutUser } from '../api';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
+import { dataApiUpload } from '../dataApi';
 import { openBillingPortal, planStore } from '../billing';
 import {
   PlanSummary,
@@ -198,9 +199,31 @@ export function Settings() {
   const email = user?.user.email ?? 'Local device only';
   const displayName = user?.user.name ?? (email.includes('@') ? email.split('@')[0] : 'Listener');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
-  const avatarUrl = user?.user.image ?? undefined;
+  const avatarSource = user?.user.image ?? undefined;
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    if (!avatarSource) { setAvatarPreview(null); return; }
+    let parsed: URL | null = null;
+    try { parsed = new URL(avatarSource, window.location.href); } catch { /* use the original URL below */ }
+    if (!parsed || parsed.origin !== new URL(API_BASE_URL).origin || parsed.pathname !== '/v1/files/download') {
+      setAvatarPreview(avatarSource);
+      return;
+    }
+    let live = true;
+    void apiDownload(`${parsed.pathname}${parsed.search}`).then((blob) => {
+      if (!live) return;
+      objectUrl = URL.createObjectURL(blob);
+      setAvatarPreview(objectUrl);
+    }).catch(() => { if (live) setAvatarPreview(null); });
+    return () => {
+      live = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [avatarSource]);
+  const avatarUrl = avatarPreview ?? avatarSource;
   const saveProfile = async () => {
-    if (!supabase || !user) return;
+    if (!user) return;
     setProfileBusy(true); setNote(null);
     try {
       if (profileEmail.trim() && profileEmail.trim() !== user.user.email) {
@@ -217,12 +240,12 @@ export function Settings() {
     finally { setProfileBusy(false); }
   };
   const uploadAvatar = async (file?: File) => {
-    if (!file || !supabase || !user) return;
+    if (!file || !user) return;
     setProfileBusy(true); setNote(null);
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
       const key = `avatars/avatar.${ext}`;
-      await apiUpload(`/v1/files/upload?key=${encodeURIComponent(key)}`, file);
+      await dataApiUpload(`/v1/files/upload?key=${encodeURIComponent(key)}`, file);
       const image = `${API_BASE_URL}/v1/files/download?key=${encodeURIComponent(key)}`;
       const result = await authClient.updateUser({ image });
       if (result.error) throw new Error(result.error.message);
@@ -253,23 +276,23 @@ export function Settings() {
         <div className="settings-identity settings-identity-centered">
           <label className="settings-avatar settings-avatar-upload" title="Change profile photo">
             {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
-            {supabase && user && <><span className="settings-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+            {user && <><span className="settings-avatar-camera"><Camera size={12} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
           </label>
           <div className="settings-identity-meta">
             <div className="settings-identity-top"><strong className="settings-identity-name">{displayName}</strong><span className="settings-plan-pill">{planBadge}</span></div>
             <p className="hint settings-identity-sub">{email}</p>
-            {supabase && user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
+            {user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
           </div>
-          {supabase && user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+          {user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         </div>
         {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
 
         <div className="settings-profile-billing">
           <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
         </div>
-        {(!supabase || !user) && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
+        {!user && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
 
-        {note && supabase && (
+        {note && user && (
           <p role="alert" className="error-text">
             {note}
           </p>
@@ -434,7 +457,7 @@ export function Settings() {
           </div>
         )}
 
-        {note && !supabase && (
+        {note && !user && (
           <p role="alert" className="error-text">
             {note}
           </p>
@@ -442,7 +465,7 @@ export function Settings() {
       </SettingsSection>
 
       {/* Tier 4B: Separate Standalone Sign Out Button */}
-      {supabase && user && (
+      {user && (
         <div className="settings-signout-wrap">
           <button
             type="button"

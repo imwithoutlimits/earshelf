@@ -9,7 +9,7 @@ import { REMINDER_COPY } from '@wells/core';
 import { enrolmentFor, journeyProgress, nextDay } from '@wells/scripture';
 import { today } from '../activity';
 import { summary } from '../activity';
-import { player, usePlayer } from '../audio';
+import { player, unlockAudio, usePlayer } from '../audio';
 import { Constellation, Icon, PlayGlyph, Ring, Seg } from '../ui';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
@@ -94,7 +94,36 @@ export function Home() {
   const dueRef = due.length ? parseRefKey(due[0].ref) : null;
   const listened = Math.min(idx, well.items.length); const upNext = well.items.slice(idx + 1, idx + 3);
   const ref = parseRefKey(well.items[idx]?.key ?? '');
-  const listen = async () => { if (pl.playing && pl.queue[0]?.wellId === well.id) { player.toggle(); return; } const q = await queueFor(well, idx); if (q.length) { player.setMode({ silence: after !== 'scripture' || true }); player.play(q); } else nav.toast('The Bible text is not loaded yet. Connect to the internet once. If it still fails, the owner needs to load the Scripture.'); };
+  const listen = async () => {
+    if (pl.playing && pl.queue[0]?.wellId === well.id) { player.toggle(); return; }
+    // Unlock audio synchronously in the tap. Start the passage already on
+    // screen immediately; loading the rest of the well must not consume the
+    // browser's user-activation window and leave Play appearing unresponsive.
+    unlockAudio();
+    player.setMode({ silence: after !== 'scripture' });
+    if (p) {
+      player.play([{ key: p.key, title: p.title, text: p.text, wellId: well.id, wellName: well.name, index: idx }]);
+      for (let i = idx + 1; i < well.items.length; i++) {
+        try {
+          const next = await loadPassage(well.items[i].key);
+          if (next) player.append([{
+            key: next.key, title: next.title, text: next.text,
+            wellId: well.id, wellName: well.name, index: i,
+          }], p.key);
+        } catch {
+          // Keep the current passage playing; a later passage can still load.
+        }
+      }
+      return;
+    }
+    try {
+      const q = await queueFor(well, idx);
+      if (q.length) player.play(q);
+      else nav.toast('The Bible text is not loaded yet. Connect once to download the passages.');
+    } catch {
+      nav.toast('Could not load the passages. Check your connection and try again.');
+    }
+  };
   return (
     <div className="screen">
       <div className="row between"><div><div className="label">{new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</div><div className="b" style={{ fontSize: 16 }}>{well.name}</div></div>

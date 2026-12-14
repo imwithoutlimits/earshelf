@@ -434,5 +434,6 @@ export async function handleProductRoutes(
     return json({ id, join_code: code }, 200, cors);
   }
 
-  return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
+  // Not owned by this D1 adapter: let the outer Worker proxy the route to Oracle/Coolify.
+  return null;
 }

@@ -47,6 +47,6 @@ export async function flush() {
   flushing = true;
   try {
     for (const e of await db.events.where('synced').equals(0).toArray()) { await api.apiPost('/v1/tapestry/activity', { kind: e.kind, ref: e.ref || undefined, day: e.day, tz: tz() }); await db.events.update(e.id, { synced: 1 }); }
-    for (const l of await db.listens.where('synced').equals(0).toArray()) { await api.apiPost('/v1/tapestry/activity', { kind: 'listen', seconds: l.seconds, day: l.day, wellName: l.wellName, tz: tz() }); await db.listens.update(l.id, { synced: 1 }); }
+    for (const l of await db.listens.where('synced').equals(0).toArray()) { await api.apiPost('/v1/tapestry/activity', { id: l.id, kind: 'listen', seconds: l.seconds, day: l.day, wellName: l.wellName, tz: tz() }); await db.listens.update(l.id, { synced: 1 }); }
   } catch { /* offline or server busy: stays queued */ } finally { flushing = false; }
 }

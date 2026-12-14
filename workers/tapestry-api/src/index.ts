@@ -91,7 +91,8 @@ export default {
       "/v1/jobs",
       "/v1/tapestry/narrate",
     ]);
-    if (oracleRoutes.has(url.pathname)) {
+    const localActivityRoutes = new Set(["/v1/tapestry/activity", "/v1/tapestry/target"]);
+    if (oracleRoutes.has(url.pathname) || (url.pathname.startsWith("/v1/tapestry/") && !localActivityRoutes.has(url.pathname))) {
       const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
       const upstreamUrl = `${origin}${url.pathname}${url.search}`;
       const upstreamRequest = new Request(upstreamUrl, request);
@@ -123,6 +124,28 @@ export default {
             message: e instanceof Error ? e.message : "error",
           },
           { status: 500, headers: cors }
+        );
+      }
+    }
+
+    // Product-specific D1 routes above take precedence. Every remaining API route
+    // belongs to Oracle/Coolify (AI, TTS, Scripture, billing, research, etc.).
+    // Keeping this as a gateway fallback prevents new API routes from bypassing
+    // Cloudflare and avoids maintaining a brittle allow-list in the browser.
+    if (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/")) {
+      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
+      try {
+        const upstreamRequest = new Request(`${origin}${url.pathname}${url.search}`, request);
+        upstreamRequest.headers.set("X-App-Source", "tapestry");
+        const upstream = await fetch(upstreamRequest);
+        const headers = new Headers(upstream.headers);
+        for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
+        headers.set("Vary", "Origin");
+        return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
+      } catch (error) {
+        return Response.json(
+          { error: "upstream_unavailable", message: "The application server could not be reached. Please try again." },
+          { status: 502, headers: cors }
         );
       }
     }
