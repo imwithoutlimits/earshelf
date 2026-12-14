@@ -258,7 +258,7 @@ export function Settings() {
           <div className="settings-identity-meta">
             <div className="settings-identity-top"><strong className="settings-identity-name">{displayName}</strong><span className="settings-plan-pill">{planBadge}</span></div>
             <p className="hint settings-identity-sub">{email}</p>
-            {supabase && user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
+            {user && <p className="hint settings-identity-sync" role="status"><Cloud size={14} aria-hidden="true" /><span>{syncStatusText}</span></p>}
           </div>
           {supabase && user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         </div>
@@ -267,9 +267,9 @@ export function Settings() {
         <div className="settings-profile-billing">
           <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
         </div>
-        {(!supabase || !user) && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
+        {!user && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
 
-        {note && supabase && (
+        {note && user && (
           <p role="alert" className="error-text">
             {note}
           </p>
@@ -434,7 +434,7 @@ export function Settings() {
           </div>
         )}
 
-        {note && !supabase && (
+        {note && !user && (
           <p role="alert" className="error-text">
             {note}
           </p>
@@ -442,7 +442,7 @@ export function Settings() {
       </SettingsSection>
 
       {/* Tier 4B: Separate Standalone Sign Out Button */}
-      {supabase && user && (
+      {user && (
         <div className="settings-signout-wrap">
           <button
             type="button"

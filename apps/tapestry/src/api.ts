@@ -212,7 +212,19 @@ export async function apiBlob(path: string, init: Record<string, any> = {}): Pro
 export async function currentSession(): Promise<any> {
   try {
     const result = await authClient.getSession();
-    return result?.data ?? { session: null, user: null };
+    const outer = result && typeof result === 'object' ? result as Record<string, any> : null;
+    const first = outer?.data && typeof outer.data === 'object'
+      ? outer.data as Record<string, any>
+      : outer;
+    const payload = first?.data && typeof first.data === 'object'
+      ? first.data as Record<string, any>
+      : first;
+    const user = payload?.user ?? first?.user ?? outer?.user ?? null;
+    const rawSession = payload?.session ?? first?.session ?? outer?.session ?? null;
+    if (!rawSession || !user) return { session: null, user: null };
+    // Older app code expects Supabase's session.user shape. Better Auth keeps
+    // user and session as siblings, so bridge that shape at this boundary.
+    return { user, session: { ...rawSession, user } };
   } catch {
     return { session: null, user: null };
   }
