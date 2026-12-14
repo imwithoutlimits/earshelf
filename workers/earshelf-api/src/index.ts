@@ -1,10 +1,14 @@
 import { createAuth, type AuthEnv } from "./auth";
+import { handleInternalBridge } from "./internal-bridge";
 
 export interface Env extends AuthEnv {
   EARSHELF_DB?: D1Database;
   MEDIA?: R2Bucket;
+  SHARED_DB?: D1Database;
   /** Coolify/Oracle API that owns AI, TTS, streaming and export routes. */
   API_ORIGIN?: string;
+  INTERNAL_API_SECRET?: string;
+  INTERNAL_PUBLIC_URL?: string;
 }
 
 function corsHeaders(origin: string | null): HeadersInit {
@@ -49,6 +53,12 @@ export default {
         },
         { headers: cors }
       );
+    }
+
+    // Private persistence bridge for the Oracle/Coolify service. Requests require a server-only secret.
+    if (url.pathname.startsWith("/internal/v1/") || url.pathname.startsWith("/media/")) {
+      const bridge = await handleInternalBridge(request, env as any, "earshelf", url);
+      if (bridge) return bridge;
     }
 
     if (url.pathname.startsWith("/api/auth")) {

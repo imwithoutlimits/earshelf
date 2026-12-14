@@ -10,7 +10,7 @@ export async function api(path, { method = 'GET', params = {}, body } = {}) {
   const base = (window.ADMIN_CONFIG?.apiUrl ?? '').replace(/\/$/, '');
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
   const url = `${base}/v1/admin/${path}${q ? `?${q}` : ''}`;
-  const go = async (force) => fetch(url, { method, headers: { Authorization: `Bearer ${await accessToken({ force })}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const go = async (force) => fetch(url, { method, headers: { Authorization: `Bearer ${await accessToken({ force })}`, 'X-App-Source': window.ADMIN_APP === 'tapestry' ? 'tapestry' : 'earshelf', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let res;
   try { res = await go(false); if (res.status === 401) res = await go(true); }
   catch (e) { if (e instanceof AuthError) { await signOut(); location.reload(); } throw new ApiError(0, 'offline', 'Could not reach the API. Check the address in config.js, your connection, and that ALLOWED_ORIGINS on the server includes this site.'); }
