@@ -8,6 +8,7 @@ import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
+import { supabase } from './api';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
@@ -49,12 +50,19 @@ export default function App() {
   const avatarUrl = account?.user.image ?? undefined;
   const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('earshelf-local-only') === '1');
   const sync = useSyncStatus();
+  const [syncNoticeVisible, setSyncNoticeVisible] = useState(false);
   const plan = usePlan();
   const caps = useCapabilities(!!session);
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
+  useEffect(() => {
+    if (sync.state !== 'error') { setSyncNoticeVisible(false); return; }
+    setSyncNoticeVisible(true);
+    const timer = window.setTimeout(() => setSyncNoticeVisible(false), 7000);
+    return () => window.clearTimeout(timer);
+  }, [sync.state, sync.error]);
   const welcomeInitialized = useRef(false);
   const [fullPlayer, setFullPlayer] = useState(false);
   // Something shared from the phone's Share menu or the browser extension arrives in the address.
@@ -123,7 +131,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const gateOpen = ready && (!!session || localOnly);
+  const gateOpen = ready && (!supabase || !!session || localOnly);
   // Show one brief arrival greeting per app opening, never a permanent banner.
   useEffect(() => {
     if (!gateOpen || welcomeInitialized.current) return;
@@ -182,7 +190,7 @@ export default function App() {
   const openResearch = (tab: ResearchTab = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
-  if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
+  if (supabase && !session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
     <AuthContext.Provider value={session}>
@@ -210,7 +218,6 @@ export default function App() {
         </header>
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
-        {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
@@ -225,6 +232,12 @@ export default function App() {
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
+      {!notice && online && sync.state === 'error' && syncNoticeVisible && (
+        <p className="toast" role="status">
+          Your changes are saved on this device but could not sync yet.
+          <button className="link-btn inline" onClick={() => { setSyncNoticeVisible(false); void syncNow(true); }}> Try again</button>
+        </p>
+      )}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
 
