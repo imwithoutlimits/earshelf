@@ -42,9 +42,9 @@ import { ConfirmSheet } from '../components/WellSheets';
 import { VaultsCard } from '../components/VaultsCard';
 import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
-import { API_BASE_URL, ApiError, apiDownload, apiPost, apiPut, authClient, signOutUser } from '../api';
+import { ApiError, apiPost, authClient, signOutUser } from '../api';
+import { dataApiDownload, dataApiPut, dataApiUpload } from '../dataApi';
 import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
-import { dataApiUpload } from '../dataApi';
 import { openBillingPortal, planStore } from '../billing';
 import {
   PlanSummary,
@@ -141,6 +141,7 @@ export function Settings() {
   const [profileEmail, setProfileEmail] = useState('');
   const [profilePassword, setProfilePassword] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) =>
@@ -199,29 +200,19 @@ export function Settings() {
   const email = user?.user.email ?? 'Local device only';
   const displayName = user?.user.name ?? (email.includes('@') ? email.split('@')[0] : 'Listener');
   const monogram = displayName.trim().charAt(0).toUpperCase() || 'Y';
-  const avatarSource = user?.user.image ?? undefined;
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   useEffect(() => {
-    let objectUrl: string | null = null;
-    if (!avatarSource) { setAvatarPreview(null); return; }
-    let parsed: URL | null = null;
-    try { parsed = new URL(avatarSource, window.location.href); } catch { /* use the original URL below */ }
-    if (!parsed || parsed.origin !== new URL(API_BASE_URL).origin || parsed.pathname !== '/v1/files/download') {
-      setAvatarPreview(avatarSource);
-      return;
-    }
     let live = true;
-    void apiDownload(`${parsed.pathname}${parsed.search}`).then((blob) => {
-      if (!live) return;
-      objectUrl = URL.createObjectURL(blob);
-      setAvatarPreview(objectUrl);
-    }).catch(() => { if (live) setAvatarPreview(null); });
-    return () => {
-      live = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [avatarSource]);
-  const avatarUrl = avatarPreview ?? avatarSource;
+    setAvatarUrl(null);
+    if (user) {
+      void dataApiDownload('/v1/files/download?key=avatars/avatar')
+        .then((blob) => { if (live) setAvatarUrl(URL.createObjectURL(blob)); })
+        .catch(() => { if (live) setAvatarUrl(user.user.image ?? null); });
+    }
+    return () => { live = false; };
+  }, [user?.user.id, user?.user.image]);
+  useEffect(() => () => {
+    if (avatarUrl?.startsWith('blob:')) URL.revokeObjectURL(avatarUrl);
+  }, [avatarUrl]);
   const saveProfile = async () => {
     if (!user) return;
     setProfileBusy(true); setNote(null);
@@ -234,7 +225,7 @@ export function Settings() {
       }
       const profileResult = await authClient.updateUser({ name: profileName.trim() });
       if (profileResult.error) throw new Error(profileResult.error.message);
-      await apiPut('/v1/profile', { display_name: profileName.trim() });
+      await dataApiPut('/v1/profile', { display_name: profileName.trim() });
       setEditingProfile(false); setNote('Profile updated.');
     } catch (e) { setNote(e instanceof Error ? e.message : 'Could not update your profile.'); }
     finally { setProfileBusy(false); }
@@ -243,12 +234,9 @@ export function Settings() {
     if (!file || !user) return;
     setProfileBusy(true); setNote(null);
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const key = `avatars/avatar.${ext}`;
-      await dataApiUpload(`/v1/files/upload?key=${encodeURIComponent(key)}`, file);
-      const image = `${API_BASE_URL}/v1/files/download?key=${encodeURIComponent(key)}`;
-      const result = await authClient.updateUser({ image });
-      if (result.error) throw new Error(result.error.message);
+      await dataApiUpload('/v1/files/upload?key=avatars/avatar', file);
+      const blob = await dataApiDownload('/v1/files/download?key=avatars/avatar');
+      setAvatarUrl(URL.createObjectURL(blob));
       setNote('Profile photo updated.');
     } catch (e) { setNote(e instanceof Error ? e.message : 'Could not upload your profile photo.'); }
     finally { setProfileBusy(false); }

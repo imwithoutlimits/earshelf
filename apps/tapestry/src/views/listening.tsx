@@ -22,6 +22,7 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
   const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
+  const availableEngines = plan === 'free' ? engines.filter((engine) => engine.id === 'kokoro') : engines;
   useEffect(() => {
     if (!user || prefs.mode !== 'natural') return;
     let live = true;
@@ -61,10 +62,10 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         </div>
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>{DRAMATIZED_NOTE}</p>}
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
-        {(plan !== 'free' ? engines : engines.filter((e) => e.id === 'kokoro')).length > 1 && (
+        {availableEngines.length > 0 && (
           <label className="field-sm"><span className="label">Voice model</span>
-            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
-              {engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
+              {availableEngines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
             </Select>
           </label>
         )}
