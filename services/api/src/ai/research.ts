@@ -1,7 +1,7 @@
 import { config } from '../config.ts';
 import { fetchArticle } from '../article.ts';
 import { parseJson, type AiProvider } from './provider.ts';
-import { rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
 
 export type ResearchDepth = 'quick' | 'detailed' | 'comprehensive';
 export type ResearchMode = 'strict' | 'draft';
