@@ -1,5 +1,5 @@
-import { buildAuthClient, forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
-import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
+import { createAppAuthClient } from "@wells/auth";
+import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
 const DEFAULT_TAPESTRY_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
 const DEFAULT_TAPESTRY_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
@@ -9,17 +9,9 @@ export const API_BASE_URL: string = resolveApiBaseUrl(
   DEFAULT_TAPESTRY_WORKER_URL
 );
 
-export const authClient: any = (() => {
-  try {
-    return buildAuthClient(resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL));
-  } catch {
-    return {
-      getSession: async () => ({ data: null, error: null }),
-      signOut: async () => ({ data: null, error: null }),
-      updateUser: async () => ({ data: null, error: null }),
-    };
-  }
-})();
+export const authClient = createAppAuthClient(
+  resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL)
+);
 
 export const supabase: any = null;
 
@@ -219,17 +211,10 @@ export async function apiBlob(path: string, init: Record<string, any> = {}): Pro
 
 export async function currentSession(): Promise<any> {
   try {
-    if (authClient && typeof authClient.getSession === "function") {
-      const res = await authClient.getSession();
-      if (res && typeof res === "object" && "data" in res) {
-        return (res as any).data ?? null;
-      }
-      return res ?? null;
-    }
-    const res = await apiGet<{ session?: any; user?: any; data?: any }>("/api/auth/get-session");
-    return res?.data ?? res?.session ?? (res?.user ? { user: res.user } : null);
+    const result = await authClient.getSession();
+    return result?.data ?? { session: null, user: null };
   } catch {
-    return null;
+    return { session: null, user: null };
   }
 }
 
@@ -321,39 +306,16 @@ export const tapestryApi = {
   deleteBookmark: (id: string) =>
     apiDelete<any>(`/api/bookmarks/${encodeURIComponent(id)}`),
 
-  narrateText: async (params: {
-    text: string;
-    provider?: TtsProvider;
-    title?: string;
-    voice?: string;
-    speed?: number;
-    sourceType?: "article" | "scripture" | "note";
-    sourceId?: string;
-    saveToLibrary?: boolean;
-  }) => {
-    const res = await apiPost<{
-      ok: boolean;
-      cached: boolean;
-      provider: TtsProvider;
-      r2Key: string;
-      audioUrl: string;
-      voice: string;
-      speed: number;
-      sizeBytes: number;
-    }>("/api/tts/narrate", {
-      ...params,
-      provider: params.provider || "kokoro",
-    });
-
-    const resolvedAudioUrl = res.audioUrl.startsWith("http")
-      ? res.audioUrl
-      : `${API_BASE_URL}${res.audioUrl.startsWith("/") ? "" : "/"}${res.audioUrl}`;
-
-    return {
-      ...res,
-      audioUrl: resolvedAudioUrl,
-    };
-  },
+  /**
+   * Compatibility preview helper. Long-form Tapestry playback uses
+   * /v1/tapestry/narrate; short previews share the Oracle voice registry.
+   */
+  narrateText: (params: { text: string; provider?: string; voice?: string }) =>
+    apiDownload("/v1/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: params.text, provider: params.provider || "kokoro", voice: params.voice || "" }),
+    }),
 };
 
 export const api = tapestryApi;

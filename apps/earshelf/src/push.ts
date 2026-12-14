@@ -1,6 +1,6 @@
 import { chapterAtFraction, DEFAULT_NOTIFY, type NotifyPrefs } from '@wells/core';
 import { localDay } from '@wells/activity';
-import { apiGet, apiPost, supabase } from './api';
+import { apiGet, apiPost, currentSession } from './api';
 import { db, setSetting } from './db';
 
 // Reminder notifications: the browser's push subscription is sent to the earshelf server, together with a small snapshot of what the person
@@ -57,7 +57,7 @@ export type PushResult = { ok: true } | { ok: false; message: string };
 export async function enablePush(prefs: NotifyPrefs): Promise<PushResult> {
   try {
     if (!pushSupported()) return { ok: false, message: 'This browser cannot show reminders. On an iPhone, add earshelf to your Home Screen first, then open it from there.' };
-    if (!supabase || !(await supabase.auth.getSession()).data.session) return { ok: false, message: 'Sign in first, so reminders can follow you across your devices.' };
+    if (!(await currentSession())?.user?.id) return { ok: false, message: 'Sign in first, so reminders can follow you across your devices.' };
     const cfg = await apiGet<{ enabled: boolean; publicKey: string }>('/v1/earshelf/push/config');
     if (!cfg.enabled) return { ok: false, message: 'Reminders are not switched on for this server yet.' };
     const permission = await Notification.requestPermission();

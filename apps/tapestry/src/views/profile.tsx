@@ -5,7 +5,7 @@ import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
 import { TRANSLATIONS } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
-import { api, apiDownload, apiUpload, authClient } from '../api';
+import { api, apiDownload, apiUpload, authClient, signOutUser } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
 import { Seg } from '../ui';
@@ -346,7 +346,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
             type="button"
             className="btn"
             style={{ width: '100%' }}
-            onClick={() => void authClient.signOut()}
+            onClick={() => void signOutUser()}
           >
             Sign out
           </button>

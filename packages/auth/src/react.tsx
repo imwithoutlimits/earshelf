@@ -2,7 +2,7 @@
  * React bindings for Better Auth.
  * Drop-in replacement for the old Supabase session/context layer.
  */
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import type { AuthClient } from "./client.ts";
 
 /** Session shape the rest of the app expects (compatible with previous Supabase Session usage). */
@@ -22,51 +22,24 @@ export const AuthContext = createContext<AppSession>(null);
 /** The signed-in session shared by the whole app (null when signed out or device-only). */
 export const useUser = () => useContext(AuthContext);
 
-export function useSession(auth: AuthClient | null): { session: AppSession; ready: boolean } {
-  const [session, setSession] = useState<AppSession>(null);
-  const [ready, setReady] = useState(!auth);
+export function useSession(auth: AuthClient): { session: AppSession; ready: boolean } {
+  const state = auth.useSession();
+  const data = state.data as {
+    user?: { id: string; email?: string | null; name?: string | null; image?: string | null };
+    session?: { token?: string };
+  } | null;
 
-  useEffect(() => {
-    if (!auth) return;
+  const session: AppSession = data?.user && data.session ? {
+    user: {
+      id: data.user.id,
+      email: data.user.email,
+      name: data.user.name,
+      image: data.user.image,
+    },
+    token: data.session.token,
+  } : null;
 
-    let cancelled = false;
-
-    async function refresh() {
-      try {
-        const { data } = await auth!.getSession();
-        if (cancelled) return;
-        if (data?.session && data.user) {
-          setSession({
-            user: {
-              id: data.user.id,
-              email: data.user.email,
-              name: data.user.name,
-              image: data.user.image,
-            },
-            token: (data.session as { token?: string }).token,
-          });
-        } else {
-          setSession(null);
-        }
-      } catch {
-        if (!cancelled) setSession(null);
-      } finally {
-        if (!cancelled) setReady(true);
-      }
-    }
-
-    void refresh();
-
-    // Better Auth client exposes a session subscription in recent versions;
-    // poll lightly as a reliable fallback for SPAs.
-    const id = window.setInterval(() => void refresh(), 30_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [auth]);
-
-  return { session, ready };
+  return { session, ready: !state.isPending };
 }
 
 /** Google's official "G" mark. */
@@ -111,7 +84,7 @@ export function SignIn({
   onSkip,
   google = true,
 }: {
-  auth: AuthClient | null;
+  auth: AuthClient;
   brand: string;
   blurb: string;
   onSkip?: () => void;
@@ -291,7 +264,7 @@ export function AuthProvider({
   auth,
   children,
 }: {
-  auth: AuthClient | null;
+  auth: AuthClient;
   children: ReactNode;
 }) {
   const { session } = useSession(auth);

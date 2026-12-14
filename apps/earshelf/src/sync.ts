@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { db, deleteAllUserContent, getSetting, setSetting, type AnnotationRecord, type DocRecord } from './db';
 import { syncListening } from './activitySync';
 import { reportError } from './monitor';
-import { apiGet, apiPost, apiPut, apiUpload, apiDownload } from './api';
+import { dataApiGet as apiGet, dataApiPost as apiPost, dataApiPut as apiPut, dataApiUpload as apiUpload, dataApiDownload as apiDownload } from './dataApi';
 import type { AppSession } from '@wells/auth';
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { canonicalSyncTable as canon, coalesceOutbox, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';

@@ -3,7 +3,7 @@ import { audioCacheKey, bufferTargetSeconds, chunkIndexFor, estimateSeconds, pla
 import type { ChunkRange, NarrationOverrides, Utterance } from '@wells/core';
 import type { AudioChunk } from '@wells/audio-player';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { apiGet, apiPost, apiUrl, supabase } from './api';
+import { apiGet, apiPost, apiUrl } from './api';
 import { db, getSetting, type DocRecord } from './db';
 import { ensureDocumentSynced } from './sync';
 import { currentPlan, player } from './hooks';
@@ -176,7 +176,7 @@ export function installServerVoice() {
     if (!a || player.getSnapshot().documentId !== a.doc.id) return;
     const s = await voiceSettings();
     if (!s.on || !s.provider || !s.voice) { if (loaded.size) { loaded.clear(); publish(); } return; }
-    if (!supabase || !apiUrl) throw new Error('The earshelf server is not connected.');
+    if (!apiUrl) throw new Error('The earshelf server is not connected.');
     // Free plan: a daily preview of the free Kokoro voice only. Everything else needs Plus.
     if (!hasFeature(await currentPlan(), 'natural_tts') && s.provider !== 'kokoro') throw new Error('Natural voices are included with Plus. The free preview uses the Kokoro voice.');
     const ci = chunkIndexFor(a.plan, index);

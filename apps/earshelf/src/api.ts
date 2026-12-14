@@ -1,5 +1,5 @@
-import { buildAuthClient, forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
-import type { TtsProvider } from "../../../packages/shared/src/useNaturalNarration";
+import { createAppAuthClient } from "@wells/auth";
+import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
 const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
 const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
@@ -9,19 +9,23 @@ export const API_BASE_URL = resolveApiBaseUrl(
   DEFAULT_EARSHELF_WORKER_URL
 );
 
-export const authClient: any = (() => {
-  try {
-    return buildAuthClient(resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_EARSHELF_AUTH_URL));
-  } catch {
-    return {
-      getSession: async () => ({ data: null, error: null }),
-      signOut: async () => ({ data: null, error: null }),
-      updateUser: async () => ({ data: null, error: null }),
-    };
-  }
-})();
+export const authClient = createAppAuthClient(
+  resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_EARSHELF_AUTH_URL)
+);
 
 export const supabase: any = null;
+
+/** Return the live Better Auth session in the same shape used by Tapestry.
+ * Kept as a compatibility export for activity sync and other legacy callers.
+ */
+export async function currentSession(): Promise<any> {
+  try {
+    const result = await authClient.getSession();
+    return result?.data ?? { session: null, user: null };
+  } catch {
+    return { session: null, user: null };
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -213,42 +217,20 @@ export const earshelfApi = {
   deleteAudioItem: (id: string) =>
     rawApiFetch(`/api/audio/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getVoices: () => apiGet("/api/tts/voices"),
+  /** Voice discovery is served by the same provider registry as streaming TTS. */
+  getVoices: (provider = "kokoro") => apiGet(`/v1/voices?provider=${encodeURIComponent(provider)}`),
 
-  narrateText: async (params: {
-    text: string;
-    provider?: TtsProvider;
-    title?: string;
-    voice?: string;
-    speed?: number;
-    sourceType?: "article" | "scripture" | "note" | "upload";
-    sourceId?: string;
-    saveToLibrary?: boolean;
-  }) => {
-    const res = await apiPost<{
-      ok: boolean;
-      cached: boolean;
-      provider: TtsProvider;
-      r2Key: string;
-      audioUrl: string;
-      voice: string;
-      speed: number;
-      sizeBytes: number;
-    }>("/api/tts/narrate", {
-      ...params,
-      provider: params.provider || "kokoro",
-      saveToLibrary: params.saveToLibrary ?? true,
-    });
-
-    const resolvedAudioUrl = res.audioUrl.startsWith("http")
-      ? res.audioUrl
-      : `${API_BASE_URL}${res.audioUrl.startsWith("/") ? "" : "/"}${res.audioUrl}`;
-
-    return {
-      ...res,
-      audioUrl: resolvedAudioUrl,
-    };
-  },
+  /**
+   * Legacy convenience alias retained for callers: this is a preview only,
+   * returned as audio bytes from the canonical Oracle endpoint. Long-form
+   * listening and exports use /v1/chunks and /v1/export/audio.
+   */
+  narrateText: (params: { text: string; provider?: string; voice?: string }) =>
+    apiDownload("/v1/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: params.text, provider: params.provider || "kokoro", voice: params.voice || "" }),
+    }),
 
   getPrivateFeedUrl: (userId: string) => `${API_BASE_URL}/api/feed/${encodeURIComponent(userId)}.xml`,
 };

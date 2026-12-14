@@ -11,6 +11,25 @@ export function createAppAuthClient(baseURL: string) {
     baseURL: baseURL.replace(/\/$/, ""),
     fetchOptions: {
       credentials: "include",
+      auth: {
+        type: "Bearer",
+        token: () => {
+          try { return localStorage.getItem("better-auth-bearer-token") || ""; }
+          catch { return ""; }
+        },
+      },
+      onSuccess: (ctx: { response: Response }) => {
+        // The server-side bearer() plugin returns the API token in this header.
+        // Keep it on this app origin so Oracle requests can use Authorization.
+        const token = ctx.response.headers.get("set-auth-token");
+        if (token && typeof localStorage !== "undefined") {
+          try { localStorage.setItem("better-auth-bearer-token", token); } catch { /* storage may be restricted */ }
+        }
+      },
+    },
+    sessionOptions: {
+      refetchInterval: 0,
+      refetchOnWindowFocus: true,
     },
     plugins: [magicLinkClient()],
   });

@@ -1,5 +1,6 @@
 import { mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
-import { api, currentSession } from './api';
+import { currentSession } from './api';
+import { dataApiGet, dataApiPut } from './dataApi';
 import { db, settingsChanged } from './db';
 
 /**
@@ -23,13 +24,13 @@ export async function syncPrefs(): Promise<void> {
   try {
     const { session } = await currentSession();
     if (!session?.user?.id) return;
-    const { prefs: cloudPrefsRaw } = await api.apiGet<{ prefs: Record<string, unknown> | null }>('/v1/preferences');
+    const { prefs: cloudPrefsRaw } = await dataApiGet<{ prefs: Record<string, unknown> | null }>('/v1/preferences');
     const cloudPrefs = cloudPrefsRaw ?? null;
     // Take what is newer from the cloud (checked against the device right now, so a change made while loading is never undone).
     for (const a of prefsToApply(SYNCED_SETTINGS, await localPrefs(), cloudPrefs)) await db.settings.put({ key: a.key, value: a.value, updatedAt: a.updatedAt });
     // Send what is newer on this device.
     const merged = mergePrefsForPush(SYNCED_SETTINGS, await localPrefs(), cloudPrefs);
-    if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await api.apiPut('/v1/preferences', { prefs: merged });
+    if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await dataApiPut('/v1/preferences', { prefs: merged });
   } catch { /* offline or not signed in: tried again later */ }
   finally { running = false; }
 }

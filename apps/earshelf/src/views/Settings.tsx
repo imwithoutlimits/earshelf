@@ -158,7 +158,7 @@ export function Settings() {
   };
 
   const signOut = async () => {
-    if (!supabase) return;
+    if (!user) return;
     setBusy(true);
     setNote(null);
     await syncNow(false);
