@@ -52,24 +52,34 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/auth")) {
-      if (!env.AUTH_DB || !env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
+      if (!env.AUTH_DB || !env.BETTER_AUTH_SECRET || !(env.BETTER_AUTH_URL || env.VITE_AUTH_URL)) {
         return Response.json(
           {
             error: "misconfigured",
-            message: "Worker secrets missing: AUTH_DB, BETTER_AUTH_SECRET, BETTER_AUTH_URL",
+            message: "Worker configuration missing: AUTH_DB, BETTER_AUTH_SECRET, and BETTER_AUTH_URL (or VITE_AUTH_URL).",
           },
           { status: 500, headers: cors }
         );
       }
-      const auth = createAuth(env);
-      const response = await auth.handler(request);
-      const headers = new Headers(response.headers);
-      for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
+      try {
+        const auth = createAuth(env);
+        const response = await auth.handler(request);
+        const headers = new Headers(response.headers);
+        for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      } catch (error) {
+        // Cloudflare's default uncaught-error response omits our CORS headers;
+        // browsers then reduce a useful server exception to "Failed to fetch".
+        console.error('[earshelf-auth] request failed:', error);
+        return Response.json(
+          { error: 'auth_unavailable', message: 'Authentication could not complete. Check the Worker logs for the underlying error.' },
+          { status: 500, headers: cors }
+        );
+      }
     }
 
     // The Cloudflare Worker is the public product gateway for the Oracle/Coolify AI and TTS API.
@@ -104,28 +114,6 @@ export default {
         return Response.json(
           { error: "product_error", message: e instanceof Error ? e.message : "error" },
           { status: 500, headers: cors }
-        );
-      }
-    }
-
-    // Product-specific D1 routes above take precedence. Every remaining API route
-    // belongs to Oracle/Coolify (AI, TTS, Scripture, billing, research, etc.).
-    // Keeping this as a gateway fallback prevents new API routes from bypassing
-    // Cloudflare and avoids maintaining a brittle allow-list in the browser.
-    if (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/")) {
-      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
-      try {
-        const upstreamRequest = new Request(`${origin}${url.pathname}${url.search}`, request);
-        upstreamRequest.headers.set("X-App-Source", "earshelf");
-        const upstream = await fetch(upstreamRequest);
-        const headers = new Headers(upstream.headers);
-        for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
-        headers.set("Vary", "Origin");
-        return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
-      } catch (error) {
-        return Response.json(
-          { error: "upstream_unavailable", message: "The application server could not be reached. Please try again." },
-          { status: 502, headers: cors }
         );
       }
     }
