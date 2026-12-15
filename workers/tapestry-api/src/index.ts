@@ -144,7 +144,7 @@ export default {
       return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
 
-    if (url.pathname.startsWith("/v1/") && env.TAPESTRY_DB) {
+    if ((url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/scripture")) && env.TAPESTRY_DB) {
       try {
         const { handleProductRoutes } = await import("./routes/product");
         const auth = createAuth(env);
