@@ -1,7 +1,7 @@
 import { createAppAuthClient } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
-const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
+const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
 const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL = resolveApiBaseUrl(
@@ -13,7 +13,6 @@ export const authClient = createAppAuthClient(
   resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_EARSHELF_AUTH_URL)
 );
 
-export const supabase: any = null;
 
 /** Return the live Better Auth session in the same shape used by Tapestry.
  * Kept as a compatibility export for activity sync and other legacy callers.

@@ -4,7 +4,7 @@ import type { Feature, Plan } from '../../../../packages/billing/src/plans.ts';
 import { config } from '../config.ts';
 import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
-import { rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
 import { draftWell, phraseInsight, recommend, reflect, TAPESTRY_PROMPT_VERSION, type Candidate } from './ai.ts';
 import { buildSummary, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';

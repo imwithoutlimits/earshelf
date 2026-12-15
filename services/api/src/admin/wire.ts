@@ -1,6 +1,7 @@
 import { config } from '../config.ts';
 import { HttpError } from '../entitlements.ts';
-import { keyHeaders, rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
+import { cfAuthUser, cfListAuthUsers } from '../cloudflare.ts';
 import { sendWebPush } from '../earshelf/webpush.ts';
 import { vapidFromEnv } from '../earshelf/push.ts';
 import type { AuthUser } from './model.ts';
@@ -8,28 +9,11 @@ import { emailConfigFrom } from './email.ts';
 import { createAdminRoutes } from './routes.ts';
 import { createTracker, featureOf, productOf } from './track.ts';
 
-// The only file in this folder that touches the real server settings and database. Everything else takes what it needs as arguments and is tested without them.
-const svc = () => keyHeaders(config.serviceKey);
+// Admin identity reads use the shared Better Auth D1 database via the private Worker bridge.
 
-/** All accounts, a page at a time, from Supabase's own user list (this is where emails, names and last sign-ins live). */
-async function listAuthUsers(): Promise<AuthUser[]> {
-  const out: AuthUser[] = [];
-  for (let page = 1; page <= 200; page++) {
-    const res = await fetch(`${config.supabaseUrl}/auth/v1/admin/users?page=${page}&per_page=1000`, { headers: svc() });
-    if (!res.ok) throw new Error(`The user list answered ${res.status}`);
-    const body = (await res.json()) as { users?: AuthUser[] };
-    const users = body.users ?? []; out.push(...users);
-    if (users.length < 1000) break;
-  }
-  return out;
-}
-
-async function authUser(id: string) {
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(id)}`, { headers: svc() });
-  if (!res.ok) return null;
-  const u = (await res.json()) as { email?: string; email_confirmed_at?: string | null; confirmed_at?: string | null; banned_until?: string | null };
-  return { email: u.email, confirmed: !!(u.email_confirmed_at || u.confirmed_at), banned: !!u.banned_until && Date.parse(u.banned_until) > Date.now() };
-}
+/** All accounts from the shared Better Auth user table. */
+async function listAuthUsers(): Promise<AuthUser[]> { return await cfListAuthUsers() as AuthUser[]; }
+async function authUser(id: string) { return cfAuthUser(id); }
 
 const scalar = async (fn: string): Promise<number | null> => { try { const v = await rest<unknown>(`rpc/${fn}`, { method: 'POST', body: {} }); const n = Number(v); return Number.isFinite(n) ? n : null; } catch { return null; } };
 

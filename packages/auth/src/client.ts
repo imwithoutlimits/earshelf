@@ -38,9 +38,3 @@ export function createAppAuthClient(baseURL: string) {
 /** Preserve plugin-augmented methods on the configured client type. */
 export type AuthClient = ReturnType<typeof createAppAuthClient>;
 
-/** @deprecated — will throw if any code still tries to create a Supabase client. */
-export function createSupabase(_url?: string, _key?: string): never {
-  throw new Error(
-    "[auth] createSupabase has been removed. Use createAppAuthClient(VITE_API_URL) and getSession(authClient)."
-  );
-}

@@ -27,6 +27,7 @@ export async function handleProductRoutes(
   if (!path.startsWith("/v1/")) return null;
 
   const db = env.TAPESTRY_DB;
+  const sharedDb = (env as any).SHARED_DB || db;
 
   // Scripture content is public and read-only; it must work before sign-in and
   // on a fresh device. Bound pagination prevents unbounded D1 responses.
@@ -95,7 +96,7 @@ export async function handleProductRoutes(
   }
 
   if (path === "/v1/preferences" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`)
       .bind(uid)
       .first<{ prefs: string }>();
@@ -105,7 +106,7 @@ export async function handleProductRoutes(
   if (path === "/v1/preferences" && request.method === "PUT") {
     const body = (await request.json()) as Json;
     const prefs = JSON.stringify(body.prefs ?? body);
-    await db
+    await sharedDb
       .prepare(
         `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
          VALUES (?, 'tapestry', ?, datetime('now'))
@@ -122,7 +123,7 @@ export async function handleProductRoutes(
     if (!product) return json({ error: "bad_request", message: "Unknown product." }, 400, cors);
     const started = new Date();
     const ends = new Date(started.getTime() + 7 * 86_400_000);
-    await db.prepare(
+    await sharedDb.prepare(
       `INSERT OR IGNORE INTO trials (user_id, product, plan, started_at, ends_at)
        VALUES (?, ?, 'pro', ?, ?)`
     ).bind(uid, product, started.toISOString(), ends.toISOString()).run();
@@ -130,14 +131,14 @@ export async function handleProductRoutes(
   }
 
   if (path === "/v1/trials" && request.method === "GET") {
-    const row = await db.prepare(
+    const row = await sharedDb.prepare(
       `SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'`
     ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>();
     return json({ trial: row ?? null }, 200, cors);
   }
 
   if (path === "/v1/entitlements" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(
         `SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'tapestry'`
       )
@@ -177,7 +178,7 @@ export async function handleProductRoutes(
   }
 
   if (path === "/v1/profile" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
       .bind(uid)
       .first<{ display_name: string | null }>();
@@ -196,7 +197,7 @@ export async function handleProductRoutes(
 
   if (path === "/v1/profile" && request.method === "PUT") {
     const body = (await request.json()) as Json;
-    await db
+    await sharedDb
       .prepare(
         `INSERT INTO profiles (id, display_name, created_at, updated_at)
          VALUES (?, ?, datetime('now'), datetime('now'))

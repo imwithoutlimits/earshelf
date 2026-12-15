@@ -2,7 +2,7 @@
 export interface OutboxRow { id?: number; table: string; recordId: string; op: 'put' | 'delete' }
 export interface Pending { table: string; recordId: string; op: 'put' | 'delete'; ids: number[] }
 /** Annotation records share one local store and one push handler. Older callers may still
- * enqueue the legacy per-kind Supabase table names; normalize them before coalescing. */
+ * enqueue legacy per-kind annotation table names; normalize them before coalescing. */
 export function canonicalSyncTable(table: string): string {
   return table === 'bookmarks' || table === 'highlights' || table === 'notes' ? 'annotations' : table;
 }

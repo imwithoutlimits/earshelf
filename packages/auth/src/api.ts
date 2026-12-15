@@ -1,6 +1,6 @@
 /**
  * Shared API caller used by both apps.
- * Now obtains the session token from Better Auth instead of Supabase.
+ * Obtains the session token from Better Auth.
  */
 export class ApiError extends Error {
   status: number;

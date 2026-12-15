@@ -1,6 +1,6 @@
 import { DAILY_METRICS, TRIAL_DAYS, TRIAL_PLAN, hasFeature, limitFor, minimumPlanFor, type Feature, type Metric, type Plan } from '../../../packages/billing/src/plans.ts';
 import { resolvePlan, type EntitlementRow, type PlanInfo, type TrialRow } from '../../../packages/billing/src/trial.ts';
-import { rest } from './supa.ts';
+import { rest } from './persistence.ts';
 /**
  * Personal monthly server TTS allowance.
  * Applies to the configured Pro account across Earshelf and Tapestry.
@@ -46,7 +46,7 @@ async function readTrial(userId: string, product: Product): Promise<TrialRow | n
     return r ? { plan: r.plan, startedAt: r.started_at, endsAt: r.ends_at } : null;
   } catch (e) {
     // Migration 0006 not run yet: behave exactly as before the trial existed instead of breaking every request.
-    if (!warnedNoTrials) { warnedNoTrials = true; console.warn('trials table not readable (run supabase/migrations/0006_trials_and_creem.sql):', e instanceof Error ? e.message : e); }
+    if (!warnedNoTrials) { warnedNoTrials = true; console.warn('trials table not readable (initialize the fresh D1 product schema):', e instanceof Error ? e.message : e); }
     return null;
   }
 }

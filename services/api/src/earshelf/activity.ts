@@ -1,9 +1,9 @@
 import { addDays, isDay, localDay, validTimeZone } from '../../../../packages/activity/src/index.ts';
-import { rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
 import type { HttpError } from '../entitlements.ts';
 
 // Listening time for earshelf, kept in the shared activity_days table under product 'earshelf' so it follows the person across devices.
-// Tapestry's own activity route is not touched. Writes go through record_activity (service role), as RLS allows only reads from the app.
+// Tapestry's own activity route is not touched. Writes go through the authenticated private Worker bridge and its record_activity RPC.
 type Json = Record<string, unknown>;
 interface Ctx { user: { id: string }; body: Json; query: URLSearchParams }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }

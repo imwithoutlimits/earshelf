@@ -1,7 +1,7 @@
 import type { ParsedDocument } from '../../../packages/core/src/model.ts';
 import { buildPassages } from './ai/retrieval.ts';
 import { config } from './config.ts';
-import { rest } from './supa.ts';
+import { rest } from './persistence.ts';
 
 export interface Embedder { model: string; dims: number; embed(texts: string[]): Promise<number[][]> }
 

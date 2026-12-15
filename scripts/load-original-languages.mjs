@@ -1,14 +1,15 @@
-// Loads the Hebrew and Greek word data (STEPBible-Data, CC BY 4.0, by STEPBible.org / Tyndale House Cambridge) into Supabase for Tapestry Pro.
+// Loads the Hebrew and Greek word data (STEPBible-Data, CC BY 4.0, by STEPBible.org / Tyndale House Cambridge) into the Tapestry D1 database for Tapestry Pro.
 // Run it from GitHub: Actions tab, "Load Hebrew and Greek", Run workflow. Run it with DRY RUN ticked first: it downloads and checks the
 // files and prints how much database space they will take, and saves nothing. Then run it again with dry run unticked.
 // The files are downloaded straight from STEPBible's own repository and are not copied into this one.
-// Needs the repository secrets SUPABASE_URL and SUPABASE_SECRET_KEY and migration 0054. Safe to run again.
+// It writes through the Tapestry Worker's private D1 bridge, so it needs the repository secret
+// CLOUDFLARE_INTERNAL_TOKEN (the same INTERNAL_API_SECRET set on the Tapestry Worker) and migration 0054. Safe to run again.
 import { STEP_CREDIT, STEP_DIR_API, approxBytes, groupByVerse, looksRightOriginal, parseStepFile } from '../packages/scripture/src/index.ts';
 
-const url = (process.env.SUPABASE_URL || '').replace(/\/$/, ''), key = process.env.SUPABASE_SECRET_KEY || '';
+const base = (process.env.TAPESTRY_DATA_WORKER_URL || '').replace(/\/$/, ''), key = process.env.CLOUDFLARE_INTERNAL_TOKEN || '';
 const dry = process.env.DRY_RUN === '1' || process.env.DRY_RUN === 'true';
 const wanted = (process.env.LANGS || 'he,gr').split(',').map((s) => s.trim()).filter(Boolean);
-if (!dry && (!url || !key)) { console.error('Missing SUPABASE_URL or SUPABASE_SECRET_KEY. Add them in GitHub: Settings, Secrets and variables, Actions.'); process.exit(1); }
+if (!dry && (!base || !key)) { console.error('Missing TAPESTRY_DATA_WORKER_URL or CLOUDFLARE_INTERNAL_TOKEN. Add them in GitHub: Settings, Secrets and variables, Actions, and the workflow env.'); process.exit(1); }
 
 const gh = { 'User-Agent': 'earshelf-loader', Accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
 console.log('Listing the data files in STEPBible-Data ...');
@@ -41,7 +42,7 @@ for (const lang of wanted) {
   if (dry) { console.log(`${label}: dry run, nothing written.`); continue; }
   for (let i = 0; i < verses.length; i += 150) {
     const batch = verses.slice(i, i + 150).map((v) => ({ ref: v.ref, lang: v.lang, words: v.words }));
-    const r = await fetch(`${url}/rest/v1/original_verses?on_conflict=ref`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(batch) });
+    const r = await fetch(`${base}/internal/v1/db/original_verses?on_conflict=ref`, { method: 'POST', headers: { 'X-Internal-Token': key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(batch) });
     if (!r.ok) { console.error(`Saving failed at verse ${i} (${r.status}): ${(await r.text()).slice(0, 300)}. Did you run migration 0054?`); process.exit(1); }
     if ((i / 150) % 40 === 0) console.log(`  ${label}: saved ${Math.min(i + 150, verses.length)} of ${verses.length} verses`);
   }

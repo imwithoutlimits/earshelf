@@ -5,7 +5,7 @@ import { runExport } from './export.ts';
 import { generateChunk, loadDocument } from './tts/generate.ts';
 import type { Priority } from './tts/gate.ts';
 import { packageAudio } from './tts/package.ts';
-import { rest, signedUrl, storageDownload, storageUpload } from './supa.ts';
+import { rest, signedUrl, storageDownload, storageUpload } from './persistence.ts';
 import type { TtsEngine } from './tts/types.ts';
 import { report } from './monitor.ts';
 

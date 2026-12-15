@@ -12,7 +12,9 @@ import { schema } from "./schema";
 export type AuthEnv = {
   AUTH_DB: D1Database;
   BETTER_AUTH_SECRET: string;
-  BETTER_AUTH_URL: string;
+  BETTER_AUTH_URL?: string;
+  /** Backward-compatible alias used by existing Cloudflare deployments. */
+  VITE_AUTH_URL?: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   RESEND_API_KEY?: string;
@@ -20,6 +22,12 @@ export type AuthEnv = {
 };
 
 export function createAuth(env: AuthEnv) {
+  // BETTER_AUTH_URL is the documented setting; VITE_AUTH_URL is kept as a
+  // backward-compatible alias for deployments that used the Pages variable name.
+  // When neither is set, Better Auth falls back to the request URL, which is how
+  // the currently deployed Workers run — so never throw here: a hard throw surfaces
+  // in the browser as an opaque "Failed to fetch" on the sign-in buttons.
+  const authBaseUrl = (env.BETTER_AUTH_URL || env.VITE_AUTH_URL || '').trim().replace(/\/$/, '');
   const db = drizzle(env.AUTH_DB, { schema });
 
   return betterAuth({
@@ -28,13 +36,17 @@ export function createAuth(env: AuthEnv) {
       schema,
     }),
     secret: env.BETTER_AUTH_SECRET,
-    baseURL: env.BETTER_AUTH_URL,
+    ...(authBaseUrl ? { baseURL: authBaseUrl } : {}),
     trustedOrigins: [
       "https://tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
-      "http://localhost:5174",
-      "http://localhost:4174",
-      "http://127.0.0.1:5174",
+      // Pages deploy previews (random hashes under the production pages.dev domain)
+      // and local dev on any port. Better Auth enforces this list separately from
+      // the Worker's CORS headers; a missing entry makes sign-in POSTs fail with 403,
+      // which the browser shows as "Failed to fetch" on the sign-in buttons.
+      /^https:\/\/[a-z0-9-]+\.tapestry-29h\.pages\.dev$/i,
+      /^https:\/\/[a-z0-9-]+\.earshelf\.pages\.dev$/i,
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
     ],
     emailAndPassword: {
       enabled: true,
