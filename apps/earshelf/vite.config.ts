@@ -32,8 +32,51 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         importScripts: ['push-sw.js'], // reminder notifications
+        runtimeCaching: [
+          {
+            // Fonts: hashed assets are already precached; this keeps revalidations and any
+            // runtime-fetched font (Literata/Inter arrive in their own files) off the network.
+            urlPattern: /\.(?:woff2?|ttf|otf)$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wells-fonts',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // Server-generated audio chunks: served from the earshelf worker's /media/ route (and
+            // the API's chunk endpoints). Range requests (206) pass straight through; full
+            // responses are cached so replaying a part offline is instant. Blob responses the app
+            // saves in IndexedDB are unaffected.
+            urlPattern: /\/media\/|\/v1\/(?:chunks|preview|audio)/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wells-audio',
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
     }),
   ],
-  build: { target: 'es2022' },
+  build: {
+    target: 'es2022',
+    rollupOptions: {
+      output: {
+        // Long-lived vendor code in its own chunks, so an app update does not re-download the
+        // libraries (and the first load can fetch them in parallel).
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('pdfjs-dist') || id.includes('tesseract.js')) return 'pdf'; // heavy importers, already loaded on demand
+          if (id.includes('react') || id.includes('scheduler')) return 'react';
+          if (id.includes('lucide-react')) return 'icons';
+          if (id.includes('dexie')) return 'dexie';
+          if (id.includes('@fontsource')) return 'fonts';
+          return 'vendor';
+        },
+      },
+    },
+  },
 });
