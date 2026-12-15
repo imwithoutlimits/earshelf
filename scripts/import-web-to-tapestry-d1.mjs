@@ -18,7 +18,8 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BOOKS } from '../packages/scripture/src/books.ts';
-import { parseVpl, looksComplete, validateStarter } from '../packages/scripture/src/vpl.ts';
+import { parseVpl, looksComplete } from '../packages/scripture/src/vpl.ts';
+import { validateStarter } from '../packages/scripture/src/starter.ts';
 import { TRANSLATIONS } from '../packages/scripture/src/translations.ts';
 
 const translation = TRANSLATIONS.find((item) => item.id === 'engwebp');
