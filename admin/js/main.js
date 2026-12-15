@@ -5,13 +5,14 @@ import { VIEWS, NAV } from './views.js';
 
 const root = document.getElementById('app');
 const state = { app: localStorage.getItem('wells-admin-app') === 'tapestry' ? 'tapestry' : 'earshelf', me: null, badge: 0 };
+window.ADMIN_APP = state.app;
 const APPS = { earshelf: { name: 'Earshelf', note: 'Read it. Hear it.' }, tapestry: { name: 'Tapestry', note: 'Wells of Scripture' } };
-const setApp = (a) => { state.app = a; localStorage.setItem('wells-admin-app', a); document.documentElement.dataset.app = a; };
+const setApp = (a) => { state.app = a; window.ADMIN_APP = a; localStorage.setItem('wells-admin-app', a); document.documentElement.dataset.app = a; };
 
 function screen(title, text, ...extra) {
   clear(root).append(h('div', { class: 'login' }, h('div', { class: 'card stack' }, h('h1', {}, title), h('p', { class: 'mut' }, text), ...extra)));
 }
-function configured() { const c = window.ADMIN_CONFIG ?? {}; return !!(c.apiUrl && c.supabaseUrl && c.supabaseKey); }
+function configured() { const c = window.ADMIN_CONFIG ?? {}; return !!(c.apiUrl && c.authUrl); }
 
 function loginScreen() {
   const c = window.ADMIN_CONFIG ?? {}; const err = h('p', { class: 'error sm', role: 'alert' });
@@ -78,11 +79,11 @@ async function start() {
   document.documentElement.dataset.app = state.app;
   if (consumeRedirect()) { /* signed in with Google: carry on */ }
   if (demoMode()) { state.me = { email: 'demo@example.com', role: 'super_admin' }; return shell(); }
-  if (!configured()) return screen('Almost ready', 'This dashboard does not know where your API and Supabase are yet. Open admin/config.js, fill in apiUrl, supabaseUrl and supabaseKey, and publish again.');
-  if (!getSession()) return loginScreen();
+  if (!configured()) return screen('Almost ready', 'This dashboard needs apiUrl and authUrl in admin/config.js.');
+  if (!(await getSession())) return loginScreen();
   screen('Admin', 'Checking your access…');
   try { state.me = await api('me'); } catch (e) {
-    if (e instanceof ApiError && e.status === 403) return screen('Not on the team', `${getSession()?.email ?? 'This account'} is not an admin. Ask the owner to add you on the Team page.`, h('button', { class: 'btn', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
+    if (e instanceof ApiError && e.status === 403) return screen('Not on the team', `${(await getSession())?.user?.email ?? 'This account'} is not an admin. Ask the owner to add you on the Team page.`, h('button', { class: 'btn', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
     return screen('Could not connect', e.message ?? 'Something went wrong.', h('button', { class: 'btn', onclick: () => location.reload() }, 'Try again'), h('button', { class: 'btn ghost', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
   }
   shell();

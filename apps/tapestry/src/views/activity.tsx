@@ -8,7 +8,7 @@ import { api, currentSession } from '../api';
 import { flush, summary, today } from '../activity';
 import { syncPrefs } from '../sync';
 import { setSetting, db } from '../db';
-import { player } from '../audio';
+import { player, unlockAudio } from '../audio';
 import { BadgeArt, PlayGlyph, UpgradeNote, Weave } from '../ui';
 import { useNav } from '../nav';
 import { wellView, progressOf } from '../data';
@@ -152,7 +152,18 @@ export function Activity() {
   const analyticsEvents = (usableSnapshot(remote) && Array.isArray(remote.activityEvents) ? remote.activityEvents : null) ?? events.map((e) => ({ day: e.day, kind: e.kind, amount: e.amount }));
   const by = new Map<string, number>(); (s.weekEvents ?? []).forEach((e) => by.set(e.kind, (by.get(e.kind) ?? 0) + e.amount));
   const nextId = s.badges.next?.id;
-  const listen = async () => { const w = (await wellView((await db.settings.get('currentWell'))?.value as string ?? 'courage-for-difficult-days')) ?? (await wellView('courage-for-difficult-days')); if (!w) return; const q = await queueFor(w, await progressOf(w.id)); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet.'); };
+  const listen = async () => {
+    const w = (await wellView((await db.settings.get('currentWell'))?.value as string ?? 'courage-for-difficult-days')) ?? (await wellView('courage-for-difficult-days'));
+    if (!w) { nav.toast('No listening collection is available yet.'); return; }
+    unlockAudio();
+    try {
+      const q = await queueFor(w, await progressOf(w.id));
+      if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); }
+      else nav.toast('Passages are not on this device yet. Connect once to download them.');
+    } catch {
+      nav.toast('Could not load the passages. Check your connection and try again.');
+    }
+  };
   const changeTarget = async (days: number) => {
     await setSetting('targetDays', days);
     await setSetting('pendingTargetDays', days);

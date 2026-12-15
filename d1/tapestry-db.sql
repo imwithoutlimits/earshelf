@@ -6,6 +6,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS profiles (
   id TEXT PRIMARY KEY,
   display_name TEXT,
+  timezone TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -193,14 +194,29 @@ CREATE TABLE IF NOT EXISTS listening_sessions (
   item_id TEXT,
   started_at TEXT NOT NULL,
   ended_at TEXT,
-  duration_ms INTEGER
+  duration_ms INTEGER,
+  well_name TEXT
 );
+
+CREATE TABLE IF NOT EXISTS xp_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT 'tapestry',
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL DEFAULT 0,
+  day TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, product, kind, ref, day)
+);
+CREATE INDEX IF NOT EXISTS idx_xp_events_user_day ON xp_events(user_id, product, day);
 
 CREATE TABLE IF NOT EXISTS weekly_targets (
   user_id TEXT NOT NULL,
   product TEXT NOT NULL,
   week_start TEXT NOT NULL,
-  target_minutes REAL NOT NULL,
+  target_minutes REAL NOT NULL DEFAULT 0,
+  target_days INTEGER NOT NULL DEFAULT 5,
   PRIMARY KEY (user_id, product, week_start)
 );
 

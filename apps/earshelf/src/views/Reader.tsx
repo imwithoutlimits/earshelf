@@ -57,7 +57,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const user = useUser();
   const caps = useCapabilities(!!user);
   const canExplain = useHasFeature('table_figure_explain');
-  const canMeaning = useHasFeature('semantic_search') && !!caps?.embeddings;
+  const canMeaning = useHasFeature('semantic_search') && !!caps.data?.embeddings;
   const [explains, setExplains] = useState<Record<string, { loading?: boolean; error?: string; data?: Explanation }>>({});
   const [byMeaning, setByMeaning] = useState(false);
   const [meaningHits, setMeaningHits] = useState<MeaningHit[]>([]);

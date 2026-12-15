@@ -34,10 +34,13 @@ export const config = {
   port: Number(e('PORT', '10000')),
   /** Optional: the public address of this API, if it cannot be worked out from the request. Used in podcast feed links. */
   publicApiUrl: e('PUBLIC_API_URL'),
-  supabaseUrl: e('SUPABASE_URL').replace(/\/$/, ''),
-  // New projects have sb_publishable_ / sb_secret_ keys. The older anon / service_role names are still accepted.
-  anonKey: e('SUPABASE_PUBLISHABLE_KEY') || e('SUPABASE_ANON_KEY'),
-  serviceKey: e('SUPABASE_SECRET_KEY') || e('SUPABASE_SERVICE_ROLE_KEY'),
+  cloudflare: {
+    internalToken: e('CLOUDFLARE_INTERNAL_TOKEN'),
+    workers: {
+      earshelf: e('EARSHELF_DATA_WORKER_URL', e('EARSHELF_AUTH_URL', 'https://earshelf-api.buildingsaasapps.workers.dev')).replace(/\/$/, ''),
+      tapestry: e('TAPESTRY_DATA_WORKER_URL', e('TAPESTRY_AUTH_URL', 'https://tapestry-api.buildingsaasapps.workers.dev')).replace(/\/$/, ''),
+    },
+  },
   // Keep the two production Pages origins enabled even when ALLOWED_ORIGINS is omitted.
   // Operators can add preview/custom domains through ALLOWED_ORIGINS without losing these defaults.
   allowedOrigins: [...new Set([

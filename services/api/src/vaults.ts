@@ -3,7 +3,7 @@ import { cleanUrl, normalizeTag } from '../../../packages/core/src/index.ts';
 import { keepValidRefs } from '../../../packages/scripture/src/index.ts';
 import { hasFeature, minimumPlanFor, type Feature, type Plan } from '../../../packages/billing/src/plans.ts';
 import { HttpError } from './entitlements.ts';
-import { rest } from './supa.ts';
+import { rest } from './persistence.ts';
 
 /**
  * Shared vaults (owner-approved design). A vault is a small private group: a couple, a family or a study group.

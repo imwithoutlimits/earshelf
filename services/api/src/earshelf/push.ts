@@ -1,6 +1,6 @@
 import { addDays, isDay, listenedDays, localDay, streakInfo, validTimeZone } from '../../../../packages/activity/src/index.ts';
 import { DEFAULT_NOTIFY, QUIET_FROM, QUIET_UNTIL, localClock, planNotification, type NotifyKind, type NotifyPrefs } from '../../../../packages/core/src/notify.ts';
-import { rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
 import type { HttpError } from '../entitlements.ts';
 import { sendWebPush, type SendResult, type Subscription, type Vapid } from './webpush.ts';
 

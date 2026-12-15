@@ -22,12 +22,13 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
   const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
+  const availableEngines = plan === 'free' ? engines.filter((engine) => engine.id === 'kokoro') : engines;
   useEffect(() => {
     if (!user || prefs.mode !== 'natural') return;
     let live = true;
-    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) setEngines(c.engines); }).catch(() => {});
+    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) { setEngines(c.engines); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load voice engines: ' + e.message : 'Could not load voice engines.'); });
     setVoices(null);
-    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch(() => { if (live) setVoiceErr('The list of voices is not available right now. The standard natural voice will be used.'); });
+    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load the voice list: ' + e.message : 'The list of voices is not available right now.'); });
     return () => { live = false; };
   }, [user?.user.id, prefs.mode, prefs.engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,10 +62,10 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         </div>
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>{DRAMATIZED_NOTE}</p>}
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
-        {(plan !== 'free' ? engines : engines.filter((e) => e.id === 'kokoro')).length > 1 && (
+        {availableEngines.length > 0 && (
           <label className="field-sm"><span className="label">Voice model</span>
             <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
-              {engines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+              {availableEngines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
             </Select>
           </label>
         )}

@@ -10,7 +10,7 @@ import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateW
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
-import { player, usePlayer } from '../audio';
+import { player, unlockAudio, usePlayer } from '../audio';
 import { Icon, PlayGlyph } from '../ui';
 import { useNav } from '../nav';
 import { sharedTransitionName } from '@wells/ui';
@@ -96,7 +96,7 @@ export function WellDetail({ id }: { id: string }) {
       <h1 className="h1" style={{ fontSize: 34, marginTop: 6 }}>{w.name}</h1><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-        <button className="btn primary big" onClick={async () => { if (playing) { player.toggle(); return; } const q = await queueFor(w); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet. Connect once to download them.'); }}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
+        <button className="btn primary big" onClick={async () => { if (playing) { player.toggle(); return; } unlockAudio(); try { const q = await queueFor(w); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet. Connect once to download them.'); } catch { nav.toast('Could not load the passages. Check your connection and try again.'); } }}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
         {w.items.length > 0 && <button className="btn big" onClick={() => setGuide(true)}>Study guide</button>}
         {w.items.length > 0 && <button className="btn big" onClick={() => setShare(true)}>Share to a vault</button>}
         {w.starter && <button className="btn big" onClick={async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } }}>Save as my well</button>}

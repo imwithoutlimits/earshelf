@@ -1,7 +1,7 @@
 import { createAppAuthClient } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
-const DEFAULT_TAPESTRY_WORKER_URL = "https://earshelf-api-tapestry.duckdns.org";
+const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 const DEFAULT_TAPESTRY_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL: string = resolveApiBaseUrl(
@@ -13,7 +13,6 @@ export const authClient = createAppAuthClient(
   resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL)
 );
 
-export const supabase: any = null;
 
 export class ApiError extends Error {
   status: number;

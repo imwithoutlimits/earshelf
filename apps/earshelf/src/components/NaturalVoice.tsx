@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileAudio, Play, Trash2 } from 'lucide-react';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { apiBlob, ApiError } from '../api';
+import { apiDownload, ApiError } from '../api';
 import { useUser } from '../auth';
 import { UpgradeNote } from './UpgradeNote';
 import { addToPodcast } from './PodcastCard';
@@ -26,12 +26,14 @@ function VoiceSpeedNote() {
 export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; bookOnly?: boolean }) {
   const user = useUser();
   const plan = usePlan();
-  const caps = useCapabilities(!!user);
+  const capabilityState = useCapabilities(!!user);
+  const caps = capabilityState.data;
   // The plan is read from the device after sign-in. Until it is there it looks like Free, and the engine choice must not be reset because of that (the choice is synced to every device).
   const planKnown = useLiveQuery(() => db.settings.get('plan'), [], undefined) !== undefined;
   const [on, setOn] = useSetting('useServerVoice', false);
   const [provider, setProvider] = useSetting('ttsProvider', '');
   const [voice, setVoice] = useSetting('ttsVoice', '');
+  const [voiceByProvider, setVoiceByProvider] = useSetting<Record<string, string>>('ttsVoiceByProvider', {});
   const [dialogueVoice, setDialogueVoice] = useSetting('dialogueVoice', '');
   const voices = useServerVoices(provider);
   const [msg, setMsg] = useState<string | null>(null);
@@ -46,12 +48,20 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
     const allowed = hasFeature(plan, 'natural_tts') ? caps.engines : caps.engines.filter((e) => e.id === 'kokoro');
     if (allowed.length && !allowed.some((e) => e.id === provider)) setProvider(allowed[0].id);
   }, [caps, plan, planKnown, provider, setProvider]);
-  useEffect(() => { if (voices.length && !voices.some((v) => v.id === voice)) setVoice(voices[0].id); }, [voices, voice, setVoice]);
+  useEffect(() => {
+    if (voices.length && !voices.some((v) => v.id === voice)) {
+      const next = voices[0].id;
+      setVoice(next);
+      setVoiceByProvider({ ...voiceByProvider, [provider]: next });
+    }
+  }, [voices, voice, provider]);
   useEffect(() => { if (dialogueVoice && voices.length && !voices.some((v) => v.id === dialogueVoice)) setDialogueVoice(''); }, [voices, dialogueVoice, setDialogueVoice]);
   useEffect(() => { if (docId) void downloadStats(docId).then(setStats); }, [docId, busy]);
 
   if (!user) return <p className="hint">Sign in to use natural voices. They need your account and a connection to the earshelf server.</p>;
-  if (!caps) return <p className="hint" role="status">Checking for natural voices… If this stays here, the app could not reach the earshelf server, so check your connection. (Owner: check that the API address is set for this app and the API is running.)</p>;
+  if (capabilityState.loading) return <p className="hint" role="status">Checking for natural voices…</p>;
+  if (capabilityState.error) return <p className="error-text" role="alert">Natural voices could not load: {capabilityState.error}</p>;
+  if (!caps) return <p className="hint" role="status">Natural voice information is not available yet. Please try again.</p>;
   if (!caps.engines.length) return <p className="hint">The server is reachable, but no natural voice engine is running on it yet. (Owner: start your Kokoro service and set <code>TTS_KOKORO_HOSTPORT</code> on the API service to its address, for example <code>kokoro:8880</code>, then redeploy the API.)</p>;
   const full = hasFeature(plan, 'natural_tts');
   // Free plan: a daily preview of the free Kokoro voice only.
@@ -63,7 +73,11 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
   const preview = async () => {
     setBusy('preview'); setMsg(null);
     try {
-      const blob = await apiBlob('/v1/preview', { provider, voice });
+      const blob = await apiDownload('/v1/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, voice }),
+      });
       audio.current?.pause();
       audio.current = new Audio(URL.createObjectURL(blob));
       await audio.current.play();
@@ -82,10 +96,10 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
       <label className="check-row"><input type="checkbox" checked={on && canVoice} disabled={!canVoice} onChange={(e) => setOn(e.target.checked)} /> Use a natural voice when listening</label>
       <div className="inline-form">
         <label className="field grow">Engine
-          <Select value={provider} onChange={(e) => setProvider(e.target.value)}>{(engines.length ? engines : caps.engines).map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</Select>
+          <Select value={provider} onChange={(e) => { const next = e.target.value; setProvider(next); setVoice(voiceByProvider[next] ?? ''); }}>{(engines.length ? engines : caps.engines).map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</Select>
         </label>
         <label className="field grow">Voice
-          <Select value={voice} onChange={(e) => setVoice(e.target.value)}>{voices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
+          <Select value={voice} onChange={(e) => { const next = e.target.value; setVoice(next); setVoiceByProvider({ ...voiceByProvider, [provider]: next }); }}>{voices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
         </label>
       </div>
       {!hasFeature(plan, 'multi_speaker') ? <UpgradeNote>A second voice for dialogue is included with Plus.</UpgradeNote> : (

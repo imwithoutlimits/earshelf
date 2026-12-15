@@ -59,10 +59,10 @@ async function pushDocument(id: string, deleted: boolean) {
     return;
   }
   const source = await db.sources.get(id);
-  const contentPath = `${uid}/${id}/content.json`;
+  const contentPath = `originals/${uid}/${id}/content.json`;
   const safeOriginalName = source?.fileName.replace(/[^\w.\- ]+/g, '_');
   const originalPath = source?.blob && source.blob.size <= 50 * 1024 * 1024
-    ? `${uid}/${id}/original/${safeOriginalName}` : null;
+    ? `originals/${uid}/${id}/original/${safeOriginalName}` : null;
   if (pushedContent.get(id) !== doc.updatedAt) {
     const content = new Blob([JSON.stringify({
       parsed: doc.parsed, pages: source?.pages ?? [], cleanup: doc.cleanup, report: doc.report,

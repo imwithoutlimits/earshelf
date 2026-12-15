@@ -20,22 +20,43 @@ const wpm = (rate: number) => 2.5 * rate; // words per second at normal speed, a
 const words = (t: string) => Math.max(1, t.trim().split(/\s+/).length);
 
 // ---- the person's voice choices, for everything: passages, wells, the player ----
-export interface VoicePrefs { mode: 'natural' | 'device'; style: 'single' | 'dramatized'; voice: string; /** Which voice engine: '' is Kokoro, the standard one. */ engine: string }
-let prefs: VoicePrefs = { mode: 'natural', style: 'single', voice: '', engine: '' };
+export interface VoicePrefs { mode: 'natural' | 'device'; style: 'single' | 'dramatized'; voice: string; /** Saved independently for each provider. */ voiceByEngine: Record<string, string>; /** Which voice engine: '' is Kokoro, the standard one. */ engine: string }
+let prefs: VoicePrefs = { mode: 'natural', style: 'single', voice: '', voiceByEngine: {}, engine: '' };
 const prefSubs = new Set<() => void>();
 export const voicePrefs = (): VoicePrefs => prefs;
 export const usePrefs = (): VoicePrefs => useSyncExternalStore((f) => { prefSubs.add(f); return () => { prefSubs.delete(f); }; }, voicePrefs);
 /** Kept in memory so a tap can start the voice at once: browsers only allow sound to start inside the tap itself. */
 export async function loadVoicePrefs(): Promise<void> {
-  const [mode, style, voice, rate, engine] = await Promise.all([getSetting<string>('voiceMode', 'natural'), getSetting<string>('voiceStyle', 'single'), getSetting<string>('voice', ''), getSetting<number>('rate', 0.9), getSetting<string>('voiceEngine', '')]);
-  prefs = { mode: mode === 'device' ? 'device' : 'natural', style: style === 'dramatized' ? 'dramatized' : 'single', voice: typeof voice === 'string' ? voice : '', engine: typeof engine === 'string' ? engine : '' };
+  const [mode, style, voice, rate, engine, savedVoices] = await Promise.all([
+    getSetting<string>('voiceMode', 'natural'), getSetting<string>('voiceStyle', 'single'),
+    getSetting<string>('voice', ''), getSetting<number>('rate', 0.9),
+    getSetting<string>('voiceEngine', ''), getSetting<Record<string, string>>('voiceByEngine', {}),
+  ]);
+  const selectedEngine = typeof engine === 'string' ? engine : '';
+  const voiceByEngine = savedVoices && typeof savedVoices === 'object' ? { ...savedVoices } : {};
+  if (typeof voice === 'string' && voice && !voiceByEngine[selectedEngine || 'kokoro']) voiceByEngine[selectedEngine || 'kokoro'] = voice;
+  prefs = {
+    mode: mode === 'device' ? 'device' : 'natural',
+    style: style === 'dramatized' ? 'dramatized' : 'single',
+    voice: voiceByEngine[selectedEngine || 'kokoro'] ?? (typeof voice === 'string' ? voice : ''),
+    voiceByEngine,
+    engine: selectedEngine,
+  };
   if (typeof rate === 'number' && rate >= MIN_RATE && rate <= MAX_RATE) player.initRate(rate);
   prefSubs.forEach((f) => f());
 }
 export async function saveVoicePrefs(p: Partial<VoicePrefs>): Promise<void> {
-  prefs = { ...prefs, ...p };
+  const next = { ...prefs, ...p, voiceByEngine: { ...prefs.voiceByEngine, ...(p.voiceByEngine ?? {}) } };
+  const targetEngine = p.engine !== undefined ? (p.engine || 'kokoro') : (next.engine || 'kokoro');
+  if (p.voice !== undefined) next.voiceByEngine[targetEngine] = p.voice;
+  else if (p.engine !== undefined) next.voice = next.voiceByEngine[targetEngine] ?? '';
+  prefs = next;
   prefSubs.forEach((f) => f());
-  await Promise.all([setSetting('voiceMode', prefs.mode), setSetting('voiceStyle', prefs.style), setSetting('voice', prefs.voice), setSetting('voiceEngine', prefs.engine)]);
+  await Promise.all([
+    setSetting('voiceMode', prefs.mode), setSetting('voiceStyle', prefs.style),
+    setSetting('voice', prefs.voice), setSetting('voiceEngine', prefs.engine),
+    setSetting('voiceByEngine', prefs.voiceByEngine),
+  ]);
 }
 
 // ---- one audio element for every natural-voice part ----
@@ -108,6 +129,16 @@ class Player {
   };
 
   play(queue: QItem[], index = 0) { this.stopAll(); this.set({ queue, index, elapsed: 0, charPos: 0, progress: 0, note: '' }); this.start(0); }
+
+  /** Extend a live queue after its first passage has started immediately from the user's tap. */
+  append(queue: QItem[], expectedFirstKey?: string) {
+    if (!queue.length || (expectedFirstKey && this.s.queue[0]?.key !== expectedFirstKey)) return;
+    const known = new Set(this.s.queue.map((item) => item.key));
+    const additions = queue.filter((item) => !known.has(item.key));
+    if (!additions.length) return;
+    this.set({ queue: [...this.s.queue, ...additions] });
+    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+  }
 
   // ---- starting a passage: the natural voice when chosen and possible, otherwise the phone's own ----
   private start(fromChar: number) {

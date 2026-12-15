@@ -12,7 +12,9 @@ import { schema } from "./schema";
 export type AuthEnv = {
   AUTH_DB: D1Database;
   BETTER_AUTH_SECRET: string;
-  BETTER_AUTH_URL: string;
+  BETTER_AUTH_URL?: string;
+  /** Backward-compatible alias used by existing Cloudflare deployments. */
+  VITE_AUTH_URL?: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   RESEND_API_KEY?: string;
@@ -21,6 +23,8 @@ export type AuthEnv = {
 };
 
 export function createAuth(env: AuthEnv) {
+  const authBaseUrl = (env.BETTER_AUTH_URL || env.VITE_AUTH_URL || '').trim().replace(/\/$/, '');
+  if (!authBaseUrl) throw new Error('Missing BETTER_AUTH_URL (or VITE_AUTH_URL compatibility alias).');
   const db = drizzle(env.AUTH_DB, { schema });
 
   return betterAuth({
@@ -29,9 +33,10 @@ export function createAuth(env: AuthEnv) {
       schema,
     }),
     secret: env.BETTER_AUTH_SECRET,
-    baseURL: env.BETTER_AUTH_URL,
+    baseURL: authBaseUrl,
     trustedOrigins: [
       "https://earshelf.pages.dev",
+      "https://*.earshelf.pages.dev",
       "https://earshelf.lehemnetwork.org",
       "http://localhost:5173",
       "http://localhost:4173",

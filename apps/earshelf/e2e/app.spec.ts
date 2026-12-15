@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// These run the app on this device only (no Supabase configured), which is how a first-time visitor sees it.
+// These run the app on this device only (no backend configured), which is how a first-time visitor sees it.
 const SAMPLE = '# Field notes\n\nThe first paragraph explains the idea. It has two sentences.\n\n## Part two\n\nA second section follows here with more words to read aloud.';
 
 async function addSample(page: import('@playwright/test').Page) {

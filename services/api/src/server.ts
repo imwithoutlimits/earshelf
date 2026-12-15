@@ -4,7 +4,8 @@ import { sanitizeOverrides, STREAM_PLAN } from '../../../packages/core/src/index
 import type { NarrationOverrides, PronunciationEntry, ReadingMode } from '../../../packages/core/src/index.ts';
 import { hasFeature, type Feature, type Plan } from '../../../packages/billing/src/plans.ts';
 import { config } from './config.ts';
-import { deleteUserContent, getUser, rest } from './supa.ts';
+import { deleteUserContent, rest } from './persistence.ts';
+import { runWithProduct } from './cloudflare.ts';
 import { HttpError, consume, getPlan, getPlanInfo, requireFeature } from './entitlements.ts';
 import { createCheckout, openPortal, processCreemWebhook, processWebhook } from './billing.ts';
 import { fetchArticle } from './article.ts';
@@ -20,7 +21,7 @@ import { askLibrary } from './ai/library.ts';
 import { answerResearchFollowup, exploreResearchTopic, hasResearchSearch, planResearchAssignment, researchDiagnostics, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
 import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, listResearchRevisions, retryResearchProject, updateResearchProject, startResearchWorker } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
-import { signedUrl } from './supa.ts';
+import { signedUrl } from './persistence.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
 import { jobStatus, startExport } from './exportJob.ts';
 import { report } from './monitor.ts';
@@ -440,7 +441,7 @@ async function authenticate(req: IncomingMessage): Promise<{ id: string; email?:
   if (hit && hit.exp > Date.now()) return { id: hit.id, email: hit.email, token };
 
   // Better Auth lives on the product-specific Cloudflare Worker. Validate the bearer token
-  // there; the Coolify API must not treat a Better Auth token as a Supabase JWT.
+  // there; the Coolify API accepts only a session validated by the Better Auth Worker.
   const app = String(req.headers['x-app-source'] ?? '').toLowerCase() === 'tapestry' ? 'tapestry' : 'earshelf';
   const authBase = config.authWorkers[app];
   try {
@@ -463,14 +464,6 @@ async function authenticate(req: IncomingMessage): Promise<{ id: string; email?:
     console.warn(`[auth] Better Auth verification unavailable for ${app}:`, error instanceof Error ? error.message : 'request failed');
   }
 
-  // Temporary compatibility for users whose sessions are still Supabase-issued during migration.
-  const legacy = await getUser(token).catch(() => null);
-  if (legacy) {
-    const verifiedLegacy = { ...legacy, token };
-    tokenCache.set(token, { ...verifiedLegacy, exp: Date.now() + 30_000 });
-    if (tokenCache.size > 2000) tokenCache.clear();
-    return verifiedLegacy;
-  }
   throw new HttpError(401, 'unauthorized', 'Your session has expired. Sign in again.');
 }
 
@@ -534,7 +527,8 @@ createServer(async (req, res) => {
     let body: Json = {};
     if (req.method === 'POST') { try { body = JSON.parse((await readBody(req)) || '{}') as Json; } catch (e) { if (e instanceof HttpError) throw e; throw bad('Body must be JSON.'); } }
     let planP: Promise<Plan> | null = null;
-    const out = await route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), allowGemini: req.headers['x-ai-gemini-consent'] === 'yes', plan: () => (planP ??= getPlan(user.id, url.pathname.startsWith('/v1/tapestry/') ? 'tapestry' : 'earshelf')) });
+    const app = String(req.headers['x-app-source'] ?? '').toLowerCase() === 'tapestry' || url.pathname.startsWith('/v1/tapestry/') ? 'tapestry' : 'earshelf';
+    const out = await runWithProduct(app, () => route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), allowGemini: req.headers['x-ai-gemini-consent'] === 'yes', plan: () => (planP ??= getPlan(user.id, app)) }));
     trackRequest({ userId: user.id, method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body, headers: req.headers }); // counts what people use for the admin dashboard; never slows or breaks the request
     if (out && typeof out === 'object' && '__binary' in out) {
       const b = out as { __binary: Buffer; type: string };

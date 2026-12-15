@@ -62,7 +62,7 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
   // Documents are prepared for search by meaning in the background, after each sync.
-  useAutoIndex(!!session && hasFeature(plan, 'semantic_search') && !!caps?.embeddings, sync.lastSyncedAt);
+  useAutoIndex(!!session && hasFeature(plan, 'semantic_search') && !!caps.data?.embeddings, sync.lastSyncedAt);
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
@@ -73,6 +73,7 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [importMode, setImportMode] = useState<'file' | 'paste' | 'link'>('file');
   const [online, setOnline] = useState(navigator.onLine);
+  const [syncNoticeDismissed, setSyncNoticeDismissed] = useState(false);
   const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (blue if none) matches what index.html already painted
   const look = useLook();
 
@@ -106,6 +107,11 @@ export default function App() {
     window.addEventListener('online', on); window.addEventListener('offline', off);
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
+  useEffect(() => {
+    if (sync.state !== 'error') { setSyncNoticeDismissed(false); return; }
+    const timer = window.setTimeout(() => setSyncNoticeDismissed(true), 7000);
+    return () => window.clearTimeout(timer);
+  }, [sync.state, sync.error]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -210,7 +216,13 @@ export default function App() {
         </header>
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
-        {online && sync.state === 'error' && <div className="banner" role="alert">Your changes are saved on this device but could not sync yet. <button className="link-btn inline" onClick={() => void syncNow(true)}>Try again</button></div>}
+        {online && sync.state === 'error' && !syncNoticeDismissed && (
+          <div className="sync-notice" role="alert">
+            <span>Your changes are saved on this device but could not sync yet.</span>
+            <button className="link-btn inline" onClick={() => { setSyncNoticeDismissed(false); void syncNow(true); }}>Try again</button>
+            <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
+          </div>
+        )}
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}

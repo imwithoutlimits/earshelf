@@ -2,7 +2,7 @@ import { recordRender } from './stats.ts';
 import { audioCacheKey, buildUtterances, estimateSeconds, planChunks, planStreamingChunks, scaledNarration, STREAM_PLAN } from '../../../../packages/core/src/index.ts';
 import type { NarrationOverrides, ParsedDocument, PronunciationEntry, ReadingMode } from '../../../../packages/core/src/index.ts';
 import { HttpError } from '../entitlements.ts';
-import { rest, signedUrl, storageDownload, storageUpload } from '../supa.ts';
+import { rest, signedUrl, storageDownload, storageUpload } from '../persistence.ts';
 import { pcmToMp3 } from './ffmpeg.ts';
 import { renderChunk } from './render.ts';
 import { makeGate, type Priority } from './gate.ts';
@@ -41,8 +41,7 @@ export async function loadDocument(userId: string, docId: string, dataToken?: st
       const text = await response.text();
       return (JSON.parse(text) as { parsed: ParsedDocument }).parsed;
     }
-    // A 404 can mean a legacy document still resides in Supabase. Do not mask
-    // authentication, availability or server errors as a legacy-storage miss.
+    // Only a missing direct-key object falls through to the canonical private R2 bridge.
     if (response.status !== 404) throw new HttpError(response.status === 401 ? 401 : 502, 'document_storage_unavailable', `Cloud document storage returned ${response.status}.`);
   }
   const buf = await storageDownload('originals', `${userId}/${docId}/content.json`);

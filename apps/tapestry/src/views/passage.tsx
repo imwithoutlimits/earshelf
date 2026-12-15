@@ -23,7 +23,21 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   const tr = useTranslation(); const [cmp, setCmp] = useState<Array<{ info: TranslationInfo; p: Passage | null }> | null>(null);
   const nav = useNav(); const [p, setP] = useState<Passage | null | undefined>(undefined); const [ctx, setCtx] = useState<Passage | null>(null); const [prompts, setPrompts] = useState<{ label: string; list: string[] } | null>(null); const [note, setNote] = useState(''); const noteRef = useRef<HTMLTextAreaElement>(null); const [writingReflection, setWritingReflection] = useState(false);
   const marked = useLiveQuery(() => db.bookmarks.where('ref').equals(k).count(), [k], 0); const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
+  const [cloudEntries, setCloudEntries] = useState<Array<{ id: string; note: string; verse_text: string; verse_start: number; verse_end: number }>>([]);
+  const [cloudReady, setCloudReady] = useState(false); const [cloudBusy, setCloudBusy] = useState(false);
+  const ref = parseRefKey(k);
   useEffect(() => { void loadPassage(k).then(setP); }, [k]);
+  useEffect(() => {
+    let live = true;
+    setCloudReady(false); setCloudEntries([]);
+    void currentSession().then(async (session) => {
+      if (!session?.session || !live) return;
+      const result = await api.getScriptureEntries(ref?.book.name, ref?.chapter);
+      if (live) setCloudEntries(result.entries ?? []);
+    }).catch((e) => { if (live) nav.toast(e instanceof Error ? e.message : 'Could not load your saved Scripture entries.'); })
+      .finally(() => { if (live) setCloudReady(true); });
+    return () => { live = false; };
+  }, [k]);
   useEffect(() => { if (reflectOnOpen) setWritingReflection(true); }, [reflectOnOpen, k]);
   useEffect(() => {
     if (!writingReflection) return;
@@ -35,7 +49,20 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   }, [writingReflection, k]);
   const well = STARTER_WELLS.find((w) => w.id === wellId); const list = well?.prompts ?? GENERIC_PROMPTS.slice(0, 3);
   const ai = async () => { try { const r = await api.apiPost<{ label: string; prompts: string[] }>('/v1/tapestry/reflect', { ref: k }); setPrompts({ label: r.label, list: r.prompts }); } catch (e) { nav.toast(e instanceof Error ? e.message : 'Could not get prompts.'); } };
-  const ref = parseRefKey(k);
+  const saveCloudEntry = async () => {
+    if (!p || !ref || !note.trim()) return;
+    setCloudBusy(true);
+    try {
+      const result = await api.saveScriptureEntry({ book: ref.book.name, chapter: ref.chapter, verse_start: p.verses[0]?.n ?? 1, verse_end: p.verses[p.verses.length - 1]?.n ?? 1, translation: tr.id, verse_text: p.text, note: note.trim(), highlight_color: 'amber' });
+      setCloudEntries((items) => [{ id: result.id, note: note.trim(), verse_text: p.text, verse_start: p.verses[0]?.n ?? 1, verse_end: p.verses[p.verses.length - 1]?.n ?? 1 }, ...items]);
+      setNote(''); setWritingReflection(false); nav.toast('Saved to your Scripture entries.');
+    } catch (e) { nav.toast(e instanceof Error ? e.message : 'Could not save your Scripture entry.'); }
+    finally { setCloudBusy(false); }
+  };
+  const removeCloudEntry = async (id: string) => {
+    try { await api.deleteScriptureEntry(id); setCloudEntries((items) => items.filter((item) => item.id !== id)); nav.toast('Scripture entry deleted.'); }
+    catch (e) { nav.toast(e instanceof Error ? e.message : 'Could not delete that entry.'); }
+  };
   return (
     <div className="screen">
       <button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button>
@@ -56,7 +83,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
       <VoiceLine />
       {ctx && <div className="sec"><div className="label">Whole chapter · {ctx.title}</div><p className="read" style={{ fontSize: 18, marginTop: 6 }}>{ctx.verses.map((v) => <span key={v.n}><sup>{v.n}</sup>{v.text} </span>)}</p></div>}
       <div className="sec"><div className="row between"><span className="b">Reflect</span><span className="sm tx">{prompts?.label ?? 'Editorial prompt'}</span></div>{(prompts?.list ?? list).map((x) => <p key={x} className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{x}</p>)}{api.apiUrl && <button className="btn" onClick={() => void ai()}>Suggest prompts with AI</button>}</div>
-      <div className={`sec tapestry-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setWritingReflection(true)}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><button className="btn primary" style={{ marginTop: 8 }} disabled={!note.trim()} onClick={async () => { const now = Date.now(); await db.notes.add({ id: uid(), ref: k, body: note.trim(), createdAt: now, updatedAt: now }); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save reflection</button></>}</div>
+      <div className={`sec tapestry-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setWritingReflection(true)}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}><button className="btn primary" disabled={!note.trim()} onClick={async () => { const now = Date.now(); await db.notes.add({ id: uid(), ref: k, body: note.trim(), createdAt: now, updatedAt: now }); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save on this device</button><button className="btn" disabled={!note.trim() || cloudBusy || !ref || !p} onClick={() => void saveCloudEntry()}>{cloudBusy ? 'Saving…' : 'Save to my Scripture entries'}</button></div><p className="sm mut">Device reflections stay available offline. Scripture entries are saved to your signed-in account and sync across devices.</p></>}{cloudReady && cloudEntries.length > 0 && <div style={{ marginTop: 16 }}><div className="b">Your saved Scripture entries</div>{cloudEntries.map((entry) => <div key={entry.id} className="sec"><p className="sm mut">Verses {entry.verse_start}{entry.verse_end !== entry.verse_start ? `–${entry.verse_end}` : ''}</p><p className="read">{entry.verse_text}</p>{entry.note && <p className="serif">{entry.note}</p>}<button className="link-btn" onClick={() => void removeCloudEntry(entry.id)}>Delete saved entry</button></div>)}</div>}</div>
       <p className="sm mut" style={{ marginTop: 16 }}>{tr.notice}</p>
       {cmp && <CompareSheet items={cmp} onClose={() => setCmp(null)} />}
       {orig && <OriginalSheet k={k} locked={!hasFeature(plan, 'interlinear')} onClose={() => setOrig(false)} />}
