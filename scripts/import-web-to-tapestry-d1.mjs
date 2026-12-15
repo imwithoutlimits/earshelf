@@ -105,7 +105,7 @@ try {
   for (let i = 0; i < statements.length; i++) {
     const file = join(dir, `batch-${String(i).padStart(3,'0')}.sql`);
     writeFileSync(file, statements[i] + '\n', 'utf8');
-    const result = spawnSync('npx', ['--yes','wrangler@4','d1','execute','tapestry-db','--remote',`--file=${file}`], {
+    const result = spawnSync('npx', ['--yes','wrangler@4','d1','execute','tapestry-db','--remote','--yes',`--file=${file}`], {
       stdio: 'inherit',
       env: process.env,
     });
