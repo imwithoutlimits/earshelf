@@ -25,10 +25,124 @@ export async function handleProductRoutes(
   cors: HeadersInit
 ): Promise<Response | null> {
   const path = url.pathname;
-  if (!path.startsWith("/v1/")) return null;
+  if (!path.startsWith("/v1/") && !path.startsWith("/api/scripture")) return null;
 
   const db = env.TAPESTRY_DB;
   const sharedDb = (env as any).SHARED_DB || db;
+
+  // Legacy Tapestry Scripture API compatibility. Bible passage reads use the
+  // imported D1 WEB text; personal entries are stored as Tapestry highlights.
+  const scriptureTranslation = (value: string | null) => {
+    const requested = (value || "WEB").trim();
+    return /^(web|world english bible|engwebp)$/i.test(requested) ? "engwebp" : requested;
+  };
+
+  if (path === "/api/scripture/passage" && request.method === "GET") {
+    const bookName = (url.searchParams.get("book") || "").trim();
+    const chapter = Number(url.searchParams.get("chapter") || 0);
+    const translation = scriptureTranslation(url.searchParams.get("translation"));
+    if (!bookName || !Number.isInteger(chapter) || chapter < 1) {
+      return json({ error: "bad_request", message: "A valid book and chapter are required." }, 400, cors);
+    }
+    const book = await db.prepare(
+      "SELECT n, code, name, chapters FROM bible_books WHERE lower(name) = lower(?) OR lower(code) = lower(?)"
+    ).bind(bookName, bookName).first<{ n: number; code: string; name: string; chapters: number }>();
+    if (!book || chapter > book.chapters) {
+      return json({ error: "not_found", message: "That Bible book or chapter is not available." }, 404, cors);
+    }
+    const { results } = await db.prepare(
+      "SELECT verse, text FROM bible_verses WHERE translation_id = ? AND book = ? AND chapter = ? ORDER BY verse"
+    ).bind(translation, book.n, chapter).all<{ verse: number; text: string }>();
+    if (!results?.length) return json({ error: "not_found", message: "That passage is not loaded in this translation." }, 404, cors);
+    return json({
+      book: book.name,
+      book_code: book.code,
+      chapter,
+      translation,
+      verses: results,
+    }, 200, cors);
+  }
+
+  if (path === "/api/scripture" || path.startsWith("/api/scripture/")) {
+    const user = await requireUser(auth, request);
+    if (!user) return json({ error: "unauthorized", message: "Sign in required." }, 401, cors);
+    const uid = user.id;
+
+    if (path === "/api/scripture" && request.method === "GET") {
+      const { results } = await db.prepare(
+        "SELECT id, locator, text, color, note, created_at FROM highlights WHERE user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL ORDER BY created_at DESC"
+      ).bind(uid).all<{ id: string; locator: string; text: string; color: string | null; note: string | null; created_at: string }>();
+      const wantedBook = url.searchParams.get("book")?.toLowerCase();
+      const wantedChapter = Number(url.searchParams.get("chapter") || 0);
+      const entries = (results ?? []).flatMap((row) => {
+        let locator: Record<string, unknown>;
+        try { locator = JSON.parse(row.locator || "{}"); } catch { return []; }
+        const book = String(locator.book ?? "");
+        const chapter = Number(locator.chapter ?? 0);
+        if (wantedBook && book.toLowerCase() !== wantedBook) return [];
+        if (wantedChapter && chapter !== wantedChapter) return [];
+        return [{
+          id: row.id,
+          book,
+          chapter,
+          verse_start: Number(locator.verse_start ?? locator.verseStart ?? 0),
+          verse_end: Number(locator.verse_end ?? locator.verseEnd ?? locator.verse_start ?? locator.verseStart ?? 0),
+          translation: String(locator.translation ?? "engwebp"),
+          verse_text: row.text,
+          note: row.note ?? "",
+          highlight_color: row.color ?? "amber",
+          tags: Array.isArray(locator.tags) ? locator.tags : [],
+          created_at: row.created_at,
+        }];
+      });
+      return json({ entries }, 200, cors);
+    }
+
+    if (path === "/api/scripture" && request.method === "POST") {
+      const body = await request.json().catch(() => ({})) as Json;
+      const book = typeof body.book === "string" ? body.book.trim() : "";
+      const chapter = Number(body.chapter);
+      const verseStart = Number(body.verse_start);
+      const verseEnd = body.verse_end === undefined ? verseStart : Number(body.verse_end);
+      const verseText = typeof body.verse_text === "string" ? body.verse_text.trim() : "";
+      if (!book || !Number.isInteger(chapter) || chapter < 1 || !Number.isInteger(verseStart) || verseStart < 1 ||
+          !Number.isInteger(verseEnd) || verseEnd < verseStart || !verseText || verseText.length > 20000) {
+        return json({ error: "bad_request", message: "A valid book, chapter, verse range and verse text are required." }, 400, cors);
+      }
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : crypto.randomUUID();
+      const translation = scriptureTranslation(typeof body.translation === "string" ? body.translation : null);
+      const color = typeof body.highlight_color === "string" ? body.highlight_color.slice(0, 32) : "amber";
+      const note = typeof body.note === "string" ? body.note.slice(0, 10000) : "";
+      const tags = Array.isArray(body.tags) ? body.tags.filter((tag): tag is string => typeof tag === "string").slice(0, 30).map(tag => tag.slice(0, 50)) : [];
+      const locator = JSON.stringify({ book, chapter, verse_start: verseStart, verse_end: verseEnd, translation, tags });
+      const existing = await db.prepare(
+        "SELECT id FROM highlights WHERE id = ? AND user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL"
+      ).bind(id, uid).first<{ id: string }>();
+      if (existing) {
+        await db.prepare(
+          "UPDATE highlights SET locator = ?, text = ?, color = ?, note = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND product = 'tapestry'"
+        ).bind(locator, verseText, color, note, id, uid).run();
+      } else {
+        await db.prepare(
+          "INSERT INTO highlights (id, user_id, product, item_type, item_id, locator, text, color, note, created_at, updated_at) VALUES (?, ?, 'tapestry', 'scripture', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))"
+        ).bind(id, uid, `${book}.${chapter}.${verseStart}-${verseEnd}`, locator, verseText, color, note).run();
+      }
+      return json({ id, ok: true }, 200, cors);
+    }
+
+    const match = path.match(/^\/api\/scripture\/([^/]+)$/);
+    if (match && request.method === "DELETE") {
+      const id = decodeURIComponent(match[1]);
+      const result = await db.prepare(
+        "UPDATE highlights SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL"
+      ).bind(id, uid).run();
+      return Number(result.meta?.changes ?? 0) > 0
+        ? json({ ok: true }, 200, cors)
+        : json({ error: "not_found", message: "Saved Scripture entry not found." }, 404, cors);
+    }
+
+    return json({ error: "not_found", message: "Scripture route not found." }, 404, cors);
+  }
 
   // Scripture content is public and read-only; it must work before sign-in and
   // on a fresh device. Bound pagination prevents unbounded D1 responses.
