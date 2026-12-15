@@ -6,7 +6,7 @@
  * summary, and does not write until --apply is supplied.
  *
  * Usage:
- *   node scripts/import-web-to-tapestry-d1.mjs
+ *   node --experimental-strip-types scripts/import-web-to-tapestry-d1.mjs
  *   node scripts/import-web-to-tapestry-d1.mjs --apply
  *
  * Requires CLOUDFLARE_API_TOKEN (and account access) for the --apply step.
