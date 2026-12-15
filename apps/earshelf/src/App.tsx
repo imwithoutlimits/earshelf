@@ -62,7 +62,7 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
   // Documents are prepared for search by meaning in the background, after each sync.
-  useAutoIndex(!!session && hasFeature(plan, 'semantic_search') && !!caps?.embeddings, sync.lastSyncedAt);
+  useAutoIndex(!!session && hasFeature(plan, 'semantic_search') && !!caps.data?.embeddings, sync.lastSyncedAt);
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
