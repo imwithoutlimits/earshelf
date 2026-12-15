@@ -3,6 +3,7 @@
  */
 import type { AuthInstance } from "../auth";
 import type { ProductEnv } from "../db/client";
+import { resolvePlan, type Plan } from "../../../../packages/billing/src/trial.ts";
 
 type Json = Record<string, unknown>;
 
@@ -135,6 +136,24 @@ export async function handleProductRoutes(
       `SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'`
     ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>();
     return json({ trial: row ?? null }, 200, cors);
+  }
+
+  if (path === "/v1/plan" && request.method === "GET") {
+    const requestedProduct = url.searchParams.get("product") ?? "tapestry";
+    if (requestedProduct !== "tapestry") return json({ error: "bad_request", message: "Unknown product." }, 400, cors);
+    const [entitlement, trial] = await Promise.all([
+      sharedDb.prepare(
+        "SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'tapestry'"
+      ).bind(uid).first<{ plan: string; active: number; expires_at: string | null }>(),
+      sharedDb.prepare(
+        "SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'"
+      ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>(),
+    ]);
+    const info = resolvePlan(
+      entitlement ? { plan: entitlement.plan as Plan, active: !!entitlement.active, expiresAt: entitlement.expires_at } : null,
+      trial ? { plan: trial.plan as Plan, startedAt: trial.started_at, endsAt: trial.ends_at } : null
+    );
+    return json(info, 200, cors);
   }
 
   if (path === "/v1/entitlements" && request.method === "GET") {
