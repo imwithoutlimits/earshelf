@@ -3,7 +3,6 @@ import '@wells/design-tokens/motion.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter/index.css';
-import '@fontsource-variable/literata/index.css';
 import '../../../packages/ui/src/settings-primitives.css';
 import './styles.css';
 import './modern.css';

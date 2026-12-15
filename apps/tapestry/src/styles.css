@@ -3,7 +3,7 @@
 [data-theme=field]{--bg:#6b1e3f;--surf:#551730;--ink:#fff;--mut:#e9cbd7;--line:#92496a;--acc:#e8ae3e;--fg:#2a0f1b;--tx:#f3c265;--dot:#e9cbd7;--today:#e8ae3e;--vw:700}
 :root{--f:var(--font-ui);--s:var(--font-reading);--r:var(--radius-sm)}
 *{box-sizing:border-box}html,body,#root{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:400 var(--text-body)/var(--leading-body) var(--f);-webkit-font-smoothing:antialiased}
-button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
+button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visible{outline:2px solid color-mix(in srgb, var(--acc) 80%, var(--ink));outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .app{height:100%;display:flex;flex-direction:column;max-width:var(--content-max);margin:0 auto;position:relative}
 .screen{flex:1;overflow-y:auto;padding:max(var(--space-4),env(safe-area-inset-top)) var(--page-pad-x) var(--space-6)}
@@ -12,7 +12,7 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .h1{font:500 var(--text-display)/var(--leading-display) var(--s);letter-spacing:var(--tracking-display)}.label{font:500 13px var(--f);color:var(--mut)}
 .verse{font:var(--vw) 32px/1.35 var(--s);letter-spacing:-.015em}.verse em{font-style:italic}
 .btn{min-height:44px;padding:0 18px;border-radius:99px;border:1px solid var(--line);background:none;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.btn.primary{background:var(--acc);color:var(--fg);border:0;font-weight:700}.btn.big{min-height:52px;padding:0 26px;font-size:17px}.btn:disabled{opacity:.5}
+.btn.primary{background:var(--acc);color:var(--fg);border:0;font-weight:700}.btn.big{min-height:52px;padding:0 26px;font-size:17px}.btn:disabled{opacity:.4}
 .icon-btn{width:44px;height:44px;border-radius:99px;border:1px solid var(--line);background:none;display:inline-flex;align-items:center;justify-content:center;flex:none}.icon-btn.plain{border:0}
 .hair{border-top:1px solid var(--line)}.sec{padding:14px 0;border:0}
 .seg{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:99px}.seg button{flex:1;min-height:44px;padding:0 6px;border:0;border-radius:99px;background:none;font-weight:600;font-size:13.5px;white-space:nowrap}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
