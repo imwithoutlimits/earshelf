@@ -116,6 +116,7 @@ export default {
     const oracleRoutes = new Set([
       "/v1/capabilities",
       "/v1/voices",
+      "/v1/preview",
       "/v1/chunks",
       "/v1/export/audio",
       "/v1/jobs",
