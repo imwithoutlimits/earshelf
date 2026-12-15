@@ -24,12 +24,12 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const advanced = hasFeature(plan, 'tags_search');
-  const canAsk = !!user && !!caps?.embeddings && !!caps?.ai && hasFeature(plan, 'library_chat');
+  const canAsk = !!user && !!caps.data?.embeddings && !!caps.data?.ai && hasFeature(plan, 'library_chat');
   const topTags = useMemo(() => tagCounts(docs).slice(0, 8), [docs]);
   const [hits, setHits] = useState<MeaningHit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canMeaning = !!user && !!caps?.embeddings && hasFeature(plan, 'semantic_search');
+  const canMeaning = !!user && !!caps.data?.embeddings && hasFeature(plan, 'semantic_search');
 
   const results = useMemo(() => {
     const t = q.trim().toLowerCase();

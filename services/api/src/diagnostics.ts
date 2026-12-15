@@ -12,10 +12,8 @@ type Cfg = typeof config;
 export function setupReport(c: Cfg = config): SetupReport {
   const problems: string[] = [];
   const warnings: string[] = [];
-  if (!c.supabaseUrl) problems.push('SUPABASE_URL is empty: nobody can sign in or load data.');
-  else if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(c.supabaseUrl) && !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(c.supabaseUrl)) warnings.push('SUPABASE_URL does not look like https://YOURPROJECT.supabase.co (no slash at the end).');
-  if (!c.anonKey) problems.push('SUPABASE_PUBLISHABLE_KEY is empty: sign-in checks will fail.');
-  if (!c.serviceKey) problems.push('SUPABASE_SECRET_KEY is empty: the server cannot read plans or save audio.');
+  if (!c.cloudflare.internalToken) problems.push('CLOUDFLARE_INTERNAL_TOKEN is empty: Oracle cannot access product D1/R2.');
+  if (!c.cloudflare.workers.earshelf || !c.cloudflare.workers.tapestry) problems.push('Cloudflare product Worker URLs are not configured.');
   if (c.allowedOrigins.length === 0) problems.push('ALLOWED_ORIGINS is empty: the websites will be blocked by the browser. Put your Netlify addresses there.');
   if (c.allowedOrigins.some((o) => o.endsWith('/'))) warnings.push('ALLOWED_ORIGINS has an address that ends with a slash. Remove the slash.');
   if (!c.tts.kokoroHostPort) warnings.push('TTS_KOKORO_HOSTPORT is empty: the free Kokoro voice is switched off.');
@@ -30,9 +28,9 @@ export function setupReport(c: Cfg = config): SetupReport {
     problems,
     warnings,
     settings: {
-      supabaseUrl: !!c.supabaseUrl,
-      publishableKey: !!c.anonKey,
-      secretKey: !!c.serviceKey,
+      cloudflareBridgeToken: !!c.cloudflare.internalToken,
+      earshelfWorker: !!c.cloudflare.workers.earshelf,
+      tapestryWorker: !!c.cloudflare.workers.tapestry,
       allowedOrigins: c.allowedOrigins.length,
       kokoroConfigured: !!c.tts.kokoroHostPort,
       creemApiKey: !!c.creem.apiKey,

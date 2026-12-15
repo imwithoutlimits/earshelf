@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 export type ProductEnv = {
   AUTH_DB: D1Database;
   EARSHELF_DB: D1Database;
+  SHARED_DB: D1Database;
   MEDIA: R2Bucket;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;

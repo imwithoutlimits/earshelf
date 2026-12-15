@@ -1,41 +1,42 @@
-/**
- * Admin panel auth — uses Better Auth session from the Earshelf Worker
- * (shared users). Replace SUPABASE_* with the Worker URL.
- */
-const API_BASE = (window.ADMIN_CONFIG && window.ADMIN_CONFIG.apiUrl) || "https://earshelf-api.buildingsaasapps.workers.dev";
-
-async function getSession() {
-  try {
-    const res = await fetch(`${API_BASE}/api/auth/get-session`, {
-      credentials: "include",
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.session && data?.user ? { session: data.session, user: data.user } : null;
-  } catch {
-    return null;
-  }
+/** Admin authentication through the shared Better Auth Worker (Bearer plugin). */
+const AUTH_BASE = (window.ADMIN_CONFIG && window.ADMIN_CONFIG.authUrl) || "https://earshelf-api.buildingsaasapps.workers.dev";
+const TOKEN_KEY = "better-auth-bearer-token";
+export class AuthError extends Error {}
+export async function accessToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
 }
-
-export async function requireAuth() {
-  const s = await getSession();
-  if (!s) {
-    // Simple redirect to a login page or show a message
-    document.body.innerHTML = `
-      <main style="font-family:system-ui;max-width:24rem;margin:4rem auto;padding:1.5rem">
-        <h1>Admin</h1>
-        <p>Sign in required. Open the Earshelf or Tapestry app, sign in, then return here.</p>
-        <p><a href="${API_BASE}/api/auth/ok">Check auth service</a></p>
-      </main>`;
-    return null;
-  }
-  return s;
-}
-
-export async function signOut() {
-  await fetch(`${API_BASE}/api/auth/sign-out`, {
-    method: "POST",
-    credentials: "include",
+async function request(path, body) {
+  const token = await accessToken();
+  const res = await fetch(`${AUTH_BASE}/api/auth/${path}`, {
+    method: body ? "POST" : "GET", credentials: "include",
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
   });
-  location.reload();
+  const setToken = res.headers.get("set-auth-token");
+  if (setToken) { try { localStorage.setItem(TOKEN_KEY, setToken); } catch {} }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AuthError(data.message || data.error || `Authentication failed (${res.status}).`);
+  return data;
 }
+export async function getSession() {
+  try {
+    const data = await request("get-session");
+    const value = data?.data ?? data;
+    return value?.session && value?.user ? { session: value.session, user: value.user } : null;
+  } catch { return null; }
+}
+export async function passwordSignIn(email, password) {
+  await request("sign-in/email", { email, password, rememberMe: true });
+  if (!(await getSession())) throw new AuthError("Sign-in succeeded but the session could not be verified.");
+}
+export async function googleSignIn() {
+  const data = await request("sign-in/social", { provider: "google", callbackURL: location.href });
+  const url = data?.url || data?.data?.url;
+  if (!url) throw new AuthError("Google sign-in did not return a redirect URL.");
+  location.assign(url);
+}
+export function consumeRedirect() { return new URLSearchParams(location.search).has("callbackURL"); }
+export async function signOut() {
+  try { await request("sign-out", {}); } finally { try { localStorage.removeItem(TOKEN_KEY); } catch {} }
+}
+export async function requireAuth() { const s = await getSession(); return s; }

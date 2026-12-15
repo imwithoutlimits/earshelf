@@ -3,16 +3,15 @@ import assert from 'node:assert/strict';
 import { probeKokoro, setupReport } from './diagnostics.ts';
 import { config } from './config.ts';
 
-const cfg = (over: Record<string, unknown> = {}) => ({ ...config, supabaseUrl: 'https://abc.supabase.co', anonKey: 'a', serviceKey: 'b', allowedOrigins: ['https://x.netlify.app'], ...over }) as typeof config;
+const cfg = (over: Record<string, unknown> = {}) => ({ ...config, cloudflare: { internalToken: 'test-token', workers: { earshelf: 'https://earshelf.example.workers.dev', tapestry: 'https://tapestry.example.workers.dev' } }, allowedOrigins: ['https://x.netlify.app'], ...over }) as typeof config;
 
 test('setup report names what is missing, and never leaks a value', () => {
   const ok = setupReport(cfg());
   assert.deepEqual(ok.problems, []);
-  const empty = setupReport(cfg({ supabaseUrl: '', anonKey: '', serviceKey: '', allowedOrigins: [] }));
-  assert.equal(empty.problems.length, 4);
-  const text = JSON.stringify(setupReport(cfg({ serviceKey: 'sb_secret_SHOULD_NOT_APPEAR' })));
-  assert.ok(!text.includes('SHOULD_NOT_APPEAR'));
-  assert.ok(!text.includes('abc.supabase.co'));
+  const empty = setupReport(cfg({ cloudflare: { internalToken: '', workers: { earshelf: '', tapestry: '' } }, allowedOrigins: [] }));
+  assert.equal(empty.problems.length, 3);
+  const text = JSON.stringify(setupReport(cfg({ cloudflare: { internalToken: 'private-bridge-secret', workers: { earshelf: 'https://e.example', tapestry: 'https://t.example' } } })));
+  assert.ok(!text.includes('private-bridge-secret'));
 });
 
 test('a trailing slash in an allowed origin is flagged', () => {

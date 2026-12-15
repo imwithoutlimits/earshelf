@@ -224,15 +224,21 @@ export async function downloadStats(docId: string) {
 }
 
 /* ---------- server info ---------- */
-export function useCapabilities(signedIn: boolean): Capabilities | null {
-  const [c, setC] = useState<Capabilities | null>(null);
+export function useCapabilities(signedIn: boolean): { data: Capabilities | null; error: string | null; loading: boolean } {
+  const [data, setData] = useState<Capabilities | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
-    if (!signedIn || !apiUrl) { setC(null); return; }
+    if (!signedIn || !apiUrl) { setData(null); setError(null); setLoading(false); return; }
     let live = true;
-    apiGet<Capabilities>('/v1/capabilities').then((r) => live && setC(r)).catch(() => live && setC(null));
+    setLoading(true); setError(null);
+    apiGet<Capabilities>('/v1/capabilities')
+      .then((r) => { if (live) setData(r); })
+      .catch((e) => { if (live) { setData(null); setError(e instanceof Error ? e.message : 'Could not load voice capabilities.'); } })
+      .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [signedIn]);
-  return c;
+  return { data, error, loading };
 }
 export function useVoices(provider: string): VoiceInfo[] {
   const [v, setV] = useState<VoiceInfo[]>([]);

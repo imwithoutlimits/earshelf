@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rest, storageUpload } from './supa.ts';
+import { rest, storageUpload } from './persistence.ts';
 import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure } from '../../../packages/core/src/index.ts';
 import { getAiProvider } from './ai/provider.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';

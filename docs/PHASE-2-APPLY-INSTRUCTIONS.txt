@@ -1,0 +1,17 @@
+EARSHELF + TAPESTRY — CLOUDFLARE D1/R2 PHASE 2 UPDATE FILES
+
+CONTENTS
+This ZIP contains ONLY the files changed or added for the Phase 2 Cloudflare D1/R2 migration, plus this instruction and a manifest. It is NOT the full repository and it is NOT a .patch file.
+
+PATHS
+Every included file is stored at its exact repository-relative path. Extract/merge the ZIP into the ROOT of your existing EarShelf/Tapestry repository, preserving directories and overwriting matching files.
+
+REMOVALS
+Files deleted by this update are listed with status D in PHASE-2-FILE-MANIFEST.txt. Remove those exact paths from your checkout; deleted files are not included as empty placeholders.
+
+IMPORTANT
+- Keep Supabase running until remote D1/R2 deployment and all live feature tests pass.
+- The D1 reset scripts are destructive to the EarShelf and Tapestry product databases only. They do not reset shared-auth-db.
+- Do not commit or expose CLOUDFLARE_INTERNAL_TOKEN or Cloudflare API credentials.
+- Follow CLOUDFLARE-D1-R2-BRIDGE-PHASE-2.md for provisioning, environment configuration and validation gates.
+- Existing API_ORIGIN, TTS_KOKORO_HOSTPORT and DEEPGRAM_API_KEY settings are retained.

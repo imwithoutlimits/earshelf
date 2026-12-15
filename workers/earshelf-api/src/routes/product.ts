@@ -5,6 +5,7 @@
  */
 import type { AuthInstance } from "../auth";
 import type { ProductEnv } from "../db/client";
+import { resolvePlan, type Plan } from "../../../../packages/billing/src/trial.ts";
 
 type Json = Record<string, unknown>;
 
@@ -40,6 +41,7 @@ export async function handleProductRoutes(
   }
   const uid = user.id;
   const db = env.EARSHELF_DB;
+  const sharedDb = (env as any).SHARED_DB || db;
 
   // ── Offline sync contract (D1 rows + private R2 document payloads) ──
   const syncTables = new Set([
@@ -79,7 +81,7 @@ export async function handleProductRoutes(
         const timestamp = typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString();
         if (deleted) {
           if (table === "documents") {
-            const objects = await env.MEDIA.list({ prefix: `${uid}/${id}/`, limit: 1000 });
+            const objects = await env.MEDIA.list({ prefix: `originals/${uid}/${id}/`, limit: 1000 });
             if (objects.objects.length) await env.MEDIA.delete(objects.objects.map((object) => object.key));
           }
           if (table === "playback_progress") {
@@ -159,7 +161,7 @@ export async function handleProductRoutes(
 
   // ── Preferences ──────────────────────────────────────────
   if (path === "/v1/preferences" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'earshelf'`)
       .bind(uid)
       .first<{ prefs: string }>();
@@ -168,7 +170,7 @@ export async function handleProductRoutes(
   if (path === "/v1/preferences" && request.method === "PUT") {
     const body = (await request.json()) as Json;
     const prefs = JSON.stringify(body.prefs ?? body);
-    await db
+    await sharedDb
       .prepare(
         `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
          VALUES (?, 'earshelf', ?, datetime('now'))
@@ -179,9 +181,28 @@ export async function handleProductRoutes(
     return json({ ok: true }, 200, cors);
   }
 
+  // ── Server-authoritative plan and trial contract ───────────
+  if (path === "/v1/plan" && request.method === "GET") {
+    const requestedProduct = url.searchParams.get("product") ?? "earshelf";
+    if (requestedProduct !== "earshelf") return bad("Unknown product.", 400);
+    const [entitlement, trial] = await Promise.all([
+      sharedDb.prepare(
+        "SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'earshelf'"
+      ).bind(uid).first<{ plan: string; active: number; expires_at: string | null }>(),
+      sharedDb.prepare(
+        "SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'earshelf'"
+      ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>(),
+    ]);
+    const info = resolvePlan(
+      entitlement ? { plan: entitlement.plan as Plan, active: !!entitlement.active, expiresAt: entitlement.expires_at } : null,
+      trial ? { plan: trial.plan as Plan, startedAt: trial.started_at, endsAt: trial.ends_at } : null
+    );
+    return json(info, 200, cors);
+  }
+
   // ── Entitlements ─────────────────────────────────────────
   if (path === "/v1/entitlements" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(
         `SELECT plan, active, expires_at, source FROM entitlements WHERE user_id = ? AND product = 'earshelf'`
       )
@@ -309,7 +330,7 @@ export async function handleProductRoutes(
 
   // ── Profile ──────────────────────────────────────────────
   if (path === "/v1/profile" && request.method === "GET") {
-    const row = await db
+    const row = await sharedDb
       .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
       .bind(uid)
       .first<{ display_name: string | null }>();
@@ -328,7 +349,7 @@ export async function handleProductRoutes(
 
   if (path === "/v1/profile" && request.method === "PUT") {
     const body = (await request.json()) as Json;
-    await db
+    await sharedDb
       .prepare(
         `INSERT INTO profiles (id, display_name, created_at, updated_at)
          VALUES (?, ?, datetime('now'), datetime('now'))
@@ -343,7 +364,7 @@ export async function handleProductRoutes(
   if (path === "/v1/files/upload" && request.method === "POST") {
     const key = url.searchParams.get("key");
     if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
-    const fullKey = `${uid}/${key.replace(/^\//, "")}`;
+    const fullKey = `originals/${uid}/${key.replace(/^\//, "")}`;
     const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
     await env.MEDIA.put(fullKey, request.body, {
       httpMetadata: { contentType },
@@ -354,7 +375,8 @@ export async function handleProductRoutes(
   if (path === "/v1/files/download" && request.method === "GET") {
     const key = url.searchParams.get("key");
     if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
-    const fullKey = key.startsWith(`${uid}/`) ? key : `${uid}/${key.replace(/^\//, "")}`;
+    const ownPrefix = `originals/${uid}/`;
+    const fullKey = key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`;
     const object = await env.MEDIA.get(fullKey);
     if (!object) return json({ error: "not_found", message: "File not found." }, 404, cors);
     const headers = new Headers(cors);
@@ -369,7 +391,8 @@ export async function handleProductRoutes(
     if (!key) return bad("Missing key");
     // R2 public URL pattern depends on how the bucket is exposed.
     // For private buckets use a Worker-signed download route instead.
-    const object = await env.MEDIA.head(key.startsWith(uid) ? key : `${uid}/${key}`);
+    const ownPrefix = `originals/${uid}/`;
+    const object = await env.MEDIA.head(key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`);
     if (!object) return json({ error: "not_found" }, 404, cors);
     return json({ key: object.key, size: object.size, etag: object.etag }, 200, cors);
   }

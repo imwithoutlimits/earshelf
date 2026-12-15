@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from './entitlements.ts';
-import { rest, storageRemove } from './supa.ts';
+import { rest, storageRemove } from './persistence.ts';
 
 /**
  * Private podcast feed (earshelf Pro). Each person has one secret feed address. Finished audiobook exports can be added to it and then

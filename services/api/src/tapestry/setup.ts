@@ -1,6 +1,6 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { BOOKS, STARTER_WELLS, TRANSLATIONS, parseVpl, looksComplete, validateStarter } from '../../../../packages/scripture/src/index.ts';
-import { rest } from '../supa.ts';
+import { rest } from '../persistence.ts';
 
 async function download(id: string): Promise<string> {
   const res = await fetch(`https://ebible.org/Scriptures/${id}_vpl.zip`);
@@ -24,7 +24,7 @@ export async function importTranslation(id: string, enable: boolean) {
   const counts = new Map<string, number>();
   for (const v of parsed.verses) { const k = `${v.book}:${v.chapter}`; counts.set(k, Math.max(counts.get(k) ?? 0, v.verse)); }
   await upsert('bible_chapters', [...counts].map(([k, verses]) => { const [book, chapter] = k.split(':').map(Number); return { book, chapter, verses }; }), 'book,chapter');
-  for (const part of batches(parsed.verses, 1000)) await upsert('bible_verses', part.map((v) => ({ translation_id: id, book: v.book, chapter: v.chapter, verse: v.verse, text: v.text })), 'translation_id,book,chapter,verse');
+  for (const part of batches(parsed.verses, 400)) await upsert('bible_verses', part.map((v) => ({ translation_id: id, book: v.book, chapter: v.chapter, verse: v.verse, text: v.text })), 'translation_id,book,chapter,verse');
   await rest(`translations?id=eq.${id}`, { method: 'PATCH', prefer: 'return=minimal', body: { verse_count: parsed.verses.length, imported_at: new Date().toISOString(), enabled: enable } });
   const problems = validateStarter((book, chapter) => counts.get(`${book}:${chapter}`));
   return { translation: id, verses: parsed.verses.length, books: parsed.books, enabled: enable, starterProblems: problems };
