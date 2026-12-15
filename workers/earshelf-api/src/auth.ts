@@ -36,6 +36,7 @@ export function createAuth(env: AuthEnv) {
     baseURL: authBaseUrl,
     trustedOrigins: [
       "https://earshelf.pages.dev",
+      "https://*.earshelf.pages.dev",
       "https://earshelf.lehemnetwork.org",
       "http://localhost:5173",
       "http://localhost:4173",

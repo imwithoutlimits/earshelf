@@ -11,6 +11,7 @@ export interface Env extends AuthEnv {
   INTERNAL_PUBLIC_URL?: string;
 }
 
+
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
     "https://tapestry-29h.pages.dev",
@@ -19,7 +20,22 @@ function corsHeaders(origin: string | null): HeadersInit {
     "http://localhost:4174",
     "http://127.0.0.1:5174",
   ]);
-  // Never reflect an arbitrary Origin when credentials are enabled.
+
+  let isAllowed = origin !== null && allowed.has(origin);
+
+  if (origin && !isAllowed) {
+    try {
+      const parsed = new URL(origin);
+      isAllowed =
+        parsed.protocol === "https:" &&
+        parsed.port === "" &&
+        parsed.hostname.endsWith(".tapestry-29h.pages.dev") &&
+        parsed.origin === origin;
+    } catch {
+      isAllowed = false;
+    }
+  }
+
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-AI-Gemini-Consent, X-App-Source",
@@ -28,7 +44,11 @@ function corsHeaders(origin: string | null): HeadersInit {
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
-  if (origin && allowed.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+
+  if (origin && isAllowed) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+
   return headers;
 }
 

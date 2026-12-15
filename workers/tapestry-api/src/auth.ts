@@ -35,6 +35,7 @@ export function createAuth(env: AuthEnv) {
     baseURL: authBaseUrl,
     trustedOrigins: [
       "https://tapestry-29h.pages.dev",
+      "https://*.tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
       "http://localhost:5174",
       "http://localhost:4174",
