@@ -26,9 +26,9 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   useEffect(() => {
     if (!user || prefs.mode !== 'natural') return;
     let live = true;
-    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) setEngines(c.engines); }).catch(() => {});
+    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) { setEngines(c.engines); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load voice engines: ' + e.message : 'Could not load voice engines.'); });
     setVoices(null);
-    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch(() => { if (live) setVoiceErr('The list of voices is not available right now. The standard natural voice will be used.'); });
+    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load the voice list: ' + e.message : 'The list of voices is not available right now.'); });
     return () => { live = false; };
   }, [user?.user.id, prefs.mode, prefs.engine]); // eslint-disable-line react-hooks/exhaustive-deps
 
