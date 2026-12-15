@@ -15,10 +15,17 @@ function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
     "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
-    "http://localhost:5174",
-    "http://localhost:4174",
-    "http://127.0.0.1:5174",
   ]);
+  // Cloudflare Pages deploy previews and PR builds live on random subdomains of
+  // the production pages.dev domain; local dev can land on any port when the
+  // default one is busy. Without these, a preview deployment gets no
+  // Access-Control-Allow-Origin header and the browser turns every auth call
+  // (Google button, password, sign-out) into an opaque "Failed to fetch".
+  const allowedPatterns: RegExp[] = [
+    /^https:\/\/[a-z0-9-]+\.tapestry-29h\.pages\.dev$/i, // Pages deploy previews
+    /^https:\/\/[a-z0-9-]+\.earshelf\.pages\.dev$/i, // the shared admin dashboard preview
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i, // local development, any port
+  ];
   // Never reflect an arbitrary Origin when credentials are enabled.
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
@@ -28,7 +35,9 @@ function corsHeaders(origin: string | null): HeadersInit {
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
-  if (origin && allowed.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  if (origin && (allowed.has(origin) || allowedPatterns.some((p) => p.test(origin)))) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
   return headers;
 }
 
@@ -145,6 +154,28 @@ export default {
           { status: 500, headers: cors }
         );
       }
+    }
+
+    // Gateway fallback: unknown /api/*, /v1/*, /webhooks/* and /feed/* routes are
+    // proxied to the Oracle/Coolify API, which owns AI, TTS, billing, podcast,
+    // vault, activity and research logic. This keeps the migration incremental:
+    // routes that have not been ported to the Worker keep working while
+    // VITE_API_URL points at this Worker. Health and auth routes are never proxied.
+    if (
+      (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/") ||
+        url.pathname === "/webhooks/creem" || url.pathname === "/webhooks/lemonsqueezy" ||
+        url.pathname === "/feed" || url.pathname.startsWith("/feed/") ||
+        url.pathname === "/status") && env.API_ORIGIN
+    ) {
+      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
+      const upstreamUrl = `${origin}${url.pathname}${url.search}`;
+      const upstreamRequest = new Request(upstreamUrl, request);
+      upstreamRequest.headers.set("X-App-Source", "tapestry");
+      const upstream = await fetch(upstreamRequest);
+      const headers = new Headers(upstream.headers);
+      for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
+      headers.set("Vary", "Origin");
+      return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
 
     return Response.json(

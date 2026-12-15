@@ -22,8 +22,12 @@ export type AuthEnv = {
 };
 
 export function createAuth(env: AuthEnv) {
+  // BETTER_AUTH_URL is the documented setting; VITE_AUTH_URL is kept as a
+  // backward-compatible alias for deployments that used the Pages variable name.
+  // When neither is set, Better Auth falls back to the request URL, which is how
+  // the currently deployed Workers run — so never throw here: a hard throw surfaces
+  // in the browser as an opaque "Failed to fetch" on the sign-in buttons.
   const authBaseUrl = (env.BETTER_AUTH_URL || env.VITE_AUTH_URL || '').trim().replace(/\/$/, '');
-  if (!authBaseUrl) throw new Error('Missing BETTER_AUTH_URL (or VITE_AUTH_URL compatibility alias).');
   const db = drizzle(env.AUTH_DB, { schema });
 
   return betterAuth({
@@ -32,13 +36,17 @@ export function createAuth(env: AuthEnv) {
       schema,
     }),
     secret: env.BETTER_AUTH_SECRET,
-    baseURL: authBaseUrl,
+    ...(authBaseUrl ? { baseURL: authBaseUrl } : {}),
     trustedOrigins: [
       "https://tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
-      "http://localhost:5174",
-      "http://localhost:4174",
-      "http://127.0.0.1:5174",
+      // Pages deploy previews (random hashes under the production pages.dev domain)
+      // and local dev on any port. Better Auth enforces this list separately from
+      // the Worker's CORS headers; a missing entry makes sign-in POSTs fail with 403,
+      // which the browser shows as "Failed to fetch" on the sign-in buttons.
+      /^https:\/\/[a-z0-9-]+\.tapestry-29h\.pages\.dev$/i,
+      /^https:\/\/[a-z0-9-]+\.earshelf\.pages\.dev$/i,
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
     ],
     emailAndPassword: {
       enabled: true,
