@@ -80,8 +80,14 @@ export async function handleProductRoutes(
         const timestamp = typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString();
         if (deleted) {
           if (table === "documents") {
-            const objects = await env.MEDIA.list({ prefix: `originals/${uid}/${id}/`, limit: 1000 });
-            if (objects.objects.length) await env.MEDIA.delete(objects.objects.map((object) => object.key));
+            // Objects written before the D1 cutover live under `${uid}/${id}/`;
+            // new writes go to `originals/${uid}/${id}/`. Clean both up.
+            const keys: string[] = [];
+            for (const prefix of [`originals/${uid}/${id}/`, `${uid}/${id}/`]) {
+              const objects = await env.MEDIA.list({ prefix, limit: 1000 });
+              keys.push(...objects.objects.map((object) => object.key));
+            }
+            if (keys.length) await env.MEDIA.delete(keys);
           }
           if (table === "playback_progress") {
             await db.prepare("DELETE FROM playback_progress WHERE user_id = ? AND product = 'earshelf' AND item_id = ?").bind(uid, id).run();
@@ -356,8 +362,16 @@ export async function handleProductRoutes(
     const key = url.searchParams.get("key");
     if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
     const ownPrefix = `originals/${uid}/`;
-    const fullKey = key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`;
-    const object = await env.MEDIA.get(fullKey);
+    const legacyPrefix = `${uid}/`;
+    const fullKey = key.startsWith(ownPrefix) || key.startsWith(legacyPrefix)
+      ? key
+      : `${ownPrefix}${key.replace(/^\//, "")}`;
+    // Objects written before the D1 cutover live under `${uid}/...`; new writes go
+    // to `originals/${uid}/...`. Try the new key first, then the legacy prefix.
+    let object = await env.MEDIA.get(fullKey);
+    if (!object && fullKey.startsWith(ownPrefix) && !key.startsWith(legacyPrefix)) {
+      object = await env.MEDIA.get(legacyPrefix + fullKey.slice(ownPrefix.length));
+    }
     if (!object) return json({ error: "not_found", message: "File not found." }, 404, cors);
     const headers = new Headers(cors);
     object.writeHttpMetadata(headers);
@@ -372,7 +386,11 @@ export async function handleProductRoutes(
     // R2 public URL pattern depends on how the bucket is exposed.
     // For private buckets use a Worker-signed download route instead.
     const ownPrefix = `originals/${uid}/`;
-    const object = await env.MEDIA.head(key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`);
+    const legacyPrefix = `${uid}/`;
+    let object = await env.MEDIA.head(key.startsWith(ownPrefix) || key.startsWith(legacyPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`);
+    if (!object && !key.startsWith(legacyPrefix)) {
+      object = await env.MEDIA.head(legacyPrefix + key.replace(/^\//, ""));
+    }
     if (!object) return json({ error: "not_found" }, 404, cors);
     return json({ key: object.key, size: object.size, etag: object.etag }, 200, cors);
   }
