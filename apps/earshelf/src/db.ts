@@ -29,6 +29,8 @@ export interface DocRecord {
   createdAt: number;
   updatedAt: number;
   lastPlayedAt?: number;
+  /** lastPlayedAt ?? createdAt, kept in its own index so the library list can be read in order straight from the index instead of loading and sorting every record. */
+  sortAt?: number;
 }
 export interface SourceRecord { docId: string; pages: string[]; fileName: string; mime: string; blob?: Blob }
 export interface ProgressRecord { docId: string; index: number; total: number; completed: boolean; updatedAt: number }
@@ -85,6 +87,11 @@ class EarshelfDb extends Dexie {
     this.version(3).stores({ cards: 'id, docId, dueAt' });
     this.version(4).stores({ listening: 'day', remoteDays: 'day' });
     this.version(5).stores({ aiResources: 'id, docId, kind, status, createdAt, expiresAt' });
+    // v6: the library list order (lastPlayedAt ?? createdAt) gets its own index, so list screens read a page
+    // straight from the index instead of scanning the whole table and sorting it in memory.
+    this.version(6).stores({ docs: 'id, updatedAt, lastPlayedAt, createdAt, sortAt' }).upgrade((tx) =>
+      tx.table('docs').toCollection().modify((doc: DocRecord) => { doc.sortAt = doc.lastPlayedAt ?? doc.createdAt; })
+    );
   }
 }
 export const db = new EarshelfDb();

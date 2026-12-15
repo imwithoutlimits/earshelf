@@ -2,6 +2,10 @@ import { importPaste } from './importers';
 import { db } from './db';
 import { defaultCleanup, saveImport } from './pipeline';
 
+/** The local, never-synced sample document. Its id always starts with "sample-", so lookups go straight to the index. */
+const SAMPLE_PREFIX = 'sample-';
+const sampleQuery = () => db.docs.where('id').startsWith(SAMPLE_PREFIX);
+
 /** An original reflection on habit, not a quotation or excerpt. Local-only and never counted as a library document. */
 const SAMPLE_TITLE = 'The Path That Remembers';
 let creatingSample: Promise<string> | null = null;
@@ -10,7 +14,7 @@ const SAMPLE_TEXT = "We tend to imagine that change arrives as a decision: a doo
 export function ensureSampleDocument(): Promise<string> {
   if (creatingSample) return creatingSample;
   creatingSample = (async () => {
-    const existing = await db.docs.filter((doc) => doc.ephemeral === true).first();
+    const existing = await sampleQuery().first();
     if (existing) return existing.id;
     return saveImport(importPaste(SAMPLE_TEXT, SAMPLE_TITLE), defaultCleanup(), 'clean', undefined, { ephemeral: true });
   })().finally(() => { creatingSample = null; });
@@ -18,7 +22,7 @@ export function ensureSampleDocument(): Promise<string> {
 }
 
 export async function removeSampleDocument(): Promise<void> {
-  const samples = await db.docs.filter((doc) => doc.ephemeral === true).toArray();
+  const samples = await sampleQuery().toArray();
   for (const sample of samples) {
     await db.transaction('rw', [db.docs, db.sources, db.progress, db.annotations, db.audio, db.cards], async () => {
       await Promise.all([

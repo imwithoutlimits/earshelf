@@ -12,6 +12,9 @@ export interface Imported {
   sourceUrl?: string;
 }
 
+/** The list-order stamp: the moment it was last played, or the moment it was added. Kept on its own index (see db.ts v6). */
+function docSortAt(rec: { lastPlayedAt?: number }, now: number): number { return rec.lastPlayedAt ?? now; }
+
 export function defaultCleanup(): CleanupOptions {
   return { ...DEFAULT_CLEANUP };
 }
@@ -48,13 +51,13 @@ export async function saveImport(
   const rec = buildRecord(imp, cleanup, readingMode, ephemeral ? `sample-${uid()}` : undefined);
   const now = Date.now();
   await db.transaction('rw', [db.docs, db.sources, db.wellItems, db.outbox, db.progress, db.annotations, db.audio, db.cards], async () => {
-    await db.docs.add({ ...rec, ...(ephemeral ? { ephemeral: true } : {}), createdAt: now, updatedAt: now });
+    await db.docs.add({ ...rec, ...(ephemeral ? { ephemeral: true } : {}), createdAt: now, updatedAt: now, sortAt: docSortAt(rec, now) });
     await db.sources.put({ docId: rec.id, pages: imp.pages, fileName: imp.fileName, mime: imp.mime, blob: imp.blob });
     if (wellId && !ephemeral) await db.wellItems.add({ id: uid(), wellId, docId: rec.id, position: now });
     if (!ephemeral) {
       await queueSync('documents', rec.id);
       // A real import ends the sample's lifecycle. Remove its local reading state and cached audio as well.
-      const samples = await db.docs.filter((d) => d.ephemeral === true).toArray();
+      const samples = await db.docs.where('id').startsWith('sample-').toArray(); // index lookup: no scan of every record
       for (const sample of samples) {
         await Promise.all([
           db.progress.delete(sample.id),

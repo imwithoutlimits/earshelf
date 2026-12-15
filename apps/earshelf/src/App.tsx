@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
-import { Activity as ActivityIcon, Library as LibraryIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
+import { Mic, Activity as ActivityIcon, Library as LibraryIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
@@ -16,22 +16,31 @@ import { QueueChoiceSheet } from './components/QueueChoiceSheet';
 import { RecapSheet } from './components/RecapSheet';
 import { installRecap, useRecapOffer } from './recap';
 import { activeItems, currentItem } from '@wells/core';
-import { installQueueAdvance, setQueueStarter, useQueue, useQueueNotice } from './queue';
+import { installQueueAdvance, queueBuild, queueStart, setQueueStarter, useQueue, useQueueNotice } from './queue';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
-import { Review } from './views/Review';
 import { PlayerBar } from './components/PlayerBar';
 import { ImportSheet } from './components/ImportSheet';
 import { Home } from './views/Home';
-import { Wells } from './views/Wells';
-import { Search } from './views/Search';
-import { Activity } from './views/Activity';
-import { Settings } from './views/Settings';
-import { Reader } from './views/Reader';
-import { ResearchWorkspace, type ResearchTab } from './views/ResearchWorkspace';
+import type { ResearchTab } from './views/ResearchWorkspace';
+// Non-Home views load only when opened, so the first screen arrives with the smallest possible bundle.
+const Reader = lazy(() => import('./views/Reader').then((m) => ({ default: m.Reader })));
+const Wells = lazy(() => import('./views/Wells').then((m) => ({ default: m.Wells })));
+const Search = lazy(() => import('./views/Search').then((m) => ({ default: m.Search })));
+const Activity = lazy(() => import('./views/Activity').then((m) => ({ default: m.Activity })));
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })));
+const Review = lazy(() => import('./views/Review').then((m) => ({ default: m.Review })));
+const ResearchWorkspace = lazy(() => import('./views/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })));
+// Voice keeps the main bundle small as well: the sheet and its intent parser arrive when first opened.
+const VoiceSheet = lazy(() => import('./voice/VoiceSheet').then((m) => ({ default: m.VoiceSheet })));
+
+/** A quiet placeholder while a lazily loaded view arrives, so the layout never jumps. */
+function ViewLoading() {
+  return <div className="view-loading wells-fade-in" role="status" aria-label="Loading"><span className="view-loading-mark" aria-hidden /></div>;
+}
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -53,6 +62,7 @@ export default function App() {
   const caps = useCapabilities(!!session);
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const welcomeInitialized = useRef(false);
@@ -66,7 +76,7 @@ export default function App() {
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
-  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string } | null>(null);
+  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string; prompt?: string; question?: string; docIds?: string[] } | null>(null);
   const [researchReturnView, setResearchReturnView] = useState<View>('home');
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
@@ -185,7 +195,7 @@ export default function App() {
   useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
   useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
-  const openResearch = (tab: ResearchTab = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
+  const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string, question?: string, docIds?: string[]) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt, question, docIds }); });
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
@@ -208,6 +218,7 @@ export default function App() {
           <span className="app-wordmark">earshelf</span>
           <div className="app-topbar-actions">
             {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
+              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Speak to your library"><Mic size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
             </>}
@@ -223,17 +234,18 @@ export default function App() {
             <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
           </div>
         )}
-        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+        {reader ? <Suspense fallback={<ViewLoading />}><Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /></Suspense> : researchWorkspace ? <Suspense fallback={<ViewLoading />}><ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialQuestion={researchWorkspace.question} initialDocIds={researchWorkspace.docIds} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /></Suspense> : reviewing ? <Suspense fallback={<ViewLoading />}><Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /></Suspense> : searching ? <Suspense fallback={<ViewLoading />}><Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /></Suspense> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
-            {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
-            {view === 'activity' && <Activity onOpen={open} onReview={() => setReviewing(true)} />}
-            {view === 'settings' && <Settings />}
+            {view === 'wells' && <Suspense fallback={<ViewLoading />}><Wells onOpen={open} onResearch={openResearch} /></Suspense>}
+            {view === 'activity' && <Suspense fallback={<ViewLoading />}><Activity onOpen={open} onReview={() => setReviewing(true)} /></Suspense>}
+            {view === 'settings' && <Suspense fallback={<ViewLoading />}><Settings /></Suspense>}
           </>
         )}
       </main>
 
       <SoundscapeHost />
+      {voiceOpen && <Suspense fallback={<ViewLoading />}><VoiceSheet onClose={() => setVoiceOpen(false)} onOpenDoc={(id) => { setVoiceOpen(false); open(id); }} onStartDoc={(id) => { setVoiceOpen(false); requestStart(id); }} onPlayQueue={async () => { setVoiceOpen(false); await queueStart(); }} onPlayWell={async (wellId) => { setVoiceOpen(false); await queueBuild({ mode: 'well', wellId, replace: true }); await queueStart(); }} onResearch={(prompt) => { setVoiceOpen(false); openResearch('web', undefined, prompt); }} onAsk={(question, docIds) => { setVoiceOpen(false); openResearch('library', undefined, undefined, question, docIds); }} /></Suspense>}
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
