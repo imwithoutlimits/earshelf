@@ -26,7 +26,8 @@ function VoiceSpeedNote() {
 export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; bookOnly?: boolean }) {
   const user = useUser();
   const plan = usePlan();
-  const caps = useCapabilities(!!user);
+  const capabilityState = useCapabilities(!!user);
+  const caps = capabilityState.data;
   // The plan is read from the device after sign-in. Until it is there it looks like Free, and the engine choice must not be reset because of that (the choice is synced to every device).
   const planKnown = useLiveQuery(() => db.settings.get('plan'), [], undefined) !== undefined;
   const [on, setOn] = useSetting('useServerVoice', false);
@@ -58,7 +59,9 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
   useEffect(() => { if (docId) void downloadStats(docId).then(setStats); }, [docId, busy]);
 
   if (!user) return <p className="hint">Sign in to use natural voices. They need your account and a connection to the earshelf server.</p>;
-  if (!caps) return <p className="hint" role="status">Checking for natural voices… If this stays here, the app could not reach the earshelf server, so check your connection. (Owner: check that the API address is set for this app and the API is running.)</p>;
+  if (capabilityState.loading) return <p className="hint" role="status">Checking for natural voices…</p>;
+  if (capabilityState.error) return <p className="error-text" role="alert">Natural voices could not load: {capabilityState.error}</p>;
+  if (!caps) return <p className="hint" role="status">Natural voice information is not available yet. Please try again.</p>;
   if (!caps.engines.length) return <p className="hint">The server is reachable, but no natural voice engine is running on it yet. (Owner: start your Kokoro service and set <code>TTS_KOKORO_HOSTPORT</code> on the API service to its address, for example <code>kokoro:8880</code>, then redeploy the API.)</p>;
   const full = hasFeature(plan, 'natural_tts');
   // Free plan: a daily preview of the free Kokoro voice only.
