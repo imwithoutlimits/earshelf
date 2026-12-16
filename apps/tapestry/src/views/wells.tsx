@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { Sheet, openPlans, useBackLayer } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
+import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
 import { api, currentSession } from '../api';
 import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, removeItem, removeItems, wellView, type Passage, type WellView } from '../data';
@@ -63,14 +63,15 @@ export function Wells() {
   );
 }
 function DraftSheet({ onClose }: { onClose: () => void }) {
-  const nav = useNav(); const [goal, setGoal] = useState(''); const [busy, setBusy] = useState(false); const [out, setOut] = useState<{ name: string; description: string; refs: string[]; label: string } | null>(null); const [err, setErr] = useState('');
+  const nav = useNav(); const [goal, setGoal] = useState(''); const [busy, setBusy] = useState(false); const [out, setOut] = useState<{ name: string; description: string; refs: string[]; label: string; explanation?: string } | null>(null); const [err, setErr] = useState('');
   const run = async () => {
     setBusy(true); setErr(''); setOut(null);
     try {
-      if (api.apiUrl && (await currentSession()).session) { const r = await api.apiPost<{ name: string; description: string; refs: string[]; label: string }>('/v1/tapestry/well-draft', { goal }); setOut(r); return; }
+      if (api.apiUrl && (await currentSession()).session) { const r = await api.apiPost<{ name: string; description: string; refs: string[]; label: string; explanation?: string }>('/v1/tapestry/well-draft', { goal }); setOut(r); setBusy(false); return; }
     } catch { /* fall back to the on-device version below */ }
     const hit = wellsForText(goal)[0]; const w = STARTER_WELLS.find((x) => x.id === hit?.wellId);
-    if (w) setOut({ name: w.name, description: w.description, refs: w.items.slice(0, 8).map((i) => i.ref), label: 'From curated wells' }); else setErr('We could not find passages for that. Try describing a feeling or a situation, like "worried about work".');
+    if (w) setOut({ name: w.name, description: w.description, refs: w.items.slice(0, 8).map((i) => i.ref), label: 'From curated wells' });
+    else setErr('We could not find passages for that. Try naming the feeling in different words — for example "worried about work", "afraid of failing" or "thankful" — or browse a topic below.');
     setBusy(false);
   };
   return (
@@ -78,8 +79,13 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
       <h2>Make a well from a feeling</h2>
       <textarea className="ta" aria-label="Describe what you need" placeholder="For example: I feel worried about a decision" value={goal} onChange={(e) => setGoal(e.target.value)} />
       {err && <p role="alert" className="error-text">{err}</p>}
+      {out?.explanation && <p className="sm mut" role="status">{out.explanation}</p>}
       {out && <div className="stack"><div className="sm tx b">{out.label}</div><div className="well-name">{out.name}</div><p className="mut">{out.description}</p><p className="sm mut">{out.refs.map((r) => { const x = parseRefKey(r); return x ? formatReference(x) : r; }).join(' · ')}</p><button className="btn primary big" onClick={async () => { const id = await createWell(out.name, out.description, out.refs, 'ai'); onClose(); nav.go({ t: 'well', id }); }}>Create this well</button></div>}
-      {!out && <button className="btn primary big" disabled={busy || goal.trim().length < 3} onClick={() => void run()}>{busy ? 'Finding passages…' : 'Find passages'}</button>}
+      {!out && <>
+        <button className="btn primary big" disabled={busy || goal.trim().length < 3} onClick={() => void run()}>{busy ? 'Finding passages…' : 'Find passages'}</button>
+        {/* Guided recovery path (spec §3.2): when a long-tail feeling comes back thin, one tap rewords and retries. */}
+        {!out && !busy && <div className="stack" style={{ marginTop: 8 }}><p className="sm mut">Not sure how to put it into words? Try one of these:</p><div className="pills">{['Peace when everything is uncertain', 'Courage before a hard conversation', 'Gratitude at the end of the day', 'Wisdom for a decision'].map((f) => <button key={f} className="pill" onClick={() => { setGoal(f); }}>{f}</button>)}</div></div>}
+      </>}
     </Sheet>
   );
 }
@@ -178,20 +184,40 @@ function GuideSheet({ well, onClose }: { well: WellView; onClose: () => void }) 
     </Sheet>
   );
 }
-/** Pro: an AI-written first draft of a message from the same passages. The verses are the app's own text, word for word; only the writing around them is AI. */
+/** Pro: an AI-written first draft of a message from the same passages. The verses are the app's own text, word for word; only the writing around them is AI.
+ *  The draft enters a human review loop (spec §3.8): generating → pending_review → approved → exportable. The server keeps the exportable
+ *  text and refuses export until an admin has approved the draft and its minimum review window has passed. */
 function DraftBox({ refs, title, texts, translation }: { refs: string[]; title: string; texts: Record<string, Passage | null>; translation: string }) {
   const nav = useNav();
   const [tone, setTone] = useState<DraftTone>('pastoral'); const [length, setLength] = useState<DraftLength>('short');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [draft, setDraft] = useState<SermonDraft | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(null); const [status, setStatus] = useState<string>(''); const [remaining, setRemaining] = useState<number | null>(null);
   const titleOf = (k: string) => { const r = parseRefKey(k); return r ? formatReference(r) : k; };
   const make = async () => {
     setBusy(true); setErr('');
-    try { setDraft(await api.apiPost<SermonDraft>('/v1/tapestry/sermon-draft', { refs, title, tone, length })); }
+    try {
+      const r = await api.apiPost<SermonDraft & { draftId?: string; status?: string; exportableAt?: string }>('/v1/tapestry/sermon-draft', { refs, title, tone, length });
+      setDraft(r); setDraftId(r.draftId ?? null); setStatus(r.status ?? 'pending_review'); setRemaining(null);
+    }
     catch (e) { setErr(e instanceof Error ? e.message : 'Could not write the draft. Try again.'); } finally { setBusy(false); }
   };
-  const plain = () => draft ? draftToText(draft, Object.fromEntries(Object.entries(texts).map(([k, p]) => [k, p?.text ?? ''])), translation) : '';
-  const copy = async () => { try { await navigator.clipboard.writeText(plain()); nav.toast('Copied'); } catch { nav.toast('Could not copy'); } };
-  const share = async () => { try { if (navigator.share) await navigator.share({ title: draft?.title, text: plain() }); else await copy(); } catch { /* the person closed the share sheet */ } };
+  // Export asks the server for the approved text. The server refuses early export; the message explains what is left.
+  const exportText = async (mode: 'copy' | 'share') => {
+    if (!draftId) return;
+    try {
+      const r = await api.apiPost<{ text: string }>('/v1/tapestry/sermon-draft/text', { draftId });
+      if (mode === 'copy') { await navigator.clipboard.writeText(r.text); nav.toast('Copied'); return; }
+      if (navigator.share) await navigator.share({ title: draft?.title, text: r.text }); else { await navigator.clipboard.writeText(r.text); nav.toast('Copied'); }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not export the draft yet.'); }
+  };
+  const checkStatus = async () => {
+    if (!draftId) return;
+    try { const r = await api.apiGet<{ id: string; status: string; remainingMinutes: number; reviewNote: string | null; exportable: boolean }>(`/v1/tapestry/sermon-draft/status?id=${encodeURIComponent(draftId)}`); setStatus(r.status); setRemaining(r.remainingMinutes); if (r.reviewNote) setErr(r.reviewNote); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Could not check the review status.'); }
+  };
+  const share = () => exportText('share');
+  const copy = () => exportText('copy');
+  const exportable = status === 'approved' && remaining === 0;
   return (
     <div className="sec">
       <div className="row between"><span className="b">Message draft</span><span className="sm tx">AI</span></div>
@@ -216,8 +242,17 @@ function DraftBox({ refs, title, texts, translation }: { refs: string[]; title: 
             </div>
           ))}
           {draft.closing && <p style={{ marginTop: 12 }}>{draft.closing}</p>}
-          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => void copy()}>Copy draft</button><button className="btn" onClick={() => void share()}>Share</button><button className="btn" onClick={() => setDraft(null)}>Write another</button></div>
           <p className="sm mut" style={{ marginTop: 8 }}>The Scripture text above is not AI-written. The rest of this draft is.</p>
+          {/* Review loop state: the draft can be read here immediately, but exporting is gated by the server. */}
+          <p className="sm tx" role="status">{status === 'approved' ? 'Approved. Export is available.' : 'Draft — waiting for review.'}{remaining ? ` Export unlocks in about ${remaining} min.` : ''}</p>
+          {err && <p role="alert" className="up-error" style={{ marginTop: 8 }}>{err}</p>}
+          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+            <button className="btn primary" disabled={!exportable} onClick={() => void copy()}>Copy draft</button>
+            <button className="btn" disabled={!exportable} onClick={() => void share()}>Share</button>
+            {status === 'pending_review' && <button className="btn" onClick={() => void checkStatus()}>Check review status</button>}
+            <button className="btn" onClick={() => { setDraft(null); setDraftId(null); setStatus(''); setRemaining(null); setErr(''); }}>Write another</button>
+          </div>
+          {status === 'pending_review' && <p className="sm mut" style={{ marginTop: 8 }}>Copy and Share unlock when the draft has been reviewed and approved. The server enforces a minimum review time before any export.</p>}
         </>
       )}
     </div>

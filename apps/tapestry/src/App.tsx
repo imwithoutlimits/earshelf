@@ -11,7 +11,7 @@ import { flush, setToast } from './activity';
 import { usePlayer } from './audio';
 import { Icon, Seg } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
-import { applyJourneyPreviewParam } from './journeys';
+import { applyJourneyPreviewParam, refreshServerJourneys } from './journeys';
 import { startPrefsSync } from './sync';
 import { idleReadingFonts } from './fonts';
 import { Home } from './views/home';
@@ -68,6 +68,7 @@ export function App() {
   useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; if (isThemeChoice(theme)) writeThemeMirror(theme); document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#F8F4EC' : t === 'field' ? '#6b1e3f' : '#1A1714'); }, [theme]);
   const nav: Nav = { go: (o) => withViewTransition(() => setStack((s) => [...s, o])), back: () => withViewTransition(() => setStack((s) => s.slice(0, -1))), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => withViewTransition(() => { setStack([]); setTab(t); }) };
   useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
+  useEffect(() => { void refreshServerJourneys(); }, [session?.user?.id]); // fetch the journeys the owner has approved (spec §3.5)
   useEffect(() => { idleReadingFonts(); }, []); // Inter is all that loads at start; Literata follows on the first idle moment, for the verse on Home
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.

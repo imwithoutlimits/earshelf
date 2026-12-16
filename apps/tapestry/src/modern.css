@@ -35,7 +35,7 @@
 .mini .play { width: 44px; height: 44px; }
 
 /* sheets and overlays */
-.sheet { border-radius: 26px 26px 0 0; background: var(--surf); position: relative; padding-top: 22px; }
+.sheet { border-radius: 22px 22px 0 0; background: var(--surf); position: relative; padding-top: 22px; } /* 20–24 per the design inventory; matches Earshelf */
 .sheet::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--line); }
 .sheet-backdrop { backdrop-filter: blur(2px); }
 .toast { box-shadow: var(--lift); }
