@@ -3,8 +3,9 @@ html,body,#root{height:100%}
 body{margin:0;background:var(--color-background);color:var(--color-text);font:var(--text-body)/var(--leading-body) var(--font-ui);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
-button:disabled{cursor:not-allowed;opacity:.5}
-:focus-visible{outline:3px solid var(--color-primary);outline-offset:2px;border-radius:6px}
+button:disabled{cursor:not-allowed;opacity:.4}
+/* Accent-aware focus ring: 2px + 2px offset stays visible on every surface without shouting (contrast.test.ts). */
+:focus-visible{outline:2px solid color-mix(in srgb,var(--color-accent) 80%,var(--color-primary));outline-offset:2px}
 h1,h2,h3,p{margin:0}
 h1{font-family:var(--font-display);font-size:var(--text-display);line-height:var(--leading-heading);font-weight:var(--display-weight);letter-spacing:var(--display-tracking);text-transform:var(--display-transform)}
 .sub{font-size:1.05rem;font-weight:600;margin:28px 0 12px}
@@ -36,19 +37,26 @@ h1{font-family:var(--font-display);font-size:var(--text-display);line-height:var
 
 /* buttons */
 .icon-btn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-pill);color:var(--color-text)}
-.icon-btn:hover{background:var(--color-surface-muted)}
 .icon-btn[aria-pressed=true]{background:var(--color-surface-muted);color:var(--color-primary)}
 .icon-btn.primary{background:var(--color-primary);color:var(--color-on-primary)}
-.icon-btn.primary:hover{background:var(--color-primary-hover)}
 .icon-btn.big{min-width:64px;min-height:64px}
 .icon-btn.small{min-width:44px;min-height:44px}
-.btn{min-height:44px;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-weight:550}
-.btn:hover{background:var(--color-surface-muted)}
+/* Hover is a pointer-device affordance only: on touch it would stick after the tap. */
+@media (hover:hover) and (pointer:fine){
+.icon-btn:not(:disabled):hover{background:var(--color-surface-muted)}
+.icon-btn.primary:not(:disabled):hover{background:var(--color-primary-hover)}
+}
+.btn{min-height:48px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-weight:600}
 .btn.primary{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
-.btn.primary:hover{background:var(--color-primary-hover)}
+@media (hover:hover) and (pointer:fine){
+.btn:not(:disabled):hover{background:var(--color-surface-muted)}
+.btn.primary:not(:disabled):hover{background:var(--color-primary-hover)}
+}
 .btn.danger{color:var(--color-danger);border-color:color-mix(in srgb,var(--color-danger) 40%,var(--color-border))}
-.chip{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-size:.9rem}
-.chip:hover{background:var(--color-surface-muted)}
+.chip{min-height:44px;padding:0 16px;display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-size:.9rem}
+@media (hover:hover) and (pointer:fine){
+.chip:not(:disabled):hover{background:var(--color-surface-muted)}
+}
 .pill-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + 64px + 84px + env(safe-area-inset-bottom));min-height:44px;padding:0 18px;border-radius:var(--radius-pill);background:var(--color-text);color:var(--color-background);box-shadow:var(--shadow-raised);z-index:20}
 .link-btn{text-align:left;padding:10px 0;min-height:44px;color:var(--color-primary)}
 .link-btn:disabled{color:var(--color-text-muted)}
@@ -56,7 +64,8 @@ h1{font-family:var(--font-display);font-size:var(--text-display);line-height:var
 .link-btn.snippet{display:block;color:var(--color-text);font-size:.92rem;padding:6px 0 6px 12px;border-left:2px solid var(--color-border)}
 
 /* forms */
-.text-input,select{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface);font-size:1rem}
+.text-input,select{width:100%;min-height:48px;padding:8px 14px;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface);font-size:1rem}
+.text-input:focus-visible,select:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
 textarea.text-input{padding:12px;resize:vertical}
 .field{display:flex;flex-direction:column;gap:6px;font-size:.92rem;font-weight:550}
 .field .hint{font-weight:400}
@@ -293,17 +302,19 @@ li.tag-chip{cursor:default}
 .auth-field-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--color-text-muted);pointer-events:none;display:grid;place-items:center}
 .auth-input{padding-left:42px !important;padding-right:42px !important;min-height:48px;border-radius:999px !important}
 .auth-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;background:transparent;color:var(--color-text-muted);display:grid;place-items:center;cursor:pointer;border-radius:999px}
+@media (hover:hover) and (pointer:fine){
 .auth-eye:hover{color:var(--color-text);background:var(--color-border)}
+}
 .auth-submit{width:100%;min-height:50px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:650}
 .auth-submit-arrow{font-size:1.1rem;line-height:1}
 
 /* Sheet drag handle */
 .sheet-handle{display:flex;justify-content:center;padding:4px 0 2px;cursor:grab;touch-action:none}
-.sheet-handle-bar{width:42px;height:5px;border-radius:999px;background:color-mix(in srgb, var(--color-text-muted) 45%, transparent)}
+.sheet-handle-bar{width:36px;height:4px;border-radius:999px;background:color-mix(in srgb, var(--color-text-muted) 45%, transparent)}
 .sheet.is-dragging{transition:none !important}
 
 /* Toast — horizontal pill, design-aligned */
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--toast-offset, 96px) + env(safe-area-inset-bottom));z-index:60;max-width:min(92vw,420px);padding:12px 18px;border-radius:999px;background:color-mix(in srgb, var(--color-surface) 92%, var(--color-text));color:var(--color-text);border:1px solid var(--color-border);box-shadow:0 10px 28px rgba(0,0,0,.28);font-size:.9rem;font-weight:600;line-height:1.3;text-align:center;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:toast-in 220ms ease}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--toast-offset, 96px) + env(safe-area-inset-bottom));z-index:60;max-width:min(92vw,400px);padding:12px 18px;border-radius:999px;background:color-mix(in srgb, var(--color-surface) 92%, var(--color-text));color:var(--color-text);border:1px solid var(--color-border);box-shadow:0 10px 28px rgba(0,0,0,.28);font-size:.9rem;font-weight:600;line-height:1.3;text-align:center;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:toast-in 220ms ease}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
 
 

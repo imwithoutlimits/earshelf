@@ -13,11 +13,11 @@
 .sec { border-radius: var(--r); background: var(--surf); padding: 14px 16px; margin-top: 12px; border: 0; }
 .sec.row { gap: 14px; }
 
-/* buttons, pills */
-.btn { border: 0; background: var(--soft); }
+/* buttons, pills — structural parity with the Wells family: 48px buttons, 550/600 chip weights */
+.btn { border: 0; background: var(--soft); min-height: 48px; padding: 0 20px; }
 .btn.primary { background: var(--acc); box-shadow: 0 8px 22px color-mix(in srgb, var(--acc) 30%, transparent); }
-.pill { border: 0; background: var(--soft); min-height: 40px; padding: 0 16px; }
-.pill[aria-pressed=true] { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent) inset; }
+.pill { border: 0; background: var(--soft); min-height: 44px; padding: 0 16px; font-weight: 550; }
+.pill[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent) inset; }
 .input, .ta { border: 0; background: var(--soft); }
 .input { border-radius: 99px; }
 .icon-btn.plain { color: var(--ink); }
@@ -34,9 +34,9 @@
 .mini { width: auto; margin: 0 12px 8px; border: 0; border-radius: var(--r); background: var(--soft); box-shadow: var(--lift); padding: 10px 12px; }
 .mini .play { width: 44px; height: 44px; }
 
-/* sheets and overlays */
-.sheet { border-radius: 26px 26px 0 0; background: var(--surf); position: relative; padding-top: 22px; }
-.sheet::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--line); }
+/* sheets and overlays — top radius 22, one 36×4 drag handle (the component's own) */
+.sheet { border-radius: 22px 22px 0 0; background: var(--surf); position: relative; padding-top: 20px; }
+.sheet::before { display: none; }
 .sheet-backdrop { backdrop-filter: blur(2px); }
 .toast { box-shadow: var(--lift); }
 .opt { border-radius: 14px; }
@@ -55,9 +55,9 @@ body { font-size: var(--text-body); }
 .item .grow { min-width: 0; }
 .item { min-height: 64px; }
 .item .sm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pill { font-size: 13px; min-height: 44px; padding: 0 12px; }
-.btn { font-size: 14px; min-height: 44px; padding: 0 16px; }
-.btn.big { font-size: 16px; min-height: 50px; }
+.pill { font-size: 13px; min-height: 44px; padding: 0 14px; }
+.btn { font-size: 15px; min-height: 48px; padding: 0 20px; }
+.btn.big { font-size: 16px; min-height: 52px; }
 
 /* Choice groups wrap cleanly on narrow screens while retaining equal-width options. */
 .seg-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
@@ -70,7 +70,7 @@ body { font-size: var(--text-body); }
 
 /* drop-downs in the listening card */
 .field-sm { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
-.field-sm select { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--soft); color: var(--ink); font-size: 15px; }
+.field-sm select { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--soft); color: var(--ink); font-size: 15px; }
 
 /* a vault you can open looks like something to tap: tinted, outlined in the accent colour, with an arrow */
 .vt-open { position: relative; background: color-mix(in srgb, var(--acc) 16%, var(--surf)) !important; border: 1.5px solid var(--acc) !important; padding-right: 44px !important; cursor: pointer; }
@@ -128,8 +128,10 @@ body { font-size: var(--text-body); }
 
 /* ---- dropdowns: one design everywhere (the shared Select from @wells/ui replaces the phone's own plain list) ---- */
 @keyframes ui-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
-.ui-select-trigger { width: 100%; min-height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.ui-select-trigger { width: 100%; min-height: 48px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
 .ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); }
+}
 .ui-select-trigger:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
 .ui-select-trigger:disabled { opacity: .55; cursor: default; }
 .ui-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -161,4 +163,4 @@ body { font-size: var(--text-body); }
 .tapestry-profile-edit{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;font-size:13px;}
 .tapestry-profile-form{padding-top:4px;}
 .tapestry-profile-form .field-sm{margin-top:6px;}
-.tapestry-profile-form .input{width:100%;min-height:42px;padding:0 12px;}
+.tapestry-profile-form .input{width:100%;min-height:48px;padding:0 12px;}

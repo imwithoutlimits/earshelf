@@ -123,6 +123,7 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
       ) : (
       <div className={`miniplayer wells-player-rise${readyPulse ? ' wells-accent-pulse' : ''}${s.status === 'loading' ? ' is-preparing' : ''}${s.status === 'playing' ? ' is-speaking' : ''}`} role="region" aria-label="Player">
         <span className="mini-progress" aria-hidden style={{ width: `${Math.round((s.index / Math.max(1, s.length - 1)) * 100)}%` }} />
+        {activeDoc && <DocCover doc={activeDoc} className="mini-cover" />}
         <button className="mini-main" onClick={(e) => { const title = e.currentTarget.querySelector('.mini-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('player-title', s.documentId!); withViewTransition(() => setOpen(true)); }} aria-label="Open full player">
           <span className="mini-title">{s.title}{isSample && <span className="sample-badge">SAMPLE</span>}</span>
           <span className="mini-sub wells-tabular">{s.status === 'loading' ? 'Preparing audio…' : s.sectionTitle || (s.status === 'error' ? s.error : formatDuration(s.remainingSeconds) + ' left')}</span>

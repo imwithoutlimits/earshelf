@@ -9,16 +9,20 @@ import { usePlan } from '../hooks';
 import { useCapabilities } from '../serverVoice';
 import { askLibrary, searchMeaning, type LibraryAnswer, type MeaningHit } from '../semantic';
 import { UpgradeNote } from '../components/UpgradeNote';
+import { MicInput } from '../components/VoiceCommand';
 import { ApiError } from '../api';
 
-export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: string) => void; onBack: () => void }) {
+/** A question asked by voice elsewhere in the app: pre-fills this screen and runs once. The nonce keeps repeated asks alive. */
+export interface SearchSeed { query: string; mode: 'words' | 'meaning' | 'ask'; nonce: number }
+
+export function Search({ onOpen, onBack, seed }: { onOpen: (docId: string, blockId?: string) => void; onBack: () => void; seed?: SearchSeed | null }) {
   const user = useUser();
   const plan = usePlan();
   const caps = useCapabilities(!!user);
   const docs = useLiveQuery(() => db.docs.filter((doc) => !doc.ephemeral).toArray(), [], []);
   const progress = useLiveQuery(() => db.progress.toArray(), [], []);
-  const [q, setQ] = useState('');
-  const [mode, setMode] = useState<'words' | 'meaning' | 'ask'>('words');
+  const [q, setQ] = useState(seed?.query ?? '');
+  const [mode, setMode] = useState<'words' | 'meaning' | 'ask'>(seed?.mode ?? 'words');
   const byMeaning = mode === 'meaning';
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   const [asking, setAsking] = useState(false);
@@ -63,8 +67,8 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
   }, [q, byMeaning]);
 
   const titles = new Map(docs.map((d) => [d.id, d.title]));
-  const ask = async () => {
-    const question = q.trim();
+  const ask = async (questionText?: string) => {
+    const question = (questionText ?? q).trim();
     if (question.length < 3 || asking) return;
     setAsking(true); setAskError(null); setAnswer(null);
     try { setAnswer(await askLibrary(question)); }
@@ -72,6 +76,16 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
       setAskError(e instanceof ApiError ? (e.code === 'upgrade_required' ? 'Talking to your whole library is included with Pro.' : e.code === 'limit_reached' ? 'You have used this month\'s AI questions. They renew next month.' : e.code === 'ai_unavailable' || e.code === 'embeddings_unavailable' ? 'Asking questions is not switched on for this server yet.' : e.message) : 'Could not reach the server. Check your connection and try again.');
     } finally { setAsking(false); }
   };
+  // A spoken question arrives as a seed: fill the field, pick the mode (downgraded to what this account can use), and run it once.
+  useEffect(() => {
+    if (!seed) return;
+    setQ(seed.query);
+    const wanted = seed.mode === 'ask' && !canAsk ? (canMeaning ? 'meaning' : 'words') : seed.mode;
+    setMode(wanted);
+    if (wanted === 'ask') void ask(seed.query);
+    else if (wanted === 'meaning') setQ(seed.query); // the meaning effect above runs on its own
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed?.nonce]);
   const grouped = useMemo(() => {
     const m = new Map<string, MeaningHit[]>();
     (hits ?? []).forEach((h) => m.set(h.documentId, [...(m.get(h.documentId) ?? []), h]));
@@ -84,6 +98,7 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
       <div className="search-box">
         <SearchIcon size={20} aria-hidden />
         <input className="text-input" type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'ask' ? 'Ask a question about what you have saved' : byMeaning ? 'Describe what you are looking for' : 'Search titles and text across your library'} aria-label="Search your library" />
+        <MicInput onText={(t) => setQ((cur) => (cur ? `${cur} ${t}` : t))} label="Search your library by voice" />
       </div>
       {(canMeaning || canAsk) && (
         <div className="seg search-modes" role="group" aria-label="How to search">

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
-import { Activity as ActivityIcon, Library as LibraryIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
+import { Activity as ActivityIcon, Library as LibraryIcon, Mic as MicIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
@@ -16,22 +16,27 @@ import { QueueChoiceSheet } from './components/QueueChoiceSheet';
 import { RecapSheet } from './components/RecapSheet';
 import { installRecap, useRecapOffer } from './recap';
 import { activeItems, currentItem } from '@wells/core';
-import { installQueueAdvance, setQueueStarter, useQueue, useQueueNotice } from './queue';
+import { installQueueAdvance, queueBuild, queueStart, setQueueStarter, useQueue, useQueueNotice } from './queue';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
-import { Review } from './views/Review';
 import { PlayerBar } from './components/PlayerBar';
 import { ImportSheet } from './components/ImportSheet';
-import { Home } from './views/Home';
-import { Wells } from './views/Wells';
-import { Search } from './views/Search';
-import { Activity } from './views/Activity';
-import { Settings } from './views/Settings';
-import { Reader } from './views/Reader';
-import { ResearchWorkspace, type ResearchTab } from './views/ResearchWorkspace';
+import { VoiceCommandSheet, type VoiceActions } from './components/VoiceCommand';
+import { ensureReadingFonts } from './fonts';
+
+// Full screens load only when they are first shown, so the app opens with the shell and the Library instead of every view at once.
+const Home = lazy(() => import('./views/Home').then((m) => ({ default: m.Home })));
+const Wells = lazy(() => import('./views/Wells').then((m) => ({ default: m.Wells })));
+const Search = lazy(() => import('./views/Search').then((m) => ({ default: m.Search })));
+const Activity = lazy(() => import('./views/Activity').then((m) => ({ default: m.Activity })));
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })));
+const Reader = lazy(() => import('./views/Reader').then((m) => ({ default: m.Reader })));
+const ResearchWorkspace = lazy(() => import('./views/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })));
+const Review = lazy(() => import('./views/Review').then((m) => ({ default: m.Review })));
+import type { ResearchTab } from './views/ResearchWorkspace';
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -41,6 +46,17 @@ const NAV: Array<{ id: View; label: string; Icon: ComponentType<{ size?: number 
   { id: 'activity', label: 'Activity', Icon: ActivityIcon },
   { id: 'settings', label: 'You', Icon: User },
 ];
+
+/** The brief stand-in while a view's code arrives. Quiet bars in the page rhythm — never a blank flash. */
+function ViewSkeleton() {
+  return (
+    <div className="view-skeleton" role="status" aria-label="Loading">
+      <span className="view-skeleton-bar" style={{ width: '58%' }} />
+      <span className="view-skeleton-bar" style={{ width: '92%' }} />
+      <span className="view-skeleton-bar" style={{ width: '78%' }} />
+    </div>
+  );
+}
 
 export default function App() {
   const { session, ready } = useSession();
@@ -53,6 +69,9 @@ export default function App() {
   const caps = useCapabilities(!!session);
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
+  // A question spoken to the app arrives here and seeds the Search screen once (nonce keeps repeat asks alive).
+  const [searchSeed, setSearchSeed] = useState<{ query: string; mode: 'words' | 'meaning' | 'ask'; nonce: number } | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const welcomeInitialized = useRef(false);
@@ -66,7 +85,7 @@ export default function App() {
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
-  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string } | null>(null);
+  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string; prompt?: string } | null>(null);
   const [researchReturnView, setResearchReturnView] = useState<View>('home');
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
@@ -80,7 +99,10 @@ export default function App() {
   useEffect(() => { installServerVoice(); }, []);
   useRateSync(); // the saved listening speed is the player's speed, from the first moment and across devices
   // Counts the time spent listening, for the streak on the Activity screen.
-  useEffect(() => startListeningMeter(), []);
+  useEffect(() => { startListeningMeter(); }, []);
+
+  // The reader's Literata face loads when a book opens (and after the first paint, whichever comes first).
+  useEffect(() => { if (reader) void ensureReadingFonts(); }, [reader?.docId]);
 
   useEffect(() => {
     if (!session) return;
@@ -185,7 +207,17 @@ export default function App() {
   useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
   useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
-  const openResearch = (tab: ResearchTab = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
+  const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt }); });
+  const openSearchWith = (query: string, mode: 'words' | 'meaning' | 'ask') => { setSearchSeed({ query, mode, nonce: Date.now() }); setSearching(true); };
+  // The voice sheet's verbs: everything a spoken request can do, as plain app actions.
+  const voice: VoiceActions = {
+    onOpenBook: (docId: string, blockId?: string) => { setVoiceOpen(false); open(docId, blockId); },
+    onPlayBook: (docId: string) => { setVoiceOpen(false); requestStart(docId); },
+    onPlayQueue: () => { setVoiceOpen(false); void queueStart(); },
+    onPlayWell: (wellId: string) => { setVoiceOpen(false); void queueBuild({ mode: 'well', wellId, replace: true }).then((n) => { if (n > 0) void queueStart(); }); },
+    onResearch: (topic: string) => { setVoiceOpen(false); openResearch('web', undefined, topic); },
+    onSearch: (query: string, mode: 'words' | 'meaning' | 'ask') => { setVoiceOpen(false); openSearchWith(query, mode); },
+  };
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
@@ -207,9 +239,12 @@ export default function App() {
         <header className="app-topbar">
           <span className="app-wordmark">earshelf</span>
           <div className="app-topbar-actions">
-            {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
-              <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
-              <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
+            {view !== 'settings' && !reader && !researchWorkspace && !reviewing && !searching && <>
+              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Speak to your library"><MicIcon size={23} /></button>
+              {view === 'home' && <>
+                <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
+                <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
+              </>}
             </>}
             {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}
           </div>
@@ -223,7 +258,8 @@ export default function App() {
             <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
           </div>
         )}
-        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+        <Suspense fallback={<ViewSkeleton />}>
+        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search seed={searchSeed} onOpen={(d, b) => { open(d, b); }} onBack={() => { setSearching(false); setSearchSeed(null); }} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
             {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
@@ -231,12 +267,14 @@ export default function App() {
             {view === 'settings' && <Settings />}
           </>
         )}
+        </Suspense>
       </main>
 
       <SoundscapeHost />
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
+      {voiceOpen && <VoiceCommandSheet onClose={() => setVoiceOpen(false)} actions={voice} />}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}
       <PlayerBar reading={!!reader} open={fullPlayer} onOpenChange={setFullPlayer} onOpenReader={(docId) => open(docId)} />
 
