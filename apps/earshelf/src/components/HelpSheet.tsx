@@ -56,7 +56,8 @@ export function HelpSheet({ docId, initial, onClose, onJump }: { docId: string; 
     reset(); setBusy(id);
     try {
       await ensureDocumentSynced(doc.id);
-      const ask = async (title: string, q: string) => ({ title, data: await apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question: q }) });
+      // The chosen section travels with the question (spec §4.2): the server restricts retrieval to that section.
+      const ask = async (title: string, q: string) => ({ title, data: await apiPost<Answer>('/v1/ai/ask', { documentId: doc.id, question: q, ...(section ? { sectionId: section } : {}) }) });
       const task = async () => {
         if (id === 'explain') return { type: 'answer' as const, value: await ask('In plain language', `Explain ${scopeText} in simple, plain language for someone new to it.`) };
         if (id === 'keypoints') return { type: 'answer' as const, value: await ask('Key takeaways', `What are the most important takeaways from ${scopeText}? Give a short list.`) };

@@ -195,6 +195,8 @@ const t = config.tts;
 const kokoroBase = t.kokoroHostPort ? `http://${t.kokoroHostPort}/v1` : '';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const dgCfg = (t as any).deepgram ?? {};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const zaiCfg = (t as any).zai ?? {};
 const ALL: TtsEngine[] = [
   makeOpenAiLike({ id: 'kokoro', label: 'Kokoro (free open voices)', base: kokoroBase, model: 'kokoro', format: 'pcm', voices: ['af_heart', 'af_bella', 'af_nicole', 'am_michael', 'am_fenrir', 'bf_emma', 'bm_george'], discoverVoices: true, sampleRate: t.sampleRate, commercialUseAllowed: true }),
   makeElevenLabs(t.eleven),
@@ -206,14 +208,22 @@ const ALL: TtsEngine[] = [
     sampleRate: t.sampleRate,
   }),
   makeOpenAiLike({ id: 'openai-compatible', label: 'Natural voice (server)', base: t.openaiBase, key: t.openaiKey, model: t.openaiModel, format: t.openaiFormat, voices: t.openaiVoices, sampleRate: t.sampleRate, commercialUseAllowed: true }),
+  // Z.ai's open-source voice model (GLM-TTS / GLM-4-Voice) behind an OpenAI-style server. The engine shape
+  // (chunked synthesis, pcm/mp3/wav decode) is the shared one, so it satisfies the same streaming contract
+  // as the other engines. It only exists when ZAI_TTS_BASE_URL is set (available() = !!base), so nothing
+  // changes for deployments that have not turned it on.
+  makeOpenAiLike({ id: 'zai-glm-voice', label: zaiCfg.label || 'Z.ai open voice (GLM)', base: zaiCfg.base, key: zaiCfg.key, model: zaiCfg.model, format: zaiCfg.format || 'mp3', voices: zaiCfg.voices || ['default'], sampleRate: t.sampleRate, commercialUseAllowed: true }),
   edge,
 ];
 
 // Extra open-source engines (Qwen3-TTS, Chatterbox, Pocket TTS ... behind an OpenAI-style server), each its own choice in the Engine list.
 const poolEngines: TtsEngine[] = t.pool.map((p) => ({ ...makeOpenAiLike({ id: p.id, label: p.label, base: p.base, key: p.key, model: p.model, format: p.format, voices: p.voices, discoverVoices: p.voices.length === 0, sampleRate: p.sampleRate, commercialUseAllowed: true }), concurrency: p.concurrency }));
+const zaiEngine = ALL.find((e) => e.id === 'zai-glm-voice') as TtsEngine;
 const kokoroEngine = ALL[0];
 const poolMembers: PoolMember[] = [
   { id: 'kokoro', label: 'Kokoro', engine: kokoroEngine, female: 'af_heart', male: 'am_michael' },
+  // The Z.ai GLM voice joins the Auto rotation beside Kokoro and the other open engines.
+  ...(zaiEngine.available() ? [{ id: 'zai', label: 'Z.ai GLM', engine: zaiEngine, female: zaiCfg.female || zaiCfg.voices?.[0] || 'default', male: zaiCfg.male || zaiCfg.female || zaiCfg.voices?.[0] || 'default' }] : []),
   ...t.pool.map((p, i) => ({ id: p.id, label: p.label, engine: poolEngines[i], female: p.female || p.voices[0] || '', male: p.male || p.voices[1] || p.voices[0] || '' })),
 ].filter((m) => m.female);
 /** "Auto" only appears when there are at least two engines to choose between. */

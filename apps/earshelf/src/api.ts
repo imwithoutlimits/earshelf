@@ -81,11 +81,15 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
     : await res.text().catch(() => null);
 
   if (!res.ok) {
-    const msg =
-      (data && typeof data === "object" && (data.error || data.message)) ||
-      (typeof data === "string" && data) ||
-      `Request failed (${res.status}) for ${path}`;
-    const errCode = (data && typeof data === "object" && data.code) || undefined;
+    // Prefer the human sentence the server sends ("Sign in to use this.") over the machine code
+    // ("unauthorized", "not_found") — raw codes were surfacing in the UI as the whole error text.
+    const code = data && typeof data === "object" && typeof data.error === "string" ? data.error : undefined;
+    const message = data && typeof data === "object" && typeof data.message === "string" && data.message ? data.message : undefined;
+    const msg = message
+      || (code && !/^[a-z0-9_]+$/.test(code) ? code : undefined) // an error field that is already a sentence, not a snake_case code
+      || (typeof data === "string" && data)
+      || `Request failed (${res.status}) for ${path}`;
+    const errCode = (data && typeof data === "object" && data.code) || code || undefined;
     throw new ApiError(msg, res.status, data, errCode);
   }
 
@@ -201,6 +205,17 @@ export const planStoreClient = {
 
 export async function signOutUser() {
   await forceSignOut(authClient, "earshelf");
+}
+
+/** True when this device holds a live Better Auth session. Server features (research, AI answers,
+ *  natural voices) are account features, so views use this to show a friendly sign-in note instead
+ *  of firing a request that can only come back "unauthorized". */
+export async function isSignedIn(): Promise<boolean> {
+  try {
+    return !!(await getAuthBearerToken(authClient));
+  } catch {
+    return false;
+  }
 }
 
 export const earshelfApi = {

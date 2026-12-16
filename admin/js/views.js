@@ -5,7 +5,7 @@ import { cap, clear, csvCell, dateShort, dateTime, download, flag, h, icon, mone
 export const NAV = [
   { id: 'overview', label: 'Overview', icon: 'home' }, { id: 'users', label: 'People', icon: 'users' }, { id: 'revenue', label: 'Revenue', icon: 'money' },
   { id: 'features', label: 'Features', icon: 'bolt' }, { id: 'audience', label: 'Audience', icon: 'globe' }, { id: 'renewals', label: 'Renewals', icon: 'bell' },
-  { id: 'usage', label: 'Usage & limits', icon: 'gauge' }, { id: 'team', label: 'Team', icon: 'team' },
+  { id: 'usage', label: 'Usage & limits', icon: 'gauge' }, { id: 'journeys', label: 'Journeys', icon: 'route' }, { id: 'team', label: 'Team', icon: 'team' },
 ];
 const APP_NAME = { earshelf: 'Earshelf', tapestry: 'Tapestry' };
 let RANGE = Number(sessionStorage.getItem('wells-admin-range')) || 30;
@@ -282,4 +282,71 @@ async function team({ api, me, refresh }) {
     card('Recent activity', t.audit.length ? table([{ head: 'When', cell: (a) => dateTime(a.created_at) }, { head: 'Who', cell: (a) => a.actor }, { head: 'What', cell: (a) => ACTIONS[a.action] ?? a.action }, { head: 'Details', cell: detail }], t.audit) : h('div', { class: 'empty' }, 'Nothing yet.')));
 }
 
-export const VIEWS = { overview, users, revenue, features, audience: audienceView, renewals, usage, team };
+// ---------- journeys (Tapestry): the human editorial path ----------
+// Drafts from the package and the store, each with its content checks. Edit → save → approve. Nothing is
+// auto-published: "Approve & release" records this account as the reviewer and refuses while checks fail.
+async function journeys({ app, api, refresh }) {
+  if (app !== 'tapestry') return h('div', { class: 'stack' }, head('Journeys', 'Journeys are part of Tapestry.'), card('Switch apps', h('p', { class: 'mut' }, 'Choose Tapestry in the app switcher at the top to review and release Scripture journeys.')));
+  const r = await api('tapestry/journeys');
+  const chip = { package: ['', 'Package draft'], draft: ['warn', 'Draft'], review: ['acc', 'In review'], published: ['ok', 'Published'], retired: ['bad', 'Retired'] };
+  const editJourney = (j) => openOverlay((box, close) => {
+    const title = h('input', { value: j.title, 'aria-label': 'Journey title' });
+    const desc = h('textarea', { rows: 2, 'aria-label': 'Short description' }, j.shortDescription);
+    const daysWrap = h('div', { class: 'stack' });
+    const dayFields = (d) => {
+      const titleInput = h('input', { value: d.title, 'aria-label': `Day ${d.dayNumber} title` });
+      const refs = h('textarea', { rows: 2, 'aria-label': `Day ${d.dayNumber} passages, one reference per line` }, d.passageRefs.join('\n'));
+      const prompts = h('textarea', { rows: 2, 'aria-label': `Day ${d.dayNumber} reflection prompts, one per line` }, d.reflectionPrompts.join('\n'));
+      const prayer = h('textarea', { rows: 1, 'aria-label': `Day ${d.dayNumber} prayer prompt` }, d.prayerPrompt ?? '');
+      const memo = h('input', { value: d.memorizationRef ?? '', 'aria-label': `Day ${d.dayNumber} memorization verse` });
+      const minutes = h('input', { type: 'number', min: '1', max: '30', value: String(d.estimatedMinutes), 'aria-label': `Day ${d.dayNumber} minutes` });
+      daysWrap.append(h('details', { class: 'stack', style: { borderTop: '1px solid var(--border)', paddingTop: '8px' } }, h('summary', { class: 'b' }, `Day ${d.dayNumber}: ${d.title}`),
+        h('label', { class: 'field' }, h('span', {}, 'Day title'), titleInput),
+        h('label', { class: 'field' }, h('span', {}, 'Passages (one reference per line, e.g. JHN.14.27)'), refs),
+        h('label', { class: 'field' }, h('span', {}, 'Reflection prompts (one per line)'), prompts),
+        h('label', { class: 'field' }, h('span', {}, 'Prayer prompt'), prayer),
+        h('div', { class: 'grid g2' }, h('label', { class: 'field' }, h('span', {}, 'Memorization verse (optional)'), memo), h('label', { class: 'field' }, h('span', {}, 'Minutes'), minutes))));
+      return { dayNumber: d.dayNumber, titleInput, refs, prompts, prayer, memo, minutes };
+    };
+    const collected = j.days.map(dayFields);
+    const err = h('p', { class: 'error', role: 'alert' });
+    const readBack = () => ({
+      id: j.id,
+      title: title.value,
+      shortDescription: desc.value,
+      days: collected.map((f) => ({
+        dayNumber: f.dayNumber,
+        title: f.titleInput.value.trim(),
+        passageRefs: f.refs.value.split('\n').map((x) => x.trim()).filter(Boolean),
+        reflectionPrompts: f.prompts.value.split('\n').map((x) => x.trim()).filter(Boolean),
+        prayerPrompt: f.prayer.value.trim() || undefined,
+        memorizationRef: f.memo.value.trim() || undefined,
+        estimatedMinutes: Math.max(1, Math.min(30, Number(f.minutes.value) || 6)),
+      })),
+    });
+    const save = async () => {
+      err.textContent = '';
+      try { await api('tapestry/journeys', { method: 'POST', body: { edit: readBack() } }); toast('Draft saved'); close(); refresh(); }
+      catch (e) { err.textContent = e.message; }
+    };
+    clear(box).append(h('div', { class: 'stack' }, h('h2', {}, `Edit “${j.title}”`),
+      h('p', { class: 'sm mut', style: { margin: 0 } }, 'Passages must be real references (checked when you save). Changing the days bumps the content version, so anyone part-way through keeps the version they started.'),
+      h('label', { class: 'field' }, h('span', {}, 'Title'), title), h('label', { class: 'field' }, h('span', {}, 'Short description'), desc),
+      h('div', { class: 'stack' }, h('div', { class: 'b' }, 'Days'), daysWrap),
+      err, h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, 'Save draft'))));
+  });
+  const act = (j, path, word) => async () => { try { await api(`tapestry/journeys/${path}`, { method: 'POST', body: { id: j.id } }); toast(word); refresh(); } catch (e) { toast(e.message); } };
+  return h('div', { class: 'stack' },
+    head('Journeys', 'Tapestry only. Edit a draft journey, then approve it: only approved journeys are visible to people. Approving records you as the reviewer and refuses while any content check fails.'),
+    r.journeys.map((j) => card(`${j.title} · ${j.durationDays} days · v${j.contentVersion}`,
+      h('div', { class: 'stack sm' },
+        h('div', { class: 'row' }, h('span', { class: `chip ${(chip[j.storeStatus] ?? chip.package)[0]}` }, (chip[j.storeStatus] ?? chip.package)[1]), j.reviewedBy ? h('span', { class: 'mut' }, `Reviewed by ${j.reviewedBy}`) : null),
+        h('p', { class: 'mut', style: { margin: 0 } }, j.shortDescription),
+        j.problems.length ? h('div', { class: 'note warn' }, h('b', {}, 'Content checks: '), j.problems.join('; ')) : h('div', { class: 'note' }, 'All content checks pass.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn sm', onclick: () => editJourney(j) }, 'Edit draft'),
+          j.storeStatus !== 'published' ? h('button', { class: 'btn primary sm', onclick: act(j, 'publish', 'Approved and released') }, 'Approve & release') : null,
+          j.storeStatus !== 'retired' ? h('button', { class: 'btn danger sm', onclick: act(j, 'retire', 'Retired') }, 'Retire') : null)))));
+}
+
+export const VIEWS = { overview, users, revenue, features, audience: audienceView, renewals, usage, journeys, team };

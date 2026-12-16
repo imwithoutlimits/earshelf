@@ -1,0 +1,106 @@
+{
+  "journeys": [
+    {
+      "id": "peace-in-anxious-seasons",
+      "slug": "peace-in-anxious-seasons",
+      "title": "7 Days of Peace in Anxious Seasons",
+      "shortDescription": "Seven short steps through passages about worry, rest and trust.",
+      "theme": "peace",
+      "kind": "journey",
+      "durationDays": 7,
+      "estimatedMinutesPerDay": 6,
+      "difficulty": "gentle",
+      "audience": "individual",
+      "contentVersion": 1,
+      "status": "published",
+      "editorialNote": "Draft written for the owner to review.",
+      "reviewedBy": "demo@example.com",
+      "days": [
+        {
+          "dayNumber": 1,
+          "title": "Day 1",
+          "passageRefs": [
+            "JHN.14.27"
+          ],
+          "reflectionPrompts": [
+            "What stands out?"
+          ],
+          "estimatedMinutes": 6
+        },
+        {
+          "dayNumber": 2,
+          "title": "Day 2",
+          "passageRefs": [
+            "JHN.14.27"
+          ],
+          "reflectionPrompts": [
+            "What stands out?"
+          ],
+          "estimatedMinutes": 6
+        },
+        {
+          "dayNumber": 3,
+          "title": "Day 3",
+          "passageRefs": [
+            "JHN.14.27"
+          ],
+          "reflectionPrompts": [
+            "What stands out?"
+          ],
+          "estimatedMinutes": 6
+        }
+      ]
+    },
+    {
+      "id": "hope-in-difficult-seasons",
+      "slug": "hope-in-difficult-seasons",
+      "title": "7 Days of Hope in Difficult Seasons",
+      "shortDescription": "Passages that hold honest weariness next to hope.",
+      "theme": "hope",
+      "kind": "journey",
+      "durationDays": 7,
+      "estimatedMinutesPerDay": 6,
+      "difficulty": "gentle",
+      "audience": "individual",
+      "contentVersion": 1,
+      "status": "draft",
+      "editorialNote": "Draft written for the owner to review.",
+      "reviewedBy": null,
+      "days": [
+        {
+          "dayNumber": 1,
+          "title": "Day 1",
+          "passageRefs": [
+            "ROM.15.13"
+          ],
+          "reflectionPrompts": [
+            "What are you hoping for?"
+          ],
+          "estimatedMinutes": 5
+        },
+        {
+          "dayNumber": 2,
+          "title": "Day 2",
+          "passageRefs": [
+            "ROM.15.13"
+          ],
+          "reflectionPrompts": [
+            "What are you hoping for?"
+          ],
+          "estimatedMinutes": 5
+        },
+        {
+          "dayNumber": 3,
+          "title": "Day 3",
+          "passageRefs": [
+            "ROM.15.13"
+          ],
+          "reflectionPrompts": [
+            "What are you hoping for?"
+          ],
+          "estimatedMinutes": 5
+        }
+      ]
+    }
+  ]
+}

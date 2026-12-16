@@ -12,7 +12,7 @@ const KINDS: Array<[string, string]> = [
   ['30s', '30-second overview'], ['2min', '2-minute summary'], ['5min', '5-minute summary'], ['10min', '10-minute briefing'], ['executive', 'Executive summary'], ['beginner', 'Beginner explanation'],
   ['key-arguments', 'Key arguments'], ['action-items', 'Action items'], ['definitions', 'Definitions'], ['statistics', 'Statistics'], ['quotes', 'Notable quotes'], ['dates-names', 'Dates and names'],
 ];
-interface Summary { label: string; text: string; items: string[]; sources: Array<{ sectionId: string; title: string }> }
+interface Summary { label: string; text: string; items: string[]; sources: Array<{ sectionId: string; title: string }>; note?: string }
 interface Answer { found: boolean; answer: string; citations: Array<{ passage: string; sectionId: string; sectionTitle: string; blockId: string; snippet: string }> }
 interface Question { type: 'mcq' | 'tf' | 'fill'; question: string; options?: string[]; answer: string | number | boolean; explanation: string; blockId: string }
 interface Card { front: string; back: string; blockId: string }
@@ -89,6 +89,7 @@ export function AiPanel({ doc, onJump }: { doc: DocRecord; onJump: (blockId: str
           {summary && (
             <div className="ai-result">
               <h3>{summary.label}</h3>
+              {summary.note && <p className="hint" role="status">{summary.note}</p>}
               {summary.text && <p className="reading">{summary.text}</p>}
               {summary.items.length > 0 && <ul className="reading">{summary.items.map((i, n) => <li key={n}>{i}</li>)}</ul>}
               {summary.sources.length > 0 && <p className="hint">From: {summary.sources.map((s) => <button key={s.sectionId} className="link-btn inline" onClick={() => jumpSection(s.sectionId)}>{s.title}</button>)}</p>}

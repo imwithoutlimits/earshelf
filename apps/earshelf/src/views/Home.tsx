@@ -23,8 +23,8 @@ import { useUser } from '../auth';
 // These two arrive in their own chunks so the first paint of the library does not carry the research UI or the review deck.
 const DueCard = lazy(() => import('./Review').then((m) => ({ default: m.DueCard })));
 const ResearchHomeSection = lazy(() => import('./ResearchWorkspace').then((m) => ({ default: m.ResearchHomeSection })));
-/** A quiet card-shaped placeholder while a lazily loaded section arrives. */
-function SectionLoading() { return <div className="view-loading" role="status" aria-label="Loading" />; }
+/** A quiet card-shaped placeholder while a lazily loaded section arrives. It reserves its slot's height, so nothing jumps. */
+function SectionLoading({ tall }: { tall?: boolean }) { return <div className={`view-loading section-loading${tall ? ' tall' : ''}`} role="status" aria-label="Loading" />; }
 
 
 export function useLibrary() {
@@ -59,7 +59,8 @@ export function useLibraryFeed(pageSize = LIBRARY_PAGE) {
   return { items, total, hasMore, loadMore: () => setPages((p) => p + 1) };
 }
 
-/** The book to resume: asked of the small progress table first, so it is found without loading the whole library. */
+/** The book to resume: asked of the small progress table first, so it is found without loading the whole library.
+ *  `null` while the query is still answering (the hero keeps its placeholder), `undefined` when answered with nothing to resume. */
 export function useResume() {
   return useLiveQuery(async () => {
     const candidates = await db.progress.filter((p) => !p.completed && p.index > 0).toArray();
@@ -70,7 +71,23 @@ export function useResume() {
     return docs
       .map((d) => ({ doc: d, progress: pm.get(d.id)! }))
       .sort((a, b) => (b.doc.lastPlayedAt ?? b.doc.createdAt) - (a.doc.lastPlayedAt ?? a.doc.createdAt))[0];
-  }, [], undefined);
+  }, [], null);
+}
+
+/** A quiet placeholder in the hero's shape. It is shown while the resume query answers, so the space the hero will
+ *  occupy is reserved from the first frame and the section never pops in late (spec §6.1: calm entry). */
+function HeroSkeleton() {
+  return <section className="hero hero-skeleton" aria-hidden="true">
+    <span className="hero-skeleton-cover" />
+    <div className="hero-body">
+      <span className="hero-skeleton-line w-30" />
+      <span className="hero-skeleton-line w-80" />
+      <span className="hero-skeleton-line w-60" />
+      <span className="hero-skeleton-segs">{Array.from({ length: 8 }, (_, i) => <span key={i} />)}</span>
+      <span className="hero-skeleton-line w-40" />
+      <span className="hero-skeleton-actions"><span className="hero-skeleton-pill" /><span className="hero-skeleton-line w-20" /></span>
+    </div>
+  </section>;
 }
 
 export function progressFraction(d: DocRecord, p?: { index: number; total: number; completed: boolean }): number {
@@ -223,6 +240,9 @@ const minutesLeft = (sec: number) => Math.max(1, Math.round(sec / 60));
 const leftWords = (sec: number) => { const tm = minutesLeft(sec); return tm >= 60 ? `${Math.floor(tm / 60)} h ${pad2(tm % 60)} min` : `${tm} min`; };
 const typeKey = (t: DocRecord['sourceType']) => (t === 'pdf' || t === 'docx' || t === 'epub' ? t : 'other');
 const typeLabel = (t: DocRecord['sourceType']) => ({ pdf: 'PDF', docx: 'DOCX', epub: 'EPUB', md: 'Notes', txt: 'Text', html: 'Page', image: 'Scan', url: 'Article', paste: 'Pasted' }[t]);
+// The library's entrance animation plays once per app session, not on every return to the Home tab
+// (spec §6.1: only intentional motion; re-running stagger animations on each tab switch reads as jumpiness).
+let libraryEntrancePlayed = false;
 
 /** The short line under a cover or in a row: how long it is, how much is left, or that it is finished. */
 function status(doc: DocRecord, progress: LibItem['progress']): string {
@@ -278,7 +298,8 @@ function Row({ item, onOpen, onMenu, pick }: { item: LibItem; onOpen: () => void
     <li className={`list-row type-${typeKey(doc.sourceType)}${pick.selected ? ' selected' : ''}`}>
       <button className="list-open" onClick={(e) => { const title = e.currentTarget.querySelector('.list-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onOpen(); }} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
         {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
-        <span className="list-bar" aria-hidden />
+        {/* The small 48px cover the design inventory gives every list row. */}
+        <span className="list-cover" aria-hidden><DocCover doc={doc} /></span>
         <span className="list-text">
           <span className="list-title">{doc.title}</span>
           <span className="list-sub">{[typeLabel(doc.sourceType), sub].filter(Boolean).join(' · ')}</span>
@@ -341,10 +362,10 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
   const tags = useMemo(() => tagCounts(lib.map((l) => l.doc)), [lib]);
   const activeTag = canTags && tagFilter && tags.some((t) => t.tag === tagFilter) ? tagFilter : null; // a tag nobody uses any more clears itself
   const shown = activeTag ? lib.filter((l) => l.doc.tags.includes(activeTag)) : lib;
-  // Animate the populated library only on its first mount, not on play/pause or layout changes.
-  const libraryEntrancePlayed = useRef(false);
-  const animateLibrary = shown.length > 0 && !libraryEntrancePlayed.current;
-  useEffect(() => { if (shown.length > 0) libraryEntrancePlayed.current = true; }, [shown.length]);
+  // Animate the populated library only on the first mount of the session, not on play/pause or layout changes —
+  // and not again on every return to Home.
+  const animateLibrary = shown.length > 0 && !libraryEntrancePlayed;
+  useEffect(() => { if (shown.length > 0) libraryEntrancePlayed = true; }, [shown.length]);
   const usage = checkUsage(plan, 'documents', libraryTotal);
   const limited = usage.limit >= 0; // a negative limit means unlimited
   const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
@@ -363,7 +384,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
         <header className="home-head"><h1 className="sr-only">Library</h1></header>
       )}
 
-      {!selecting && <Suspense fallback={<SectionLoading />}><ResearchHomeSection onExplore={() => onResearch('web')} onOpenProject={(projectId) => onResearch('web', projectId)} /></Suspense>}
+      {!selecting && <Suspense fallback={<SectionLoading tall />}><ResearchHomeSection onExplore={() => onResearch('web')} onOpenProject={(projectId) => onResearch('web', projectId)} /></Suspense>}
 
       {/* total === null means the cheap count has not answered yet: neither the empty state nor the
           shelf is painted for it, so a returning library never flashes the first-run screen. */}
@@ -387,7 +408,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
       ) : (
         <>
           {readyFirstDoc && <section className="first-import-ready wells-rise-in" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
-          {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
+          {/* The hero keeps its placeholder while the resume query answers, so a returning Home never has a hole where the hero will sit. */}
+          {resume ? <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} /> : resume === null && lib.length > 0 ? <HeroSkeleton /> : null}
           <QueueCard />
           <Suspense fallback={<SectionLoading />}><DueCard onReview={onReview} /></Suspense>
           <RecoveryCard excludeId={resume?.doc.id} onContinue={onResume} />

@@ -8,8 +8,9 @@ import { Icon } from '../ui';
 import { useNav } from '../nav';
 
 export interface Hit { key: string; link?: Link; reason?: string; note?: string }
-export interface Result { kind: string; label: string; hits: Hit[]; wellName?: string; chapters?: { code: string; n: number } }
+export interface Result { kind: string; label: string; hits: Hit[]; wellName?: string; chapters?: { code: string; n: number }; /** Said whenever the result is empty or thin, so the screen always explains the next step (spec §3.1). */ explanation?: string }
 const TRY = ['Scriptures for when I feel worried', 'Passages about trusting God in uncertainty', 'Verses for strength during hard times'];
+const FALLBACKS = ['Peace when everything is uncertain', 'Courage before a hard conversation', 'Gratitude at the end of the day', 'Wisdom for a decision'];
 
 /** The same search the Search screen uses; the add-a-passage sheet inside a well reuses it. */
 export async function run(q: string): Promise<Result> {
@@ -25,10 +26,14 @@ export async function run(q: string): Promise<Result> {
   }
   // Feelings and situations: curated wells first (works offline and without AI), AI ordering when the account allows it.
   if (api.apiUrl && (await currentSession()).session) {
-    try { const r = await api.apiPost<{ source: string; label: string; items: Array<{ ref: string; link: Link; reason?: string; note?: string }>; wells: Array<{ name: string }> }>('/v1/tapestry/recommend', { query: q }); if (r.items.length) return { kind: 'discover', label: r.label, wellName: r.wells[0]?.name, hits: r.items.map((i) => ({ key: i.ref, link: i.link, reason: i.reason, note: i.note })) }; } catch { /* use the on-device version */ }
+    try { const r = await api.apiPost<{ source: string; label: string; items: Array<{ ref: string; link: Link; reason?: string; note?: string }>; wells: Array<{ name: string }>; explanation?: string; translationAvailable?: boolean }>('/v1/tapestry/recommend', { query: q });
+      const note = r.translationAvailable === false ? 'Full Bible text search needs a translation loaded on the server (the owner can add one from the admin setup). Curated wells and references still work everywhere.' : undefined;
+      if (r.items.length) return { kind: 'discover', label: r.label, wellName: r.wells[0]?.name, hits: r.items.map((i) => ({ key: i.ref, link: i.link, reason: i.reason, note: i.note })), explanation: r.explanation ?? note };
+      if (r.explanation || note) return { kind: 'none', label: '', hits: [], explanation: [r.explanation, note].filter(Boolean).join(' ') };
+    } catch { /* use the on-device version */ }
   }
   const hit = wellsForText(c.text)[0]; const w = STARTER_WELLS.find((x) => x.id === hit?.wellId);
-  if (!w) return { kind: 'none', label: '', hits: [] };
+  if (!w) return { kind: 'none', label: '', hits: [], explanation: 'Nothing matched. Try a feeling or situation ("worried about work"), a reference ("Psalm 23"), or words from a passage.' };
   return { kind: 'discover', label: 'From curated wells', wellName: w.name, hits: w.items.slice(0, 6).map((i) => ({ key: i.ref, link: i.link, note: i.note })) };
 }
 export function Search() {
@@ -61,7 +66,8 @@ export function Search() {
           <div className="label" style={{ margin: '18px 0 4px' }}>Try asking</div>{TRY.map((r) => <button key={r} className="item" style={{ fontWeight: 500, fontSize: 17 }} onClick={() => void submit(r)}>{r}</button>)}
           <div className="label" style={{ margin: '18px 0 8px' }}>Browse by topic</div><div className="pills">{TOPIC_CHIPS.map((t) => <button key={t} className="pill" onClick={() => { nav.back(); nav.go({ t: 'well', id: CHIP_TO_WELL[t] }); }}>{t}</button>)}</div></>}
         {busy && <p className="mut" role="status">Searching…</p>}
-        {res?.kind === 'none' && <p className="mut" role="status">Nothing matched. Try a feeling or situation (“worried about work”), a reference (“Psalm 23”), or words from a passage.</p>}
+        {res?.kind === 'none' && <div role="status"><p className="mut">{res.explanation ?? 'Nothing matched. Try a feeling or situation ("worried about work"), a reference ("Psalm 23"), or words from a passage.'}</p><div className="pills" style={{ marginTop: 10 }}>{FALLBACKS.map((f) => <button key={f} className="pill" onClick={() => { setQ(f); void submit(f); }}>{f}</button>)}</div></div>}
+        {res?.kind === 'discover' && res.explanation && <p className="sm mut" role="status" style={{ marginTop: 8 }}>{res.explanation}</p>}
         {res?.kind === 'book' && res.chapters && <><p className="mut">{res.label}</p><div className="pills" style={{ marginTop: 10 }}>{Array.from({ length: res.chapters.n }, (_, i) => <button key={i} className="pill" onClick={() => nav.go({ t: 'passage', key: `${res.chapters!.code}.${i + 1}` })}>{i + 1}</button>)}</div></>}
         {res && res.hits.length > 0 && <>
           <div className="sm tx" style={{ fontWeight: 500 }}>{res.label === 'Suggested by AI' ? 'Suggested by AI' : res.label}{res.wellName ? ` · ${res.wellName}` : ''}</div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw } from 'lucide-react';
-import { apiGet, apiPost } from '../api';
+import { apiGet, apiPost, isSignedIn, ApiError } from '../api';
 import { db } from '../db';
 import { syncNow } from '../sync';
 import { askLibrary, type LibraryAnswer } from '../semantic';
@@ -142,12 +142,24 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [updateInstructions, setUpdateInstructions] = useState('');
   const [showUpdate, setShowUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [showPolish, setShowPolish] = useState(false);
+  const [polishInstructions, setPolishInstructions] = useState('');
+  const [polishing, setPolishing] = useState(false);
   const savedResearchDoc = useLiveQuery(() => project?.document_id ? db.docs.get(project.document_id) : undefined, [project?.document_id]);
   const active = !!job && (job.status === 'queued' || job.status === 'running');
+  // Research lives on the person's account. A visitor (or someone whose session ended) sees a quiet sign-in
+  // note here instead of a raw "unauthorized" banner — the workspace itself stays browsable.
+  const [signedOut, setSignedOut] = useState(false);
+  const [listNote, setListNote] = useState('');
 
   const loadProjects = async () => {
-    try { const result = await apiGet<{ projects: ProjectSummary[] }>('/v1/research/projects'); setProjects(result.projects ?? []); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load your research.'); }
+    if (!(await isSignedIn())) { setSignedOut(true); setLoadingList(false); return; }
+    try { const result = await apiGet<{ projects: ProjectSummary[] }>('/v1/research/projects'); setProjects(result.projects ?? []); setSignedOut(false); setListNote(''); }
+    catch (e) {
+      // The list is a passive extra: never block the composer on it, and never show a raw error code.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setSignedOut(true);
+      else setListNote('Your research list could not be loaded just now. Starting new research still works.');
+    }
     finally { setLoadingList(false); }
   };
   useEffect(() => { void loadProjects(); }, []);
@@ -162,8 +174,16 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
         if (!alive) return;
         setProject(result.project); setJob(result.job);
         if (result.job?.id) setJobId(result.job.id);
+        setError('');
         if (['completed', 'failed', 'cancelled'].includes(result.project.status)) { if (timer !== undefined) window.clearInterval(timer); void loadProjects(); }
-      } catch (e) { if (alive) setError(e instanceof Error ? e.message : 'Could not refresh research status.'); }
+      } catch (e) {
+        if (!alive) return;
+        // A status poll failing must read like English: end of session, unknown project, or the server
+        // being briefly unavailable — not a bare code. When a loaded project is already on screen the
+        // banner is suppressed so a single network hiccup does not flash an error over live progress.
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setSignedOut(true);
+        if (!project) setError(e instanceof Error ? e.message : 'Could not refresh research status.');
+      }
     };
     void refresh();
     timer = window.setInterval(() => { if (alive) void refresh(); }, 3000);
@@ -200,17 +220,29 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     catch (e) { setError(e instanceof Error ? e.message : 'Could not retry this research.'); }
   };
   const article = project?.article ?? null;
-  useEffect(() => {
-    if (!project || !article || project.active_revision < 1) return;
-    let live = true;
-    void apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: project.id }).then(({ documentId }) => {
-      if (live) {
-        setProject((current) => current?.id === project.id ? { ...current, document_id: documentId } : current);
-        void syncNow(true);
-      }
-    }).catch((e) => { if (live) setSaveError(e instanceof Error ? e.message : 'Could not add this research article to your library.'); });
-    return () => { live = false; };
-  }, [project?.id, project?.active_revision, article?.markdown]);
+  // Review before Save (spec §5.3): a completed article is shown with its sources and evidence warnings first.
+  // Nothing enters the library until the person chooses Save to library.
+  const saveResearch = async () => {
+    const currentProject = project;
+    if (!currentProject?.article) return;
+    setSaveError('');
+    try {
+      const linked = await apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: currentProject.id });
+      setProject((current) => current?.id === currentProject.id ? { ...current, document_id: linked.documentId } : current);
+      await syncNow(true);
+    } catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not add this research article to your library.'); }
+  };
+  const polish = async () => {
+    const currentProject = project;
+    if (!currentProject?.article || !polishInstructions.trim()) return;
+    setPolishing(true); setError('');
+    try {
+      const result = await apiPost<{ revision: number; article: ResearchArticle }>('/v1/research/polish', { projectId: currentProject.id, instructions: polishInstructions });
+      setProject((current) => current?.id === currentProject.id ? { ...current, article: result.article, active_revision: result.revision, document_id: current.document_id } : current);
+      setPolishInstructions(''); setShowPolish(false);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not polish this article.'); }
+    finally { setPolishing(false); }
+  };
   const openArticleInReader = async () => {
     const currentProject = project;
     if (!currentProject) return;
@@ -263,20 +295,32 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   };
   const wordCount = useMemo(() => article?.markdown.replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim().split(/\s+/).length ?? 0, [article?.markdown]);
 
+  // Opened straight from the home card (or a spoken command): show the project is loading instead of
+  // flashing the composer landing, with a clear way back if the project cannot be reached.
+  if (projectId && !project) {
+    return <section className="page research-workspace">
+      <header className="page-head research-page-head"><button className="icon-btn" onClick={onBack} aria-label="Back"><ArrowLeft size={22} /></button><span className="research-kicker">MY RESEARCH</span></header>
+      <div className="research-progress-card"><p className="hint" role="status">Loading your research…</p>{error && <p className="research-error" role="alert">{error}</p>}</div>
+    </section>;
+  }
+
   if (projectId && project) {
     return <section className="page research-workspace">
       <header className="page-head research-page-head"><button className="icon-btn" onClick={() => { setProjectId(null); setProject(null); setJob(null); void loadProjects(); }} aria-label="Back to research workspace"><ArrowLeft size={22} /></button><span className="research-kicker">MY RESEARCH</span><span className="research-status-chip">{project.status}</span></header>
       {article ? <>
         {active && <p className="research-note" role="status">A new research run is underway. Your previous completed revision remains available until the updated article is ready.</p>}
         <div className="research-article-header"><span className="research-kicker">{project.depth.toUpperCase()} RESEARCH · {fmtDate(article.researchedAt)}</span><h1>{article.title}</h1><p className="research-deck">{article.summary}</p><div className="research-article-meta"><span><Clock3 size={15} /> {readMinutes(article.markdown)} min read</span><span><FileText size={15} /> {wordCount.toLocaleString()} words</span><span><BookOpen size={15} /> {article.sources.length} sources</span><span>Revision {project.active_revision}</span></div><div className="research-article-actions research-article-toolbar" role="toolbar" aria-label="Research article actions">
-          <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!project.document_id && !saveError}><BookOpen size={16} /> Read</button>
+          {!project.document_id ? <button className="btn primary" onClick={() => void saveResearch()} disabled={!!saveError}><BookOpen size={16} /> Save to library</button> : <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!savedResearchDoc && !!saveError}><BookOpen size={16} /> {savedResearchDoc ? 'Read' : 'Read (syncing…)'}</button>}
           <button className="btn research-secondary" onClick={() => project.document_id && onListenDocument?.(project.document_id)} disabled={!project.document_id || !onListenDocument}><Headphones size={16} /> Listen</button>
+          <button className="btn research-secondary" disabled={active} onClick={() => setShowPolish((v) => !v)}><RefreshCw size={16} /> Polish wording</button>
           <button className="btn research-secondary" onClick={() => void loadRevisions()}><History size={16} /> History</button>
           {['failed','cancelled'].includes(project.status) && <button className="btn research-secondary" onClick={() => void retry()}><RotateCw size={16} /> Retry update</button>}
           <button className="btn research-secondary" disabled={active} onClick={() => setShowUpdate((v) => !v)}><RefreshCw size={16} /> Update research</button>
         </div>
+        {!project.document_id && <p className="hint" role="status">Review the article, its sources and the evidence notes below. Nothing is added to your library until you choose “Save to library”.</p>}
+        {showPolish && <div className="research-update-panel"><label className="field">Optional: what should the polish pass focus on?<textarea className="text-input" rows={2} maxLength={1200} value={polishInstructions} onChange={(e) => setPolishInstructions(e.target.value)} placeholder="For example: tighten the introduction; make the headings more concrete." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowPolish(false)}>Cancel</button><button className="btn primary" disabled={polishing || !polishInstructions.trim()} onClick={() => void polish()}>{polishing ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Polish wording</button></div><p className="hint">Polishing only rewords the article: facts, structure and every citation stay exactly as they are. The polished version is stored as a new revision.</p></div>}
         {showUpdate && <div className="research-update-panel"><label className="field">What should this revision investigate?<textarea className="text-input" rows={3} maxLength={1200} value={updateInstructions} onChange={(e) => setUpdateInstructions(e.target.value)} placeholder="For example: Include developments published since the previous research, verify whether the key statistics have changed, and add any new policy announcements." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowUpdate(false)}>Cancel</button><button className="btn primary" disabled={updating || updateInstructions.trim().length < 5} onClick={() => void updateResearch()}>{updating ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Create new revision</button></div><p className="hint">The previous article remains preserved. This update creates a new revision rather than overwriting your research history.</p></div>}
-        <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>
+        {project.document_id && <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>}
         {saveError && <p className="research-error" role="alert">{saveError}</p>}</div>
         {article.caveats.length > 0 && <aside className="research-caveats"><strong>Scope & evidence notes</strong><ul>{article.caveats.map((item, i) => <li key={i}>{item}</li>)}</ul></aside>}
         <ArticleBody article={article} onSource={setSource} />
@@ -293,6 +337,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     <header className="page-head"><button className="icon-btn" onClick={onBack} aria-label="Back to Wells"><ArrowLeft size={22} /></button><h1>Wells</h1></header>
     <div className="research-workspace-intro"><span className="research-kicker">A QUIET PLACE TO INVESTIGATE</span><h2>Discover. Understand. Retain.</h2><p>Research new questions on the web, or find what your own library already knows.</p></div>
     <div className="research-tabs" role="tablist" aria-label="Wells capabilities"><button role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'active' : ''} onClick={() => setTab('web')}><Search size={17} /> Research the web</button><button role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}><BookOpen size={17} /> Ask your library</button><button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'active' : ''} onClick={() => setTab('explore')}><Compass size={17} /> Explore a topic</button><button role="tab" aria-selected={tab === 'projects'} className={tab === 'projects' ? 'active' : ''} onClick={() => setTab('projects')}><History size={17} /> My research</button></div>
+    {signedOut && <div className="research-signin-note" role="note"><strong>Research is part of your EarShelf account.</strong><p>Sign in from the You tab, then come back here to start, keep and revisit research projects. Books you have already downloaded keep working offline either way.</p></div>}
     {tab === 'web' ? <>
       <section className="research-start-card"><div className="research-card-heading"><span className="research-icon"><Sparkles size={20} /></span><div><h2>Start with a question</h2><p>Give EarShelf a topic to investigate. Natural language is enough.</p></div></div>
         {!showComposer ? <button className="btn primary wide" onClick={() => setShowComposer(true)}>Start a research project <ChevronRight size={17} /></button> : <div className="research-composer">
@@ -304,7 +349,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
           <button className="link-btn" onClick={() => { setShowComposer(false); setBrief(null); }}>Close composer</button>
         </div>}
       </section>
-    </> : tab === 'library' ? <section className="research-library-card"><div className="research-card-heading"><span className="research-icon"><BookOpen size={20} /></span><div><h2>Ask your library</h2><p>Answers are grounded in your imported documents, with links to the passages they come from.</p></div></div><label className="field">What would you like to find out?<textarea className="text-input research-prompt" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What do my books say about discipline? Compare these authors' views on leadership…" rows={3} maxLength={400} /></label><button className="btn primary wide" disabled={asking || question.trim().length < 3} onClick={() => void ask()}>{asking ? <LoaderCircle size={16} className="research-spin" /> : <Search size={16} />} {asking ? 'Searching your library' : 'Ask your library'}</button>{answer && <div className="research-library-answer"><span className="research-kicker">{answer.found ? 'FROM YOUR LIBRARY' : 'NO MATCH FOUND'}</span><p>{answer.answer}</p>{answer.citations.map((citation, i) => <div className="research-library-citation" key={`${citation.documentId}-${citation.blockId}-${i}`}><strong>{citation.documentTitle}</strong><small>{citation.sectionTitle || 'Document passage'}</small><blockquote>{citation.snippet}</blockquote></div>)}</div>}</section> : tab === 'explore' ? <section className="research-explore-card"><div className="research-card-heading"><span className="research-icon"><Compass size={20} /></span><div><h2>Explore a topic</h2><p>Start with a subject, then discover important questions, related fields, perspectives and useful reading directions.</p></div></div><label className="field">What are you curious about?<input className="text-input" value={exploreTopic} onChange={(e) => setExploreTopic(e.target.value)} maxLength={300} placeholder="Consciousness, battery technology, African education…" /></label><button className="btn primary wide" disabled={exploring || exploreTopic.trim().length < 2} onClick={() => void runExplore()}>{exploring ? <LoaderCircle size={16} className="research-spin" /> : <Compass size={16} />} Explore topic</button>{exploration && <div className="research-topic-map"><span className="research-kicker">TOPIC MAP</span><h2>{exploration.topic}</h2><p>{exploration.overview}</p>{([['Important questions', exploration.questions], ['Related topics', exploration.relatedTopics], ['Different perspectives', exploration.perspectives], ['Researchers to investigate', exploration.researchers], ['Suggested reading directions', exploration.readingDirections]] as Array<[string,string[]]>).map(([heading, items]) => items.length > 0 && <section key={heading}><h3>{heading}</h3><div className="research-topic-chips">{items.map((item) => <button className="research-topic-chip" key={item} onClick={() => { setPrompt(`${exploration.topic}: ${item}`); setDepth('detailed'); setBrief(null); setTab('web'); setShowComposer(true); }}>{item}<ChevronRight size={14} /></button>)}</div></section>)}<section><h3>Starting sources</h3>{exploration.sources.map((source) => <a className="research-topic-source" key={source.url} href={source.url} target="_blank" rel="noreferrer"><strong>{source.title}</strong><small>{source.publisher}</small><span>{source.excerpt}</span></a>)}</section></div>}</section> : <section className="research-projects"><div className="research-section-heading"><div><span className="research-kicker">YOUR KNOWLEDGE, GROWING</span><h2>My research</h2></div><button className="link-btn" onClick={() => void loadProjects()}>Refresh</button></div><div className="research-project-filters">{([['all','All'],['active','In progress'],['completed','Completed'],['attention','Needs attention']] as Array<[typeof projectFilter,string]>).map(([key,label]) => <button key={key} className={projectFilter === key ? 'active' : ''} onClick={() => setProjectFilter(key)}>{label}</button>)}</div>{loadingList ? <p className="hint">Loading your research…</p> : projects.filter((item) => projectFilter === 'all' || (projectFilter === 'active' && ['queued','running'].includes(item.status)) || (projectFilter === 'completed' && item.status === 'completed') || (projectFilter === 'attention' && ['failed','cancelled'].includes(item.status))).length ? <div className="research-project-list">{projects.filter((item) => projectFilter === 'all' || (projectFilter === 'active' && ['queued','running'].includes(item.status)) || (projectFilter === 'completed' && item.status === 'completed') || (projectFilter === 'attention' && ['failed','cancelled'].includes(item.status))).map((item) => <button key={item.id} className="research-project-row" onClick={() => void openProject(item.id)}><span className="research-project-mark"><FileText size={18} /></span><span className="research-project-copy"><strong>{item.title}</strong><small>{item.depth} · {fmtDate(item.updated_at)} · {stages[item.stage] ?? stages[item.status] ?? item.status}</small>{(item.status === 'queued' || item.status === 'running') && <span className="research-mini-progress"><i style={{ width: `${item.progress}%` }} /></span>}</span><ChevronRight size={18} /></button>)}</div> : <div className="research-empty"><BookOpen size={22} /><strong>Your research will live here.</strong><p>{projectFilter === 'all' ? 'Every completed investigation is saved with its article, sources and revision history.' : 'There are no projects in this view yet.'}</p></div>}</section>}
+    </> : tab === 'library' ? <section className="research-library-card"><div className="research-card-heading"><span className="research-icon"><BookOpen size={20} /></span><div><h2>Ask your library</h2><p>Answers are grounded in your imported documents, with links to the passages they come from.</p></div></div><label className="field">What would you like to find out?<textarea className="text-input research-prompt" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What do my books say about discipline? Compare these authors' views on leadership…" rows={3} maxLength={400} /></label><button className="btn primary wide" disabled={asking || question.trim().length < 3} onClick={() => void ask()}>{asking ? <LoaderCircle size={16} className="research-spin" /> : <Search size={16} />} {asking ? 'Searching your library' : 'Ask your library'}</button>{answer && <div className="research-library-answer"><span className="research-kicker">{answer.found ? 'FROM YOUR LIBRARY' : 'NO MATCH FOUND'}</span><p>{answer.answer}</p>{answer.citations.map((citation, i) => <div className="research-library-citation" key={`${citation.documentId}-${citation.blockId}-${i}`}><strong>{citation.documentTitle}</strong><small>{citation.sectionTitle || 'Document passage'}</small><blockquote>{citation.snippet}</blockquote></div>)}</div>}</section> : tab === 'explore' ? <section className="research-explore-card"><div className="research-card-heading"><span className="research-icon"><Compass size={20} /></span><div><h2>Explore a topic</h2><p>Start with a subject, then discover important questions, related fields, perspectives and useful reading directions.</p></div></div><label className="field">What are you curious about?<input className="text-input" value={exploreTopic} onChange={(e) => setExploreTopic(e.target.value)} maxLength={300} placeholder="Consciousness, battery technology, African education…" /></label><button className="btn primary wide" disabled={exploring || exploreTopic.trim().length < 2} onClick={() => void runExplore()}>{exploring ? <LoaderCircle size={16} className="research-spin" /> : <Compass size={16} />} Explore topic</button>{exploration && <div className="research-topic-map"><span className="research-kicker">TOPIC MAP</span><h2>{exploration.topic}</h2><p>{exploration.overview}</p>{([['Important questions', exploration.questions], ['Related topics', exploration.relatedTopics], ['Different perspectives', exploration.perspectives], ['Researchers to investigate', exploration.researchers], ['Suggested reading directions', exploration.readingDirections]] as Array<[string,string[]]>).map(([heading, items]) => items.length > 0 && <section key={heading}><h3>{heading}</h3><div className="research-topic-chips">{items.map((item) => <button className="research-topic-chip" key={item} onClick={() => { setPrompt(`${exploration.topic}: ${item}`); setDepth('detailed'); setBrief(null); setTab('web'); setShowComposer(true); }}>{item}<ChevronRight size={14} /></button>)}</div></section>)}<section><h3>Starting sources</h3>{exploration.sources.map((source) => <a className="research-topic-source" key={source.url} href={source.url} target="_blank" rel="noreferrer"><strong>{source.title}</strong><small>{source.publisher}</small><span>{source.excerpt}</span></a>)}</section></div>}</section> : <section className="research-projects"><div className="research-section-heading"><div><span className="research-kicker">YOUR KNOWLEDGE, GROWING</span><h2>My research</h2></div><button className="link-btn" onClick={() => void loadProjects()}>Refresh</button></div><div className="research-project-filters">{([['all','All'],['active','In progress'],['completed','Completed'],['attention','Needs attention']] as Array<[typeof projectFilter,string]>).map(([key,label]) => <button key={key} className={projectFilter === key ? 'active' : ''} onClick={() => setProjectFilter(key)}>{label}</button>)}</div>{loadingList ? <p className="hint">Loading your research…</p> : signedOut ? <div className="research-empty"><BookOpen size={22} /><strong>Sign in to see your research.</strong><p>Your projects live with your account, so they are here on every device after you sign in from the You tab.</p></div> : projects.filter((item) => projectFilter === 'all' || (projectFilter === 'active' && ['queued','running'].includes(item.status)) || (projectFilter === 'completed' && item.status === 'completed') || (projectFilter === 'attention' && ['failed','cancelled'].includes(item.status))).length ? <div className="research-project-list">{projects.filter((item) => projectFilter === 'all' || (projectFilter === 'active' && ['queued','running'].includes(item.status)) || (projectFilter === 'completed' && item.status === 'completed') || (projectFilter === 'attention' && ['failed','cancelled'].includes(item.status))).map((item) => <button key={item.id} className="research-project-row" onClick={() => void openProject(item.id)}><span className="research-project-mark"><FileText size={18} /></span><span className="research-project-copy"><strong>{item.title}</strong><small>{item.depth} · {fmtDate(item.updated_at)} · {stages[item.stage] ?? stages[item.status] ?? item.status}</small>{(item.status === 'queued' || item.status === 'running') && <span className="research-mini-progress"><i style={{ width: `${item.progress}%` }} /></span>}</span><ChevronRight size={18} /></button>)}</div> : <div className="research-empty"><BookOpen size={22} /><strong>Your research will live here.</strong><p>{projectFilter === 'all' ? 'Every completed investigation is saved with its article, sources and revision history.' : 'There are no projects in this view yet.'}</p>{listNote && <p className="hint" role="status">{listNote}</p>}</div>}</section>}
     {error && <p className="research-error" role="alert">{error}</p>}
   </section>;
 }

@@ -59,14 +59,33 @@ const strip = (text: string, words: Array<string | RegExp>): string => {
 const QUESTION_START = /^(what|why|how|when|who|whom|whose|which|where|is|are|was|were|do|does|did|can|could|should|would|will|tell me)\b/i;
 
 /**
+ * Lead-in phrases people say before the real command — “help me play the true Nature of God”,
+ * “can you open my last book”, “hey earshelf, please play the queue”. Stripped repeatedly from the
+ * front so the verb matchers below see the actual command. A preamble is only removed when it is a
+ * whole phrase at the start followed by more words, so a subject like “gothic architecture” keeps
+ * its words.
+ */
+const PREAMBLE = /^(?:(?:hey|hi|ok|okay)\s+earshelf\s*[,.!]*\s*|(?:please|help me|can you|could you|would you|will you|i want to|i would like to|i'd like to|let me|go and|go)\s+)+/i;
+
+function stripPreamble(raw: string): string {
+  // Drop wrapping quotes speech recognition sometimes adds around the sentence.
+  let out = raw.trim().replace(/^[\["'“”]+/, '').replace(/[\]"'“”]+$/, '').trim();
+  let previous = '';
+  while (out !== previous) {
+    previous = out;
+    out = out.replace(PREAMBLE, '').trim();
+  }
+  return out || raw.trim();
+}
+
+/**
  * Turns one spoken sentence into an intent: open or play a book, play the queue or a well
  * (a playlist), send a subject to the research workspace, or ask a question about one book
  * or the whole library.
  */
 export async function resolveVoiceIntent(raw: string): Promise<VoiceIntent> {
-  const text = raw.trim().replace(/^[,\s]+|[,\s]+$/g, '');
+  const text = stripPreamble(raw);
   if (!text) return { kind: 'unknown', text };
-  const lower = text.toLowerCase();
 
   // Playing: a book, the queue, or a well.
   const playMatch = /^(?:hey\s+earshelf,\s*)?(?:please\s+)?(?:play|listen to|start listening to|start reading|resume)\b\s*(.*)$/i.exec(text);
@@ -74,6 +93,11 @@ export async function resolveVoiceIntent(raw: string): Promise<VoiceIntent> {
     const target = strip(playMatch[1], [/^(?:the|my)\s+/i]);
     if (!target || /^(?:my |the )?(queue|listening queue|playlist)$/i.test(target)) return { kind: 'play-queue' };
     const [docs, wells] = await Promise.all([db.docs.toArray(), db.wells.toArray()]);
+    // “play my last book” — the book the person listened to most recently.
+    if (/^(?:last|latest|most recent) (?:book|document|doc)$/i.test(target)) {
+      const last = docs.filter((d) => !d.ephemeral).sort((a, b) => (b.lastPlayedAt ?? b.createdAt ?? 0) - (a.lastPlayedAt ?? a.createdAt ?? 0))[0];
+      if (last) return { kind: 'play-doc', docId: last.id, title: last.title };
+    }
     const well = matchWell(target, wells);
     const doc = matchDoc(target, docs);
     // "play my X well" is explicit; otherwise a well name that matches strongly wins over a book.
@@ -86,17 +110,26 @@ export async function resolveVoiceIntent(raw: string): Promise<VoiceIntent> {
   // Opening / surfacing a book.
   const openMatch = /^(?:open|find|show me|where is|surface|look up)\b\s*(.*)$/i.exec(text);
   if (openMatch) {
+    const target = strip(openMatch[1], [/^(?:the|my)\s+/i]);
+    // “open my last book” — the book the person had open most recently.
+    if (/^(?:last|latest|most recent) (?:book|document|doc)$/i.test(target)) {
+      const recent = await db.docs.toArray();
+      const last = recent.filter((d) => !d.ephemeral).sort((a, b) => (b.lastPlayedAt ?? b.createdAt ?? 0) - (a.lastPlayedAt ?? a.createdAt ?? 0))[0];
+      if (last) return { kind: 'open-doc', docId: last.id, title: last.title };
+    }
     const docs = await db.docs.toArray();
-    const doc = matchDoc(strip(openMatch[1], [/^(?:the|my)\s+/i]), docs);
+    const doc = matchDoc(target, docs);
     if (doc) return { kind: 'open-doc', docId: doc.id, title: doc.title };
   }
 
-  // Research a subject (the research workspace writes the article).
-  const researchMatch = /^(?:research|look into|investigate|study|write about|make me a report on|report on)\b\s*(.*)$/i.exec(text)
+  // Research a subject (the research workspace writes the article). Natural study phrasings —
+  // “help me understand grace”, “learn about the Roman Republic”, “tell me about faith” — are
+  // research subjects too, not dead ends.
+  const researchMatch = /^(?:research|look into|investigate|study|write about|make me a report on|report on|understand|learn about|learn|teach me about|tell me about|help me understand)\b\s*(.*)$/i.exec(text)
     ?? /^explain\b\s*(.*)$/i.exec(text)
     ?? /^(?:what|why|how) (?:is|are|was|were) (.+?)(?:,? please)?$/i.exec(text);
   if (researchMatch && researchMatch[1] && researchMatch[1].trim().length > 2) {
-    return { kind: 'research', prompt: text.trim().replace(/^(?:research|look into|investigate|study|explain)\b\s*/i, '').trim() };
+    return { kind: 'research', prompt: text.trim().replace(/^(?:research|look into|investigate|study|explain|understand|learn about|learn|teach me about|tell me about|help me understand)\b\s*/i, '').trim() };
   }
 
   // A question about the library or a book: "ask my library ...", "what does <book> say about ...", or any question.
@@ -124,6 +157,6 @@ export function describeIntent(intent: VoiceIntent): { title: string; detail: st
     case 'open-doc': return { title: `Open “${intent.title}”`, detail: 'Open the book in the reader.' };
     case 'research': return { title: 'Research this subject', detail: `“${intent.prompt}” — in the research workspace.` };
     case 'ask-library': return { title: 'Ask your library', detail: intent.question };
-    default: return { title: 'Not sure what that meant', detail: 'Try “play …”, “open …”, “research …” or ask a question.' };
+    default: return { title: 'Not sure what that meant', detail: 'Try “play …”, “open …”, “research …” — or name a book, a well, or a subject.' };
   }
 }
