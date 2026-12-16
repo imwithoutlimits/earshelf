@@ -142,6 +142,9 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [updateInstructions, setUpdateInstructions] = useState('');
   const [showUpdate, setShowUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [showPolish, setShowPolish] = useState(false);
+  const [polishInstructions, setPolishInstructions] = useState('');
+  const [polishing, setPolishing] = useState(false);
   const savedResearchDoc = useLiveQuery(() => project?.document_id ? db.docs.get(project.document_id) : undefined, [project?.document_id]);
   const active = !!job && (job.status === 'queued' || job.status === 'running');
 
@@ -200,17 +203,29 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     catch (e) { setError(e instanceof Error ? e.message : 'Could not retry this research.'); }
   };
   const article = project?.article ?? null;
-  useEffect(() => {
-    if (!project || !article || project.active_revision < 1) return;
-    let live = true;
-    void apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: project.id }).then(({ documentId }) => {
-      if (live) {
-        setProject((current) => current?.id === project.id ? { ...current, document_id: documentId } : current);
-        void syncNow(true);
-      }
-    }).catch((e) => { if (live) setSaveError(e instanceof Error ? e.message : 'Could not add this research article to your library.'); });
-    return () => { live = false; };
-  }, [project?.id, project?.active_revision, article?.markdown]);
+  // Review before Save (spec §5.3): a completed article is shown with its sources and evidence warnings first.
+  // Nothing enters the library until the person chooses Save to library.
+  const saveResearch = async () => {
+    const currentProject = project;
+    if (!currentProject?.article) return;
+    setSaveError('');
+    try {
+      const linked = await apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: currentProject.id });
+      setProject((current) => current?.id === currentProject.id ? { ...current, document_id: linked.documentId } : current);
+      await syncNow(true);
+    } catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not add this research article to your library.'); }
+  };
+  const polish = async () => {
+    const currentProject = project;
+    if (!currentProject?.article || !polishInstructions.trim()) return;
+    setPolishing(true); setError('');
+    try {
+      const result = await apiPost<{ revision: number; article: ResearchArticle }>('/v1/research/polish', { projectId: currentProject.id, instructions: polishInstructions });
+      setProject((current) => current?.id === currentProject.id ? { ...current, article: result.article, active_revision: result.revision, document_id: current.document_id } : current);
+      setPolishInstructions(''); setShowPolish(false);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not polish this article.'); }
+    finally { setPolishing(false); }
+  };
   const openArticleInReader = async () => {
     const currentProject = project;
     if (!currentProject) return;
@@ -269,14 +284,17 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
       {article ? <>
         {active && <p className="research-note" role="status">A new research run is underway. Your previous completed revision remains available until the updated article is ready.</p>}
         <div className="research-article-header"><span className="research-kicker">{project.depth.toUpperCase()} RESEARCH · {fmtDate(article.researchedAt)}</span><h1>{article.title}</h1><p className="research-deck">{article.summary}</p><div className="research-article-meta"><span><Clock3 size={15} /> {readMinutes(article.markdown)} min read</span><span><FileText size={15} /> {wordCount.toLocaleString()} words</span><span><BookOpen size={15} /> {article.sources.length} sources</span><span>Revision {project.active_revision}</span></div><div className="research-article-actions research-article-toolbar" role="toolbar" aria-label="Research article actions">
-          <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!project.document_id && !saveError}><BookOpen size={16} /> Read</button>
+          {!project.document_id ? <button className="btn primary" onClick={() => void saveResearch()} disabled={!!saveError}><BookOpen size={16} /> Save to library</button> : <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!savedResearchDoc && !!saveError}><BookOpen size={16} /> {savedResearchDoc ? 'Read' : 'Read (syncing…)'}</button>}
           <button className="btn research-secondary" onClick={() => project.document_id && onListenDocument?.(project.document_id)} disabled={!project.document_id || !onListenDocument}><Headphones size={16} /> Listen</button>
+          <button className="btn research-secondary" disabled={active} onClick={() => setShowPolish((v) => !v)}><RefreshCw size={16} /> Polish wording</button>
           <button className="btn research-secondary" onClick={() => void loadRevisions()}><History size={16} /> History</button>
           {['failed','cancelled'].includes(project.status) && <button className="btn research-secondary" onClick={() => void retry()}><RotateCw size={16} /> Retry update</button>}
           <button className="btn research-secondary" disabled={active} onClick={() => setShowUpdate((v) => !v)}><RefreshCw size={16} /> Update research</button>
         </div>
+        {!project.document_id && <p className="hint" role="status">Review the article, its sources and the evidence notes below. Nothing is added to your library until you choose “Save to library”.</p>}
+        {showPolish && <div className="research-update-panel"><label className="field">Optional: what should the polish pass focus on?<textarea className="text-input" rows={2} maxLength={1200} value={polishInstructions} onChange={(e) => setPolishInstructions(e.target.value)} placeholder="For example: tighten the introduction; make the headings more concrete." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowPolish(false)}>Cancel</button><button className="btn primary" disabled={polishing || !polishInstructions.trim()} onClick={() => void polish()}>{polishing ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Polish wording</button></div><p className="hint">Polishing only rewords the article: facts, structure and every citation stay exactly as they are. The polished version is stored as a new revision.</p></div>}
         {showUpdate && <div className="research-update-panel"><label className="field">What should this revision investigate?<textarea className="text-input" rows={3} maxLength={1200} value={updateInstructions} onChange={(e) => setUpdateInstructions(e.target.value)} placeholder="For example: Include developments published since the previous research, verify whether the key statistics have changed, and add any new policy announcements." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowUpdate(false)}>Cancel</button><button className="btn primary" disabled={updating || updateInstructions.trim().length < 5} onClick={() => void updateResearch()}>{updating ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Create new revision</button></div><p className="hint">The previous article remains preserved. This update creates a new revision rather than overwriting your research history.</p></div>}
-        <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>
+        {project.document_id && <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>}
         {saveError && <p className="research-error" role="alert">{saveError}</p>}</div>
         {article.caveats.length > 0 && <aside className="research-caveats"><strong>Scope & evidence notes</strong><ul>{article.caveats.map((item, i) => <li key={i}>{item}</li>)}</ul></aside>}
         <ArticleBody article={article} onSource={setSource} />

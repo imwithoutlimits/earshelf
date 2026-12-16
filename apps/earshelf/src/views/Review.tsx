@@ -74,10 +74,21 @@ export function Review({ onClose, onOpen }: { onClose: () => void; onOpen: (docI
       ) : (
         <div className="stack">
           <p className="hint" role="status">{queue!.length} left</p>
-          <div className="review-card reading">{card.front}</div>
+          {/* A flashcard, not a row: a face and a back, large type, tap or Space to flip and reveal (spec §4.3). */}
+          <div
+            className={`flashcard reading${shown ? ' flipped' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label={shown ? 'Answer side of the flashcard' : 'Question side of the flashcard. Activate to reveal the answer.'}
+            onClick={() => { if (!shown) setShown(true); }}
+            onKeyDown={(e) => { if (!shown && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setShown(true); } }}
+          >
+            <span className="flash-face flash-front">{card.front}</span>
+            <span className={`flash-face flash-back${shown ? ' on' : ''}`} aria-hidden={!shown}>{card.back}</span>
+            <span className="flash-kicker">{shown ? 'ANSWER' : 'TAP OR PRESS SPACE TO REVEAL'}</span>
+          </div>
           {!shown ? <button className="btn primary" onClick={() => setShown(true)}>Show answer</button> : (
             <>
-              <div className="review-card back reading">{card.back}</div>
               <div className="grades" role="group" aria-label="How well did you remember?">
                 {GRADES.map(({ g, label }, i) => <button key={g} className={`btn grade-${g}`} onClick={() => void grade(g)}><span>{label}</span><span className="doc-meta">{previewInterval(card, g)} · {i + 1}</span></button>)}
               </div>
