@@ -52,6 +52,8 @@ export const config = {
     'https://tapestry-29h.pages.dev',
     'https://earshelf.lehemnetwork.org',
     'https://tapestry.lehemnetwork.org',
+    // The team dashboard is its own Pages project and talks to this API directly (admin/config.js).
+    'https://admin.pages.dev',
     'http://localhost:5173',
     'http://localhost:4173',
     'http://localhost:5174',
