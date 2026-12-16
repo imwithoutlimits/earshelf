@@ -2,6 +2,7 @@
 :root {
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-spring: cubic-bezier(.2, 1.15, .35, 1);
+  --duration-instant: 80ms;
   --duration-fast: 160ms;
   --duration-base: 240ms;
   --duration-slow: 360ms;

@@ -70,7 +70,7 @@ export default {
           auth: "better-auth",
           path: url.pathname,
         },
-        { headers: cors }
+        { headers: { ...cors, "Cache-Control": "private, max-age=60" } }
       );
     }
 
@@ -130,6 +130,8 @@ export default {
       const headers = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
       headers.set("Vary", "Origin");
+      // Read-only GET reads (capabilities, voices) change only with a server deploy: the browser may keep them briefly.
+      if (request.method === "GET" && upstream.status === 200) headers.set("Cache-Control", "private, max-age=300");
       return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
 

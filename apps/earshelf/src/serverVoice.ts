@@ -145,17 +145,20 @@ async function lookAhead(from: number) {
     const rate = player.getSnapshot().rate;
     const target = !full || saveData ? 0 : bufferTargetSeconds(speed.x, rate);
     // How many of the next parts it takes to cover the target (parts already on the device count), at most 8, and one only on the free plan.
+    // The next two parts (ci+1 and ci+2) are always prepared whatever the measured cushion, so the hand-over between parts never waits.
     let acc = 0;
     const todo: number[] = [];
-    for (let k = 1; from + k < a.plan.length && wanted < (full && !saveData ? 8 : 1) && (acc < target || wanted === 0); k++) {
+    const critical = full && !saveData ? 2 : 1;
+    for (let k = 1; from + k < a.plan.length && wanted < (full && !saveData ? 8 : 1) && (acc < target || wanted < critical); k++) {
       wanted = k; acc += plannedSeconds(a, from + k);
       if (!loaded.has(from + k)) todo.push(from + k);
     }
-    // One at a time, unless the voice is clearly fast and not busy; then two together.
+    // One at a time, unless the voice is clearly fast and not busy; then two together. The first round always takes
+    // the critical pair together (ci+1 and ci+2 leave at the same moment), so neither of them waits behind the other.
     const together = speed.x !== null && speed.x / Math.max(0.5, rate) >= 3 && speed.queuedMs < 1500 ? 2 : 1;
-    for (let i = 0; i < todo.length; i += together) {
+    for (let i = 0; i < todo.length; i += i === 0 ? Math.max(2, together) : together) {
       if (my !== aheadToken || active !== a) return;
-      await Promise.all(todo.slice(i, i + together).map((ci) => ensureChunk(ci, 'ahead')));
+      await Promise.all(todo.slice(i, i + (i === 0 ? Math.max(2, together) : together)).map((ci) => ensureChunk(ci, 'ahead')));
       if (my === aheadToken && active === a) publish();
     }
     if (my === aheadToken && active === a) void trimAuto(a.doc.id, from, wanted).catch(() => {});
@@ -183,6 +186,7 @@ export function installServerVoice() {
     if (ci < 0) return;
     await ensureChunk(ci);
     publish();
+    // The parts after this one are prepared in the background: playback never waits on them.
     void lookAhead(ci);
   };
   // Top the cushion up every few seconds while a natural voice is playing (cheap when nothing is missing).

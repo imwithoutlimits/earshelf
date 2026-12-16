@@ -26,7 +26,7 @@ player.onProgress = (docId, index, completed) => {
     void markLearningDay(completed ? 'document_completed' : 'reading', at);
     return db.progress.put({ docId, ...next, updatedAt: at });
   });
-  void db.docs.update(docId, { lastPlayedAt: Date.now() });
+  void db.docs.update(docId, { lastPlayedAt: Date.now(), sortAt: Date.now() });
   void queueSync('playback_progress', docId);
 };
 export const usePlayer = () => useSyncExternalStore(player.subscribe, player.getSnapshot);

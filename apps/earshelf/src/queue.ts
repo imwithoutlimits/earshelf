@@ -25,7 +25,10 @@ export const useQueueNotice = (): string => useSyncExternalStore((cb) => { liste
 /* ---------- changing the queue ---------- */
 async function mutate<T>(fn: (q: ListeningQueue, now: number) => { queue: ListeningQueue; value: T }): Promise<T> {
   const orig = readQueue(await getSetting<unknown>(QUEUE_KEY, null));
-  const q = reconcileQueue(orig, new Set((await db.docs.filter((doc) => !doc.ephemeral).primaryKeys()) as string[]), Date.now());
+  // Index-only key scan (no document records are loaded); the local sample's id always starts with "sample-".
+  const everyId = await db.docs.orderBy('sortAt').primaryKeys();
+  const known = new Set(everyId.filter((id) => typeof id === 'string' && !id.startsWith('sample-')) as string[]);
+  const q = reconcileQueue(orig, known, Date.now());
   const { queue, value } = fn(q, Date.now());
   if (queue.rev !== orig.rev) await setSetting(QUEUE_KEY, queue); // saved only when something really changed
   return value;

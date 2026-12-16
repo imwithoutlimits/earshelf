@@ -1,5 +1,7 @@
 /**
- * Product data routes for Tapestry.
+ * Product data routes for Earshelf.
+ * All routes require a valid Better Auth session.
+ * Authorization: every query is scoped to session.user.id.
  */
 import type { AuthInstance } from "../auth";
 import type { ProductEnv } from "../db/client";
@@ -9,12 +11,25 @@ type Json = Record<string, unknown>;
 
 async function requireUser(auth: AuthInstance, request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user?.id) return null;
+  if (!session?.user?.id) {
+    return null;
+  }
   return session.user;
 }
 
 function json(data: unknown, status = 200, headers: HeadersInit = {}) {
   return Response.json(data, { status, headers });
+}
+
+/** Read-only GET responses can be cached by the browser (never a shared cache: they are per-person). */
+function cachedJson(data: unknown, status = 200, cors: HeadersInit = {}, maxAgeSeconds = 300) {
+  const headers = new Headers(cors);
+  headers.set("Cache-Control", `private, max-age=${maxAgeSeconds}`);
+  return Response.json(data, { status, headers });
+}
+
+function bad(message: string, status = 400) {
+  return json({ error: "bad_request", message }, status);
 }
 
 export async function handleProductRoutes(
@@ -25,206 +40,147 @@ export async function handleProductRoutes(
   cors: HeadersInit
 ): Promise<Response | null> {
   const path = url.pathname;
-  if (!path.startsWith("/v1/") && !path.startsWith("/api/scripture")) return null;
-
-  const db = env.TAPESTRY_DB;
-  const sharedDb = (env as any).SHARED_DB || db;
-
-  // Legacy Tapestry Scripture API compatibility. Bible passage reads use the
-  // imported D1 WEB text; personal entries are stored as Tapestry highlights.
-  const scriptureTranslation = (value: string | null) => {
-    const requested = (value || "WEB").trim();
-    return /^(web|world english bible|engwebp)$/i.test(requested) ? "engwebp" : requested;
-  };
-
-  if (path === "/api/scripture/passage" && request.method === "GET") {
-    const bookName = (url.searchParams.get("book") || "").trim();
-    const chapter = Number(url.searchParams.get("chapter") || 0);
-    const translation = scriptureTranslation(url.searchParams.get("translation"));
-    if (!bookName || !Number.isInteger(chapter) || chapter < 1) {
-      return json({ error: "bad_request", message: "A valid book and chapter are required." }, 400, cors);
-    }
-    const book = await db.prepare(
-      "SELECT n, code, name, chapters FROM bible_books WHERE lower(name) = lower(?) OR lower(code) = lower(?)"
-    ).bind(bookName, bookName).first<{ n: number; code: string; name: string; chapters: number }>();
-    if (!book || chapter > book.chapters) {
-      return json({ error: "not_found", message: "That Bible book or chapter is not available." }, 404, cors);
-    }
-    const { results } = await db.prepare(
-      "SELECT verse, text FROM bible_verses WHERE translation_id = ? AND book = ? AND chapter = ? ORDER BY verse"
-    ).bind(translation, book.n, chapter).all<{ verse: number; text: string }>();
-    if (!results?.length) return json({ error: "not_found", message: "That passage is not loaded in this translation." }, 404, cors);
-    return json({
-      book: book.name,
-      book_code: book.code,
-      chapter,
-      translation,
-      verses: results,
-    }, 200, cors);
-  }
-
-  if (path === "/api/scripture" || path.startsWith("/api/scripture/")) {
-    const user = await requireUser(auth, request);
-    if (!user) return json({ error: "unauthorized", message: "Sign in required." }, 401, cors);
-    const uid = user.id;
-
-    if (path === "/api/scripture" && request.method === "GET") {
-      const { results } = await db.prepare(
-        "SELECT id, locator, text, color, note, created_at FROM highlights WHERE user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL ORDER BY created_at DESC"
-      ).bind(uid).all<{ id: string; locator: string; text: string; color: string | null; note: string | null; created_at: string }>();
-      const wantedBook = url.searchParams.get("book")?.toLowerCase();
-      const wantedChapter = Number(url.searchParams.get("chapter") || 0);
-      const entries = (results ?? []).flatMap((row) => {
-        let locator: Record<string, unknown>;
-        try { locator = JSON.parse(row.locator || "{}"); } catch { return []; }
-        const book = String(locator.book ?? "");
-        const chapter = Number(locator.chapter ?? 0);
-        if (wantedBook && book.toLowerCase() !== wantedBook) return [];
-        if (wantedChapter && chapter !== wantedChapter) return [];
-        return [{
-          id: row.id,
-          book,
-          chapter,
-          verse_start: Number(locator.verse_start ?? locator.verseStart ?? 0),
-          verse_end: Number(locator.verse_end ?? locator.verseEnd ?? locator.verse_start ?? locator.verseStart ?? 0),
-          translation: String(locator.translation ?? "engwebp"),
-          verse_text: row.text,
-          note: row.note ?? "",
-          highlight_color: row.color ?? "amber",
-          tags: Array.isArray(locator.tags) ? locator.tags : [],
-          created_at: row.created_at,
-        }];
-      });
-      return json({ entries }, 200, cors);
-    }
-
-    if (path === "/api/scripture" && request.method === "POST") {
-      const body = await request.json().catch(() => ({})) as Json;
-      const book = typeof body.book === "string" ? body.book.trim() : "";
-      const chapter = Number(body.chapter);
-      const verseStart = Number(body.verse_start);
-      const verseEnd = body.verse_end === undefined ? verseStart : Number(body.verse_end);
-      const verseText = typeof body.verse_text === "string" ? body.verse_text.trim() : "";
-      if (!book || !Number.isInteger(chapter) || chapter < 1 || !Number.isInteger(verseStart) || verseStart < 1 ||
-          !Number.isInteger(verseEnd) || verseEnd < verseStart || !verseText || verseText.length > 20000) {
-        return json({ error: "bad_request", message: "A valid book, chapter, verse range and verse text are required." }, 400, cors);
-      }
-      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : crypto.randomUUID();
-      const translation = scriptureTranslation(typeof body.translation === "string" ? body.translation : null);
-      const color = typeof body.highlight_color === "string" ? body.highlight_color.slice(0, 32) : "amber";
-      const note = typeof body.note === "string" ? body.note.slice(0, 10000) : "";
-      const tags = Array.isArray(body.tags) ? body.tags.filter((tag): tag is string => typeof tag === "string").slice(0, 30).map(tag => tag.slice(0, 50)) : [];
-      const locator = JSON.stringify({ book, chapter, verse_start: verseStart, verse_end: verseEnd, translation, tags });
-      const existing = await db.prepare(
-        "SELECT id FROM highlights WHERE id = ? AND user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL"
-      ).bind(id, uid).first<{ id: string }>();
-      if (existing) {
-        await db.prepare(
-          "UPDATE highlights SET locator = ?, text = ?, color = ?, note = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ? AND product = 'tapestry'"
-        ).bind(locator, verseText, color, note, id, uid).run();
-      } else {
-        await db.prepare(
-          "INSERT INTO highlights (id, user_id, product, item_type, item_id, locator, text, color, note, created_at, updated_at) VALUES (?, ?, 'tapestry', 'scripture', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))"
-        ).bind(id, uid, `${book}.${chapter}.${verseStart}-${verseEnd}`, locator, verseText, color, note).run();
-      }
-      return json({ id, ok: true }, 200, cors);
-    }
-
-    const match = path.match(/^\/api\/scripture\/([^/]+)$/);
-    if (match && request.method === "DELETE") {
-      const id = decodeURIComponent(match[1]);
-      const result = await db.prepare(
-        "UPDATE highlights SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND user_id = ? AND product = 'tapestry' AND item_type = 'scripture' AND deleted_at IS NULL"
-      ).bind(id, uid).run();
-      return Number(result.meta?.changes ?? 0) > 0
-        ? json({ ok: true }, 200, cors)
-        : json({ error: "not_found", message: "Saved Scripture entry not found." }, 404, cors);
-    }
-
-    return json({ error: "not_found", message: "Scripture route not found." }, 404, cors);
-  }
-
-  // Scripture content is public and read-only; it must work before sign-in and
-  // on a fresh device. Bound pagination prevents unbounded D1 responses.
-  if (path === "/v1/translations" && request.method === "GET") {
-    const { results } = await db.prepare(
-      `SELECT id FROM translations ORDER BY id`
-    ).all<{ id: string }>();
-    return json({ translations: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/verses" && request.method === "GET") {
-    const tr = url.searchParams.get("translation") ?? "engwebp";
-    const book = Number(url.searchParams.get("book") ?? "0");
-    const chapter = Number(url.searchParams.get("chapter") ?? "0");
-    const offset = Math.max(0, Number(url.searchParams.get("offset") ?? "0") || 0);
-    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit") ?? "1000") || 1000));
-    let query = `SELECT book, chapter, verse, text FROM bible_verses WHERE translation_id = ?`;
-    const bindings: Array<string | number> = [tr];
-    if (book > 0) { query += ` AND book = ?`; bindings.push(book); }
-    if (chapter > 0) { query += ` AND chapter = ?`; bindings.push(chapter); }
-    query += ` ORDER BY book, chapter, verse LIMIT ? OFFSET ?`;
-    bindings.push(limit, offset);
-    const { results } = await db.prepare(query).bind(...bindings).all();
-    return json({ verses: results ?? [] }, 200, cors);
-  }
-
-  if (path === "/v1/search/verses" && request.method === "GET") {
-    const tr = url.searchParams.get("translation") ?? "engwebp";
-    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
-    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") ?? "20") || 20));
-    if (q.length < 3) return json({ verses: [] }, 200, cors);
-    const { results } = await db.prepare(
-      `SELECT book, chapter, verse FROM bible_verses
-       WHERE translation_id = ? AND text LIKE ? ESCAPE '\\'
-       ORDER BY book, chapter, verse LIMIT ?`
-    ).bind(tr, `%${q.replace(/[\\%_]/g, "\\$&")}%`, limit).all();
-    return json({ verses: results ?? [] }, 200, cors);
-  }
+  if (!path.startsWith("/v1/")) return null;
 
   const user = await requireUser(auth, request);
   if (!user) {
     return json({ error: "unauthorized", message: "Sign in required." }, 401, cors);
   }
   const uid = user.id;
+  const db = env.EARSHELF_DB;
+  const sharedDb = (env as any).SHARED_DB || db;
 
-  if (path === "/v1/avatar" && request.method === "POST") {
-    const form = await request.formData();
-    const file = form.get("file");
-    if (!(file instanceof File)) return json({ error: "bad_request", message: "A profile image is required." }, 400, cors);
-    if (file.size > 5 * 1024 * 1024) return json({ error: "too_large", message: "Profile images must be 5 MB or smaller." }, 413, cors);
-    if (!file.type.startsWith("image/") || !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
-      return json({ error: "unsupported_media", message: "Use a JPEG, PNG, WebP or GIF image." }, 415, cors);
+  // ── Offline sync contract (D1 rows + private R2 document payloads) ──
+  const syncTables = new Set([
+    "documents", "wells", "well_items", "playback_progress", "bookmarks",
+    "highlights", "notes", "review_cards", "document_pronunciations",
+  ]);
+  const syncPath = path.match(/^\/v1\/sync\/([a-z_]+)$/);
+  if (syncPath && syncTables.has(syncPath[1])) {
+    const table = syncPath[1];
+    if (request.method === "GET") {
+      const productScoped = !["documents", "well_items", "document_pronunciations"].includes(table);
+      const offset = Math.max(0, Math.min(1_000_000, Number(url.searchParams.get("offset") ?? 0) || 0));
+      const query = table === "well_items"
+        ? `SELECT * FROM well_items WHERE user_id = ? AND well_id IN (SELECT id FROM wells WHERE user_id = ? AND product = 'earshelf') ORDER BY updated_at ASC LIMIT 5000 OFFSET ?`
+        : `SELECT * FROM ${table} WHERE user_id = ?${productScoped ? " AND product = 'earshelf'" : ""} ORDER BY updated_at ASC LIMIT 5000 OFFSET ?`;
+      const statement = db.prepare(query);
+      const { results } = await (table === "well_items" ? statement.bind(uid, uid, offset) : statement.bind(uid, offset))
+        .all<Record<string, unknown>>();
+      const records = (results ?? []).map((row) => {
+        let stored: Record<string, unknown> = {};
+        if (typeof row.sync_data === "string") {
+          try { stored = JSON.parse(row.sync_data) as Record<string, unknown>; } catch { stored = {}; }
+        }
+        return { ...stored, ...row, sync_data: undefined };
+      });
+      return json({ records }, 200, cors);
     }
-    await env.MEDIA.put(`${uid}/avatar`, file.stream(), { httpMetadata: { contentType: file.type } });
-    return json({ ok: true }, 200, cors);
+    if (request.method === "POST") {
+      const body = (await request.json()) as { records?: Array<{ id?: string; deleted?: boolean; data?: Json }> };
+      if (!Array.isArray(body.records) || body.records.length < 1 || body.records.length > 100) return json({ error: "bad_request", message: "Provide between 1 and 100 sync records." }, 400, cors);
+      for (const record of body.records) {
+        const id = String(record.id ?? "");
+        if (!id || id.length > 200) return json({ error: "bad_request", message: "Each sync record requires a valid id." }, 400, cors);
+        const data = record.data ?? {};
+        const packed = JSON.stringify(data);
+        const deleted = !!record.deleted || !!data.deleted_at;
+        const timestamp = typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString();
+        if (deleted) {
+          if (table === "documents") {
+            const objects = await env.MEDIA.list({ prefix: `originals/${uid}/${id}/`, limit: 1000 });
+            if (objects.objects.length) await env.MEDIA.delete(objects.objects.map((object) => object.key));
+          }
+          if (table === "playback_progress") {
+            await db.prepare("DELETE FROM playback_progress WHERE user_id = ? AND product = 'earshelf' AND item_id = ?").bind(uid, id).run();
+          } else {
+            const productScoped = !["documents", "well_items", "document_pronunciations"].includes(table);
+            await db.prepare(`UPDATE ${table} SET deleted_at = datetime('now'), updated_at = ?, sync_data = ? WHERE id = ? AND user_id = ?${productScoped ? " AND product = 'earshelf'" : ""}`)
+              .bind(timestamp, packed, id, uid).run();
+          }
+          continue;
+        }
+        if (table === "documents") {
+          await db.prepare(`INSERT INTO documents (id,user_id,title,author,source_type,language,word_count,page_count,duration_min,status,reading_mode,tags,last_played_at,content_path,created_at,updated_at,sync_data)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,author=excluded.author,source_type=excluded.source_type,language=excluded.language,word_count=excluded.word_count,page_count=excluded.page_count,duration_min=excluded.duration_min,status=excluded.status,reading_mode=excluded.reading_mode,tags=excluded.tags,last_played_at=excluded.last_played_at,content_path=excluded.content_path,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE documents.user_id=excluded.user_id`)
+            .bind(id,uid,data.title ?? "Untitled",data.author ?? null,data.source_type ?? "upload",data.language ?? null,data.word_count ?? 0,data.page_count ?? null,data.duration_min ?? 0,data.status ?? "ready",data.reading_mode ?? "clean",JSON.stringify(data.tags ?? []),data.last_played_at ?? null,data.content_path ?? null,data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "wells") {
+          await db.prepare(`INSERT INTO wells (id,user_id,product,name,kind,smart_rule,voice_id,created_at,updated_at,sync_data) VALUES (?,?, 'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,smart_rule=excluded.smart_rule,voice_id=excluded.voice_id,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE wells.user_id=excluded.user_id AND wells.product='earshelf'`)
+            .bind(id,uid,data.name ?? "Well",data.kind ?? null,JSON.stringify(data.smart_rule ?? null),data.voice_id ?? null,data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "well_items") {
+          const parent = await db.prepare("SELECT id FROM wells WHERE id = ? AND user_id = ? AND product = 'earshelf' AND deleted_at IS NULL").bind(data.well_id, uid).first();
+          if (!parent) return json({ error: "conflict", message: "The target well does not belong to this account." }, 409, cors);
+          if (data.item_type === "document") {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id, uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO well_items (id,well_id,user_id,item_type,item_id,position,created_at,updated_at,sync_data) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET well_id=excluded.well_id,item_type=excluded.item_type,item_id=excluded.item_id,position=excluded.position,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE well_items.user_id=excluded.user_id`)
+            .bind(id,data.well_id,uid,data.item_type ?? "document",data.item_id ?? id,data.position ?? 0,timestamp,timestamp,packed).run();
+        } else if (table === "playback_progress") {
+          if ((data.item_type ?? "document") === "document") {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? id, uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO playback_progress (user_id,product,item_type,item_id,position_ms,duration_ms,updated_at,sync_data) VALUES (?,'earshelf',?,?,?,?,?,?) ON CONFLICT(user_id,product,item_type,item_id) DO UPDATE SET position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at,sync_data=excluded.sync_data`)
+            .bind(uid,data.item_type ?? "document",data.item_id ?? id,data.utterance_index ?? 0,data.total ?? null,timestamp,packed).run();
+        } else if (table === "bookmarks") {
+          if ((data.item_type ?? "document") === "document") {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO bookmarks (id,user_id,product,item_type,item_id,label,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,label=excluded.label,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE bookmarks.user_id=excluded.user_id AND bookmarks.product='earshelf'`)
+            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.label ?? null,data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "highlights") {
+          if ((data.item_type ?? "document") === "document") {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO highlights (id,user_id,product,item_type,item_id,color,note,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,color=excluded.color,note=excluded.note,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE highlights.user_id=excluded.user_id AND highlights.product='earshelf'`)
+            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.color ?? null,data.text ?? null,data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "notes") {
+          if ((data.item_type ?? "document") === "document") {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO notes (id,user_id,product,item_type,item_id,body,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,body=excluded.body,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE notes.user_id=excluded.user_id AND notes.product='earshelf'`)
+            .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.body ?? "",data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "review_cards") {
+          const documentId = data.item_id ?? data.document_id;
+          if (documentId) {
+            const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(documentId, uid).first();
+            if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO review_cards (id,user_id,product,item_type,item_id,front,back,due_at,ease,interval_days,reps,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,front=excluded.front,back=excluded.back,due_at=excluded.due_at,ease=excluded.ease,interval_days=excluded.interval_days,reps=excluded.reps,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE review_cards.user_id=excluded.user_id AND review_cards.product='earshelf'`)
+            .bind(id,uid,data.item_type ?? "document",data.item_id ?? data.document_id ?? "",data.front ?? "",data.back ?? "",data.due_at ?? timestamp,data.ease ?? 2.5,data.interval_days ?? 0,data.reps ?? 0,data.created_at ?? timestamp,timestamp,packed).run();
+        } else if (table === "document_pronunciations") {
+          if (data.document_id) {
+            const parent = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.document_id, uid).first();
+            if (!parent) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
+          }
+          await db.prepare(`INSERT INTO document_pronunciations (id,document_id,user_id,word,ipa,respelling,created_at,updated_at,sync_data) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET document_id=excluded.document_id,word=excluded.word,ipa=excluded.ipa,respelling=excluded.respelling,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE document_pronunciations.user_id=excluded.user_id`)
+            .bind(id,data.document_id ?? "",uid,data.word ?? "",data.ipa ?? null,data.respelling ?? null,timestamp,timestamp,packed).run();
+        }
+      }
+      return json({ ok: true, count: body.records.length }, 200, cors);
+    }
+    return json({ error: "method_not_allowed" }, 405, cors);
   }
 
-  if (path === "/v1/avatar" && request.method === "GET") {
-    const object = await env.MEDIA.get(`${uid}/avatar`);
-    if (!object) return json({ error: "not_found", message: "No profile photo uploaded." }, 404, cors);
-    const headers = new Headers(cors);
-    object.writeHttpMetadata(headers);
-    headers.set("Cache-Control", "private, no-store");
-    headers.set("Content-Length", String(object.size));
-    return new Response(object.body, { status: 200, headers });
-  }
-
+  // ── Preferences ──────────────────────────────────────────
   if (path === "/v1/preferences" && request.method === "GET") {
     const row = await sharedDb
-      .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`)
+      .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'earshelf'`)
       .bind(uid)
       .first<{ prefs: string }>();
     return json({ prefs: row ? JSON.parse(row.prefs || "{}") : {} }, 200, cors);
   }
-
   if (path === "/v1/preferences" && request.method === "PUT") {
     const body = (await request.json()) as Json;
     const prefs = JSON.stringify(body.prefs ?? body);
     await sharedDb
       .prepare(
         `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
-         VALUES (?, 'tapestry', ?, datetime('now'))
+         VALUES (?, 'earshelf', ?, datetime('now'))
          ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`
       )
       .bind(uid, prefs)
@@ -232,35 +188,16 @@ export async function handleProductRoutes(
     return json({ ok: true }, 200, cors);
   }
 
-  if (path === "/v1/trials/start" && request.method === "POST") {
-    const body = (await request.json().catch(() => ({}))) as Json;
-    const product = body.product === "tapestry" ? "tapestry" : null;
-    if (!product) return json({ error: "bad_request", message: "Unknown product." }, 400, cors);
-    const started = new Date();
-    const ends = new Date(started.getTime() + 7 * 86_400_000);
-    await sharedDb.prepare(
-      `INSERT OR IGNORE INTO trials (user_id, product, plan, started_at, ends_at)
-       VALUES (?, ?, 'pro', ?, ?)`
-    ).bind(uid, product, started.toISOString(), ends.toISOString()).run();
-    return json({ ok: true }, 200, cors);
-  }
-
-  if (path === "/v1/trials" && request.method === "GET") {
-    const row = await sharedDb.prepare(
-      `SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'`
-    ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>();
-    return json({ trial: row ?? null }, 200, cors);
-  }
-
+  // ── Server-authoritative plan and trial contract ───────────
   if (path === "/v1/plan" && request.method === "GET") {
-    const requestedProduct = url.searchParams.get("product") ?? "tapestry";
-    if (requestedProduct !== "tapestry") return json({ error: "bad_request", message: "Unknown product." }, 400, cors);
+    const requestedProduct = url.searchParams.get("product") ?? "earshelf";
+    if (requestedProduct !== "earshelf") return bad("Unknown product.", 400);
     const [entitlement, trial] = await Promise.all([
       sharedDb.prepare(
-        "SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'tapestry'"
+        "SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'earshelf'"
       ).bind(uid).first<{ plan: string; active: number; expires_at: string | null }>(),
       sharedDb.prepare(
-        "SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'tapestry'"
+        "SELECT plan, started_at, ends_at FROM trials WHERE user_id = ? AND product = 'earshelf'"
       ).bind(uid).first<{ plan: string; started_at: string; ends_at: string }>(),
     ]);
     const info = resolvePlan(
@@ -270,29 +207,99 @@ export async function handleProductRoutes(
     return json(info, 200, cors);
   }
 
+  // ── Entitlements ─────────────────────────────────────────
   if (path === "/v1/entitlements" && request.method === "GET") {
     const row = await sharedDb
       .prepare(
-        `SELECT plan, active, expires_at FROM entitlements WHERE user_id = ? AND product = 'tapestry'`
+        `SELECT plan, active, expires_at, source FROM entitlements WHERE user_id = ? AND product = 'earshelf'`
       )
       .bind(uid)
-      .first<{ plan: string; active: number; expires_at: string | null }>();
+      .first<{ plan: string; active: number; expires_at: string | null; source: string | null }>();
     return json(
-      { plan: row?.plan ?? "free", active: !!(row?.active), expires_at: row?.expires_at ?? null },
+      {
+        plan: row?.plan ?? "free",
+        active: !!(row?.active),
+        expires_at: row?.expires_at ?? null,
+        source: row?.source ?? null,
+      },
       200,
       cors
     );
   }
 
-  if (path === "/v1/wells" && request.method === "GET") {
+  // ── Documents ────────────────────────────────────────────
+  if (path === "/v1/documents" && request.method === "GET") {
     const { results } = await db
       .prepare(
-        `SELECT id, name, kind, smart_rule, created_at FROM wells
-         WHERE user_id = ? AND product = 'tapestry' AND deleted_at IS NULL`
+        `SELECT id, title, author, source_type, language, status, reading_mode, tags,
+                word_count, duration_min, cover_path, content_path, last_played_at,
+                created_at, updated_at
+         FROM documents WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200`
       )
       .bind(uid)
       .all();
-    return json({ wells: results ?? [] }, 200, cors);
+    return cachedJson({ documents: results ?? [] }, 200, cors);
+  }
+
+  if (path === "/v1/documents" && request.method === "POST") {
+    const body = (await request.json()) as Json;
+    const id = (body.id as string) || crypto.randomUUID();
+    await db
+      .prepare(
+        `INSERT INTO documents (
+           id, user_id, title, author, source_type, language, status, reading_mode, tags,
+           word_count, duration_min, cover_path, content_path, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           title = excluded.title,
+           author = excluded.author,
+           status = excluded.status,
+           reading_mode = excluded.reading_mode,
+           tags = excluded.tags,
+           word_count = excluded.word_count,
+           duration_min = excluded.duration_min,
+           cover_path = excluded.cover_path,
+           content_path = excluded.content_path,
+           updated_at = datetime('now')`
+      )
+      .bind(
+        id,
+        uid,
+        body.title ?? "Untitled",
+        body.author ?? null,
+        body.source_type ?? "upload",
+        body.language ?? null,
+        body.status ?? "queued",
+        body.reading_mode ?? "clean",
+        JSON.stringify(body.tags ?? []),
+        body.word_count ?? null,
+        body.duration_min ?? null,
+        body.cover_path ?? null,
+        body.content_path ?? null
+      )
+      .run();
+    return json({ id }, 200, cors);
+  }
+
+  if (path.startsWith("/v1/documents/") && request.method === "DELETE") {
+    const id = path.split("/").pop()!;
+    await db
+      .prepare(`UPDATE documents SET deleted_at = datetime('now') WHERE id = ? AND user_id = ?`)
+      .bind(id, uid)
+      .run();
+    return json({ ok: true }, 200, cors);
+  }
+
+  // ── Wells ────────────────────────────────────────────────
+  if (path === "/v1/wells" && request.method === "GET") {
+    const { results } = await db
+      .prepare(
+        `SELECT id, name, kind, smart_rule, voice_id, created_at, updated_at
+         FROM wells WHERE user_id = ? AND product = 'earshelf' AND deleted_at IS NULL`
+      )
+      .bind(uid)
+      .all();
+    return cachedJson({ wells: results ?? [] }, 200, cors);
   }
 
   if (path === "/v1/wells" && request.method === "POST") {
@@ -300,22 +307,41 @@ export async function handleProductRoutes(
     const id = (body.id as string) || crypto.randomUUID();
     await db
       .prepare(
-        `INSERT INTO wells (id, user_id, product, name, kind, smart_rule, created_at, updated_at)
-         VALUES (?, ?, 'tapestry', ?, ?, ?, datetime('now'), datetime('now'))
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
-           smart_rule = excluded.smart_rule, updated_at = datetime('now'), deleted_at = NULL`
+        `INSERT INTO wells (id, user_id, product, name, kind, smart_rule, voice_id, created_at, updated_at)
+         VALUES (?, ?, 'earshelf', ?, ?, ?, ?, datetime('now'), datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name, kind = excluded.kind, smart_rule = excluded.smart_rule,
+           voice_id = excluded.voice_id, updated_at = datetime('now'), deleted_at = NULL`
       )
-      .bind(id, uid, body.name ?? "Well", body.kind ?? null, body.smart_rule ?? null)
+      .bind(id, uid, body.name ?? "Well", body.kind ?? null, body.smart_rule ?? null, body.voice_id ?? null)
       .run();
     return json({ id }, 200, cors);
   }
 
+  // ── Playback progress ────────────────────────────────────
+  if (path === "/v1/playback" && request.method === "POST") {
+    const body = (await request.json()) as Json;
+    await db
+      .prepare(
+        `INSERT INTO playback_progress (user_id, product, item_type, item_id, position_ms, duration_ms, updated_at)
+         VALUES (?, 'earshelf', ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(user_id, product, item_type, item_id) DO UPDATE SET
+           position_ms = excluded.position_ms,
+           duration_ms = excluded.duration_ms,
+           updated_at = datetime('now')`
+      )
+      .bind(uid, body.item_type ?? "document", body.item_id, body.position_ms ?? 0, body.duration_ms ?? null)
+      .run();
+    return json({ ok: true }, 200, cors);
+  }
+
+  // ── Profile ──────────────────────────────────────────────
   if (path === "/v1/profile" && request.method === "GET") {
     const row = await sharedDb
       .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
       .bind(uid)
       .first<{ display_name: string | null }>();
-    return json(
+    return cachedJson(
       {
         id: uid,
         email: user.email,
@@ -341,6 +367,102 @@ export async function handleProductRoutes(
     return json({ ok: true }, 200, cors);
   }
 
+  // ── R2 file upload (multipart or raw) ────────────────────
+  if (path === "/v1/files/upload" && request.method === "POST") {
+    const key = url.searchParams.get("key");
+    if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
+    const fullKey = `originals/${uid}/${key.replace(/^\//, "")}`;
+    const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
+    await env.MEDIA.put(fullKey, request.body, {
+      httpMetadata: { contentType },
+    });
+    return json({ path: fullKey }, 200, cors);
+  }
+
+  if (path === "/v1/files/download" && request.method === "GET") {
+    const key = url.searchParams.get("key");
+    if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
+    const ownPrefix = `originals/${uid}/`;
+    const fullKey = key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`;
+    const object = await env.MEDIA.get(fullKey);
+    if (!object) return json({ error: "not_found", message: "File not found." }, 404, cors);
+    const headers = new Headers(cors);
+    object.writeHttpMetadata(headers);
+    headers.set("ETag", object.httpEtag);
+    headers.set("Cache-Control", "private, max-age=300");
+    return new Response(object.body, { status: 200, headers });
+  }
+
+  if (path === "/v1/files/sign" && request.method === "GET") {
+    const key = url.searchParams.get("key");
+    if (!key) return bad("Missing key");
+    // R2 public URL pattern depends on how the bucket is exposed.
+    // For private buckets use a Worker-signed download route instead.
+    const ownPrefix = `originals/${uid}/`;
+    const object = await env.MEDIA.head(key.startsWith(ownPrefix) ? key : `${ownPrefix}${key.replace(/^\//, "")}`);
+    if (!object) return json({ error: "not_found" }, 404, cors);
+    return json({ key: object.key, size: object.size, etag: object.etag }, 200, cors);
+  }
+
+  // ── Research (list / create project) ─────────────────────
+  if (path === "/v1/research/projects" && request.method === "GET") {
+    const { results } = await db
+      .prepare(
+        `SELECT id, title, topic, status, created_at, updated_at
+         FROM research_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 50`
+      )
+      .bind(uid)
+      .all();
+    return json({ projects: results ?? [] }, 200, cors);
+  }
+
+  if (path === "/v1/research/projects" && request.method === "POST") {
+    const body = (await request.json()) as Json;
+    const id = crypto.randomUUID();
+    await db
+      .prepare(
+        `INSERT INTO research_projects (id, user_id, product, title, topic, status, created_at, updated_at)
+         VALUES (?, ?, 'earshelf', ?, ?, 'active', datetime('now'), datetime('now'))`
+      )
+      .bind(id, uid, body.title ?? "Research", body.topic ?? null)
+      .run();
+    return json({ id }, 200, cors);
+  }
+
+  // ── Vaults (list / create) ───────────────────────────────
+  if (path === "/v1/vaults" && request.method === "GET") {
+    const { results } = await db
+      .prepare(
+        `SELECT v.id, v.name, v.join_code, v.created_at
+         FROM vaults v
+         LEFT JOIN vault_members m ON m.vault_id = v.id
+         WHERE v.owner_id = ? OR m.user_id = ?
+         GROUP BY v.id`
+      )
+      .bind(uid, uid)
+      .all();
+    return cachedJson({ vaults: results ?? [] }, 200, cors);
+  }
+
+  if (path === "/v1/vaults" && request.method === "POST") {
+    const body = (await request.json()) as Json;
+    const id = crypto.randomUUID();
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    await db
+      .prepare(
+        `INSERT INTO vaults (id, owner_id, product, name, join_code, created_at, updated_at)
+         VALUES (?, ?, 'earshelf', ?, ?, datetime('now'), datetime('now'))`
+      )
+      .bind(id, uid, body.name ?? "Vault", code)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO vault_members (vault_id, user_id, role, joined_at) VALUES (?, ?, 'owner', datetime('now'))`
+      )
+      .bind(id, uid)
+      .run();
+    return json({ id, join_code: code }, 200, cors);
+  }
 
   return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
 }

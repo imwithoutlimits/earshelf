@@ -21,6 +21,13 @@ function json(data: unknown, status = 200, headers: HeadersInit = {}) {
   return Response.json(data, { status, headers });
 }
 
+/** Read-only GET responses can be cached by the browser (never a shared cache: they are per-person). */
+function cachedJson(data: unknown, status = 200, cors: HeadersInit = {}, maxAgeSeconds = 300) {
+  const headers = new Headers(cors);
+  headers.set("Cache-Control", `private, max-age=${maxAgeSeconds}`);
+  return Response.json(data, { status, headers });
+}
+
 function bad(message: string, status = 400) {
   return json({ error: "bad_request", message }, status);
 }
@@ -231,7 +238,7 @@ export async function handleProductRoutes(
       )
       .bind(uid)
       .all();
-    return json({ documents: results ?? [] }, 200, cors);
+    return cachedJson({ documents: results ?? [] }, 200, cors);
   }
 
   if (path === "/v1/documents" && request.method === "POST") {
@@ -292,7 +299,7 @@ export async function handleProductRoutes(
       )
       .bind(uid)
       .all();
-    return json({ wells: results ?? [] }, 200, cors);
+    return cachedJson({ wells: results ?? [] }, 200, cors);
   }
 
   if (path === "/v1/wells" && request.method === "POST") {
@@ -334,7 +341,7 @@ export async function handleProductRoutes(
       .prepare(`SELECT display_name FROM profiles WHERE id = ?`)
       .bind(uid)
       .first<{ display_name: string | null }>();
-    return json(
+    return cachedJson(
       {
         id: uid,
         email: user.email,
@@ -434,7 +441,7 @@ export async function handleProductRoutes(
       )
       .bind(uid, uid)
       .all();
-    return json({ vaults: results ?? [] }, 200, cors);
+    return cachedJson({ vaults: results ?? [] }, 200, cors);
   }
 
   if (path === "/v1/vaults" && request.method === "POST") {

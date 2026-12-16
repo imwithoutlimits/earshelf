@@ -209,6 +209,7 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
       wordCount: r.word_count ?? content.parsed.wordCount, pageCount: r.page_count ?? undefined, durationMin: r.duration_min ?? 1,
       readingMode: r.reading_mode, cleanup: content.cleanup, report: content.report, tags: Array.isArray(r.tags) ? r.tags : [], parsed: content.parsed,
       createdAt: ms(r.created_at) ?? Date.now(), updatedAt: ms(r.updated_at) ?? Date.now(), lastPlayedAt: ms(r.last_played_at),
+      sortAt: ms(r.last_played_at) ?? ms(r.created_at) ?? Date.now(),
       researchProjectId: content.researchProjectId, researchRevision: content.researchRevision,
     };
     await db.docs.put(doc);
@@ -303,8 +304,9 @@ export function syncNow(fullPull = true): Promise<void> {
 
 async function enqueueEverything() {
   const add = (table: string, ids: string[]) => db.outbox.bulkAdd(ids.map(recordId => ({ table, recordId, op: 'put' as const, createdAt: Date.now() })));
-  const samples = new Set((await db.docs.filter(doc => doc.ephemeral === true).primaryKeys()) as string[]);
-  await add('documents', (await db.docs.filter(doc => !doc.ephemeral).primaryKeys()) as string[]);
+  // Index-only scans: primary keys come straight from the indexes, and the local sample always has a "sample-" id.
+  const samples = new Set((await db.docs.where('id').startsWith('sample-').primaryKeys()) as string[]);
+  await add('documents', ((await db.docs.orderBy('sortAt').primaryKeys()) as string[]).filter(id => !samples.has(id)));
   await add('wells', (await db.wells.toCollection().primaryKeys()) as string[]);
   await add('well_items', (await db.wellItems.toCollection().primaryKeys()) as string[]);
   await add('playback_progress', (await db.progress.filter(row => !row.docId.startsWith('sample-') && !samples.has(row.docId)).primaryKeys()) as string[]);

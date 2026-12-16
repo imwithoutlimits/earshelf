@@ -104,12 +104,12 @@ export function ResearchHomeSection({ onOpenProject, onExplore }: { onOpenProjec
   </section>;
 }
 
-export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId, onOpenDocument, onListenDocument }: { onBack: () => void; initialTab?: ResearchTab; initialProjectId?: string; onOpenDocument?: (docId: string) => void; onListenDocument?: (docId: string) => void }) {
+export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId, initialPrompt, initialQuestion, initialDocIds, onOpenDocument, onListenDocument }: { onBack: () => void; initialTab?: ResearchTab; initialProjectId?: string; /** A subject spoken to the app, sent here to be researched. */ initialPrompt?: string; /** A spoken question about the library or a book, sent here to be answered. */ initialQuestion?: string; /** When a spoken question was about one book, the ask is scoped to it. */ initialDocIds?: string[]; onOpenDocument?: (docId: string) => void; onListenDocument?: (docId: string) => void }) {
   const [tab, setTab] = useState<ResearchTab>(initialTab);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectFilter, setProjectFilter] = useState<'all' | 'active' | 'completed' | 'attention'>('all');
   const [loadingList, setLoadingList] = useState(true);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(initialPrompt ?? '');
   const [depth, setDepth] = useState<ResearchDepth>('detailed');
   const [scope, setScope] = useState('');
   const [audience, setAudience] = useState('General reader');
@@ -125,10 +125,10 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [job, setJob] = useState<ResearchJob | null>(null);
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState('');
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(initialQuestion ?? '');
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
-  const [showComposer, setShowComposer] = useState(false);
+  const [showComposer, setShowComposer] = useState(!!initialPrompt);
   const [saveError, setSaveError] = useState('');
   const [exploreTopic, setExploreTopic] = useState('');
   const [exploration, setExploration] = useState<TopicExploration | null>(null);
@@ -228,7 +228,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const openProject = async (id: string) => { setError(''); setProject(null); setJob(null); setProjectId(id); setTab('web'); setShowComposer(false); };
   const ask = async () => {
     setError(''); setAsking(true); setAnswer(null);
-    try { setAnswer(await askLibrary(question)); }
+    try { setAnswer(await askLibrary(question, initialDocIds)); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not ask your library.'); }
     finally { setAsking(false); }
   };

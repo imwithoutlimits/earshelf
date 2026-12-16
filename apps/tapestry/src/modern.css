@@ -129,7 +129,7 @@ body { font-size: var(--text-body); }
 /* ---- dropdowns: one design everywhere (the shared Select from @wells/ui replaces the phone's own plain list) ---- */
 @keyframes ui-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
 .ui-select-trigger { width: 100%; min-height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
-.ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); }
+@media (hover: hover) and (pointer: fine) { .ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); } }
 .ui-select-trigger:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
 .ui-select-trigger:disabled { opacity: .55; cursor: default; }
 .ui-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -161,4 +161,92 @@ body { font-size: var(--text-body); }
 .tapestry-profile-edit{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;font-size:13px;}
 .tapestry-profile-form{padding-top:4px;}
 .tapestry-profile-form .field-sm{margin-top:6px;}
-.tapestry-profile-form .input{width:100%;min-height:42px;padding:0 12px;}
+.tapestry-profile-form .input{width:100%;min-height:48px;padding:0 12px;}
+
+/* ==========================================================================
+   WELLS COMPONENT PARITY (§17) — the same structural deltas as earshelf, without the Poster gold:
+   button heights 48 with the play/primary split, chip weights, list rows on the 4px grid,
+   sheet radius 22, input min-height 48, and hover affordances for pointer devices only.
+   Tapestry's play/accent stays plum or warm gold per theme; nothing here imports earshelf's blue.
+   ========================================================================== */
+
+/* Buttons: 48 primary, secondary soft; .play stays the listening verb (accent), .primary is the chrome verb. */
+.btn {
+  min-height: 48px;
+  padding: 0 20px;
+  font-size: 0.9375rem; /* 15px */
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border: 0;
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: var(--radius-pill);
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+.btn.big { min-height: 52px; padding: 0 24px; font-size: 1rem; }
+.btn.primary { background: var(--acc); color: var(--fg); font-weight: 600; }
+.play { background: var(--acc); color: var(--fg); } /* the listening CTA keeps its own verb styling */
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 18%); }
+  .btn.primary:hover { background: color-mix(in srgb, var(--acc) 88%, #fff 12%); }
+  .play:hover { background: color-mix(in srgb, var(--acc) 88%, #fff 12%); }
+}
+
+/* Chips: idle 550, selected 600 inverted; compact 40 where they are filters. */
+.pill {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 550;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+.pill[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+.seg-row .pill { min-height: 44px; } /* primary choice groups keep the taller target */
+.pill[aria-pressed="true"] { animation: wells-chip-pop 120ms var(--ease-out) 1; }
+@keyframes wells-chip-pop { from { transform: scale(1); } 50% { transform: scale(1.02); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pill { animation: none; } }
+
+/* List rows: the 4px grid — gap 12, min-height 64 mobile / 56 desktop, padding on the grid. */
+.item {
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px;
+  border-radius: var(--r);
+  background: var(--surf);
+  transition: background-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.item:active { transform: scale(0.99); }
+@media (hover: hover) and (pointer: fine) { .item:hover { background: var(--soft); } }
+@media (min-width: 900px) { .item { min-height: 56px; } }
+
+/* Sheet: radius 22 (top), handle 36×4. */
+.sheet { border-radius: 22px 22px 0 0; background: var(--surf); position: relative; padding-top: 20px; }
+.sheet::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: var(--line); }
+
+/* Inputs: 48 everywhere. */
+.input, .ta { border: 0; background: var(--soft); }
+.input, .text-input { min-height: 48px; }
+.field-sm select { min-height: 48px; }
+.ui-select-trigger { min-height: 48px; }
+.input:focus-visible, .ta:focus-visible, .text-input:focus-visible, select:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+
+/* Lazy views: a quiet placeholder while a chunk arrives (P0 React.lazy). */
+.view-loading { display: flex; align-items: center; justify-content: center; min-height: 180px; color: var(--mut); }
+.view-loading-mark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: wells-loading-spin 0.8s linear infinite; }
+@keyframes wells-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .view-loading-mark { animation-duration: 1.6s; } }

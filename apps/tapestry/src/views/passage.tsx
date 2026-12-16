@@ -17,6 +17,7 @@ import { Icon, PlayGlyph, UpgradeNote } from '../ui';
 import { usePlan } from '../billing';
 import { MemoryGames } from './memoryGames';
 import { useNav } from '../nav';
+import { ensureReadingFonts } from '../fonts';
 
 export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; wellId?: string; reflectOnOpen?: boolean }) {
   const plan = usePlan(); const [cmpLocked, setCmpLocked] = useState(false); const [related, setRelated] = useState(false); const [orig, setOrig] = useState(false);
@@ -26,6 +27,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   const [cloudEntries, setCloudEntries] = useState<Array<{ id: string; note: string; verse_text: string; verse_start: number; verse_end: number }>>([]);
   const [cloudReady, setCloudReady] = useState(false); const [cloudBusy, setCloudBusy] = useState(false);
   const ref = parseRefKey(k);
+  useEffect(() => { void ensureReadingFonts(); }, []); // Literata arrives with the passage (the reader), not at start
   useEffect(() => { void loadPassage(k).then(setP); }, [k]);
   useEffect(() => {
     let live = true;

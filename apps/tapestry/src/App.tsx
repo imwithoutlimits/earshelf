@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
@@ -11,17 +11,33 @@ import { flush, setToast } from './activity';
 import { usePlayer } from './audio';
 import { Icon, Seg } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
-import { JourneyDayView, JourneyDetail, JourneysScreen } from './views/journeys';
 import { applyJourneyPreviewParam } from './journeys';
 import { startPrefsSync } from './sync';
+import { idleReadingFonts } from './fonts';
 import { Home } from './views/home';
-import { Wells, WellDetail, SaveSheet, NewWellSheet } from './views/wells';
-import { Activity } from './views/activity';
-import { Search } from './views/search';
-import { PassageView, Memorize } from './views/passage';
-import { MiniPlayer, PlayerView } from './views/player';
-import { Profile } from './views/profile';
+import { MiniPlayer } from './views/player';
 import { CHIP_TO_WELL, TOPIC_CHIPS } from '@wells/scripture';
+
+// Non-Home views load only when opened, so the first screen arrives with the smallest possible bundle.
+// MiniPlayer stays eager (it sits on every tab); everything else arrives in its own chunk.
+const Wells = lazy(() => import('./views/wells').then((m) => ({ default: m.Wells })));
+const WellDetail = lazy(() => import('./views/wells').then((m) => ({ default: m.WellDetail })));
+const SaveSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.SaveSheet })));
+const NewWellSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.NewWellSheet })));
+const Activity = lazy(() => import('./views/activity').then((m) => ({ default: m.Activity })));
+const Search = lazy(() => import('./views/search').then((m) => ({ default: m.Search })));
+const PassageView = lazy(() => import('./views/passage').then((m) => ({ default: m.PassageView })));
+const Memorize = lazy(() => import('./views/passage').then((m) => ({ default: m.Memorize })));
+const PlayerView = lazy(() => import('./views/player').then((m) => ({ default: m.PlayerView })));
+const Profile = lazy(() => import('./views/profile').then((m) => ({ default: m.Profile })));
+const JourneysScreen = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneysScreen })));
+const JourneyDetail = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDetail })));
+const JourneyDayView = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDayView })));
+
+/** A quiet placeholder while a lazily loaded view arrives, so the layout never jumps. */
+function ViewLoading() {
+  return <div className="view-loading wells-fade-in" role="status" aria-label="Loading"><span className="view-loading-mark" aria-hidden /></div>;
+}
 
 type Tab = 'home' | 'wells' | 'activity' | 'profile';
 const TABS: Array<[Tab, string]> = [['home', 'Home'], ['wells', 'Wells'], ['activity', 'Activity'], ['profile', 'Profile']];
@@ -52,6 +68,7 @@ export function App() {
   useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; if (isThemeChoice(theme)) writeThemeMirror(theme); document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#F8F4EC' : t === 'field' ? '#6b1e3f' : '#1A1714'); }, [theme]);
   const nav: Nav = { go: (o) => withViewTransition(() => setStack((s) => [...s, o])), back: () => withViewTransition(() => setStack((s) => s.slice(0, -1))), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => withViewTransition(() => { setStack([]); setTab(t); }) };
   useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
+  useEffect(() => { idleReadingFonts(); }, []); // Inter is all that loads at start; Literata follows on the first idle moment, for the verse on Home
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
   useBackLayer(tab !== 'home', () => withViewTransition(() => setTab('home')));
@@ -63,14 +80,14 @@ export function App() {
         <div className="main" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' }}>
           <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
           <AmbientHost />
-          {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}
+          {tab === 'home' && <Home />}{tab === 'wells' && <Suspense fallback={<ViewLoading />}><Wells /></Suspense>}{tab === 'activity' && <Suspense fallback={<ViewLoading />}><Activity /></Suspense>}{tab === 'profile' && <Suspense fallback={<ViewLoading />}><Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} /></Suspense>}
           {pl.queue.length > 0 && top?.t !== 'player' && <MiniPlayer onOpen={() => nav.go({ t: 'player' })} />}
         </div>
         {stack.map((_, i) => <BackLayer key={i} onClose={() => setStack((s) => s.slice(0, -1))} />)}
         {top && <div className="overlay" role="region" aria-label={top.t}>
-          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} reflectOnOpen={top.reflectOnOpen} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
+          {top.t === 'search' && <Suspense fallback={<ViewLoading />}><Search /></Suspense>}{top.t === 'well' && <Suspense fallback={<ViewLoading />}><WellDetail id={top.id} /></Suspense>}{top.t === 'passage' && <Suspense fallback={<ViewLoading />}><PassageView k={top.key} wellId={top.wellId} reflectOnOpen={top.reflectOnOpen} /></Suspense>}{top.t === 'memorize' && <Suspense fallback={<ViewLoading />}><Memorize k={top.key} /></Suspense>}{top.t === 'player' && <Suspense fallback={<ViewLoading />}><PlayerView /></Suspense>}{top.t === 'journeys' && <Suspense fallback={<ViewLoading />}><JourneysScreen /></Suspense>}{top.t === 'journey' && <Suspense fallback={<ViewLoading />}><JourneyDetail id={top.id} /></Suspense>}{top.t === 'journeyDay' && <Suspense fallback={<ViewLoading />}><JourneyDayView id={top.id} day={top.day} /></Suspense>}
         </div>}
-        {saving && <SaveSheet keys={saving} onClose={() => setSaving(null)} />}{newWell && <NewWellSheet onClose={() => setNewWell(false)} />}
+        {saving && <Suspense fallback={null}><SaveSheet keys={saving} onClose={() => setSaving(null)} /></Suspense>}{newWell && <Suspense fallback={null}><NewWellSheet onClose={() => setNewWell(false)} /></Suspense>}
         {onboarded === null && <Onboarding onDone={() => void db.settings.get('onboarded')} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
