@@ -130,6 +130,11 @@ export default {
       const headers = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
       headers.set("Vary", "Origin");
+      // Read-only reference data only: the voice catalogue and server capabilities can be reused by
+      // the browser for two minutes without harm. Everything else (chunks, previews, jobs) stays uncached.
+      if (request.method === "GET" && (url.pathname === "/v1/voices" || url.pathname === "/v1/capabilities")) {
+        headers.set("Cache-Control", "private, max-age=120");
+      }
       return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
 
