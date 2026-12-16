@@ -19,13 +19,15 @@ const EXAMPLES = ['Play the queue', 'Open my last book', 'Research the Roman Rep
 /**
  * Speak to your library: the microphone listens, the sentence becomes one intent — open or play a
  * book, play the queue or a well, send a subject to the research workspace, or ask a question — and
- * one tap carries it out.
+ * one tap carries it out. When the browser cannot listen (or the microphone is denied), the same
+ * parser runs on a typed sentence so the sheet is never a dead end.
  */
 export function VoiceSheet({ onClose, onOpenDoc, onStartDoc, onPlayQueue, onPlayWell, onResearch, onAsk }: { onClose: () => void } & VoiceActions) {
   const mic = useSpeechInput();
   const supported = speechSupported();
   const [intent, setIntent] = useState<VoiceIntent | null>(null);
   const [parsing, setParsing] = useState(false);
+  const [typed, setTyped] = useState('');
 
   // A finished sentence is parsed as soon as it arrives.
   useEffect(() => {
@@ -37,8 +39,20 @@ export function VoiceSheet({ onClose, onOpenDoc, onStartDoc, onPlayQueue, onPlay
       .then((parsed) => { if (live) setIntent(parsed); })
       .catch(() => { if (live) setIntent({ kind: 'unknown', text }); })
       .finally(() => { if (live) setParsing(false); });
-    return () => { live = false; };
   }, [mic.finalText, parsing]);
+
+  // One parser for the microphone and the keyboard.
+  const parse = (text: string) => {
+    const clean = text.trim();
+    if (!clean || parsing) return;
+    let live = true;
+    setParsing(true);
+    setIntent(null);
+    resolveVoiceIntent(clean)
+      .then((parsed) => { if (live) setIntent(parsed); })
+      .catch(() => { if (live) setIntent({ kind: 'unknown', text: clean }); })
+      .finally(() => { if (live) setParsing(false); });
+  };
 
   const transcript = mic.finalText || mic.interim;
   const description = intent ? describeIntent(intent) : null;
@@ -69,12 +83,7 @@ export function VoiceSheet({ onClose, onOpenDoc, onStartDoc, onPlayQueue, onPlay
         <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={22} /></button>
       </header>
 
-      {!supported ? (
-        <div className="voice-error" role="alert">
-          <strong>Voice input is not available in this browser.</strong>
-          <span>Chrome, Edge and Safari can listen. Everything else in earshelf still works the same.</span>
-        </div>
-      ) : (
+      {supported && (
         <>
           <div className="voice-stage">
             <button
@@ -94,35 +103,59 @@ export function VoiceSheet({ onClose, onOpenDoc, onStartDoc, onPlayQueue, onPlay
           </div>
 
           {mic.error && <div className="voice-error" role="alert"><span>{mic.error}</span></div>}
-
-          {intent && description && (
-            <div className="voice-intent" role="status">
-              <span className="voice-intent-icon" aria-hidden>{iconFor(intent.kind)}</span>
-              <span className="voice-intent-body">
-                <strong>{description.title}</strong>
-                <span>{description.detail}</span>
-              </span>
-              {ready && <button className="btn primary" onClick={run}>Go</button>}
-            </div>
-          )}
-
-          {intent && intent.kind === 'unknown' && (
-            <div className="voice-error" role="status">
-              <span>Nothing in your library matched that. Try naming a book, a well, or a subject to research.</span>
-            </div>
-          )}
-
-          <div className="voice-examples">
-            <span className="label">Try saying</span>
-            <div className="chip-row" role="list" aria-label="Example commands">
-              {EXAMPLES.map((example) => (
-                <button key={example} className="chip" role="listitem" onClick={() => { setIntent(null); mic.reset(); void resolveVoiceIntent(example).then(setIntent); }}>{example}</button>
-              ))}
-              <button className="chip" role="listitem" onClick={() => void onPlayQueue()}><ListMusic size={14} aria-hidden /> Play the queue</button>
-            </div>
-          </div>
         </>
       )}
+
+      {!supported && (
+        <div className="voice-error" role="note">
+          <strong>Voice input is not available in this browser.</strong>
+          <span>Chrome, Edge and Safari can listen. You can type a command below instead — it does exactly the same thing.</span>
+        </div>
+      )}
+
+      {/* The typed path is always here: it covers browsers without speech recognition, denied
+          microphones, and noisy rooms where speaking at the phone is awkward. */}
+      <form
+        className="voice-type"
+        onSubmit={(e) => { e.preventDefault(); parse(typed); setTyped(''); }}
+      >
+        <input
+          className="text-input"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder="Or type it: play the queue, open a book, research a subject, ask a question…"
+          aria-label="Type a command for your library"
+          maxLength={400}
+        />
+        <button className="btn primary" type="submit" disabled={typed.trim().length < 2 || parsing}>Go</button>
+      </form>
+
+      {intent && description && (
+        <div className="voice-intent" role="status">
+          <span className="voice-intent-icon" aria-hidden>{iconFor(intent.kind)}</span>
+          <span className="voice-intent-body">
+            <strong>{description.title}</strong>
+            <span>{description.detail}</span>
+          </span>
+          {ready && <button className="btn primary" onClick={run}>Go</button>}
+        </div>
+      )}
+
+      {intent && intent.kind === 'unknown' && (
+        <div className="voice-error" role="status">
+          <span>Nothing in your library matched that. Try naming a book, a well, or a subject to research.</span>
+        </div>
+      )}
+
+      <div className="voice-examples">
+        <span className="label">Try saying</span>
+        <div className="chip-row" role="list" aria-label="Example commands">
+          {EXAMPLES.map((example) => (
+            <button key={example} className="chip" role="listitem" onClick={() => { mic.reset(); parse(example); }}>{example}</button>
+          ))}
+          <button className="chip" role="listitem" onClick={() => void onPlayQueue()}><ListMusic size={14} aria-hidden /> Play the queue</button>
+        </div>
+      </div>
     </Sheet>
   );
 }
