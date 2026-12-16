@@ -4,7 +4,7 @@
 
 - Replaces the old small-model-first generation pool with task-aware provider ordering.
 - Adds Groq GPT-OSS 120B, Gemini 3.8 Flash, Cloudflare Workers AI Qwen 3.8 27B, and OpenRouter Free adapters.
-- Uses round-robin rotation by default, with health-based cooldown, one controlled same-provider format-repair attempt, and failover after 429s, provider errors, timeouts, empty output, or a second invalid response.
+- Uses round-robin rotation by default, with health-based cooldown, validate-then-failover (a response that fails its structured-JSON validation fails over to the next provider; one same-provider retry is allowed for a malformed-JSON reply only, and any other failure — 429s, provider errors, timeouts, empty output — fails over immediately), and failover after a second invalid response.
 - Keeps the legacy `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` provider working as the first configured member.
 - Keeps Ollama available for embeddings. Its chat model is not used for generation unless `AI_OLLAMA_FALLBACK=true`.
 - Adds per-provider request caps, conservative estimated spend limits, input/output size caps, request timeouts, and provider diagnostics.
@@ -46,8 +46,28 @@ Recommended defaults (already supplied by `deploy/docker-compose.yml`):
 | `TAVILY_MAX_DAILY_CREDITS` | `30` | Each advanced Tavily search reserves two credits. |
 | `BRAVE_MAX_DAILY_REQUESTS` | `30` | Daily fallback search cap. |
 | `AI_OLLAMA_FALLBACK` | `false` | Keep Ollama out of generation unless explicitly enabled. |
+| `AI_EXTRA_BASE_URL` | — | Optional extra strong model through the same rotation interface (any OpenAI-compatible endpoint). With no base URL the entry is skipped. |
+| `AI_EXTRA_API_KEY` / `AI_EXTRA_MODEL` / `AI_EXTRA_LABEL` / `AI_EXTRA_TIMEOUT_MS` | — | Settings for the extra provider above. It is appended after the built-ins, so task-aware ordering is preserved. |
 
-Request and estimated-spend counters are in-memory per API process and reset on API restart. They are an application safety rail, not a substitute for vendor billing alerts, hard account limits or a durable monthly finance ledger. Set hard spending limits/alerts in Groq, Google, Cloudflare and OpenRouter dashboards as well.
+Request and estimated-spend counters are in-memory per API process, backed by the durable daily counters described above (migration `0064`); they are still an application safety rail, not a substitute for vendor billing alerts, hard account limits or a durable monthly finance ledger. Set hard spending limits/alerts in Groq, Google, Cloudflare and OpenRouter dashboards as well.
+
+## Additional providers and TTS engines (evaluated, non-breaking)
+
+- Additional generation providers are added only through the existing rotation interfaces: any OpenAI-compatible endpoint can be appended to the pool via its env-configured entry (base URL, key, model, caps). A provider with a missing key is skipped — features keep working with only the existing providers, and configured providers show up in the `/status` diagnostics (`aiProviders`).
+- Task-aware ordering is preserved (simple tasks reach the fast providers first; research/complex tasks reach the stronger ones first). No ordering shortcuts were added for new providers.
+- Additional open-source / Z-style TTS engines beside Kokoro and Deepgram were evaluated. The current pipeline contract (chunked synthesis with PCM in / MP3 out, pooled concurrency, streaming-friendly per-chunk latency) is matched today by the OpenAI-compatible engine shape (`makeOpenAiLike`). Engines that cannot meet the chunk/streaming contract are documented as **Phase 2** and are not wired in; nothing in the existing TTS path changed.
+
+## Durable daily counters
+
+Migration `0064_ai_daily_usage.sql` adds an `ai_daily_usage` table plus a `bump_ai_daily_usage` RPC. On API startup the service loads today's rows into its in-memory counters, and each billable request is persisted through the RPC (fire-and-forget). Consequences:
+
+- After an API restart, users can no longer exceed the daily AI quotas only because the in-memory counters reset.
+- Several API instances add up instead of overwriting each other (the RPC sums on conflict).
+- If persistence is unavailable, the service fails open: the API keeps running, a single warning is logged, and the in-memory limits apply at half strength until persistence is back.
+
+## Rotation behaviour (validate-then-failover)
+
+`makeRotation` in `services/api/src/ai/rotation.ts` works like this: each request starts with the next healthy provider in the pool; the reply is validated by the caller's `validate` function; a reply that fails validation is retried ONCE on the same provider (a malformed-JSON reply often comes back correct on a second try) and then fails over to the next provider. Any other failure — HTTP 429/5xx, timeout, empty output, network error — fails over immediately with no same-provider retry. A provider that failed is rested for a while (see `restFor`) and skipped. If everyone is resting, the one that comes back soonest is tried anyway, so a request is never refused only because of the rest timers.
 
 ## Task routing
 
@@ -74,7 +94,7 @@ Authenticated JSON body:
 { "prompt": "Explain the current evidence and practical implications of ..." }
 ```
 
-The route first interprets the assignment and creates up to two complementary search queries, then searches, drafts and independently audits the result. The route is plan-gated using the existing Earshelf `summaries` entitlement and charges three AI requests because it runs three model stages. It returns `{ title, summary, markdown, sources, caveats, researchedAt }`. Tavily is preferred; Brave is used if Tavily is unavailable or fails. Source pages are safely fetched and extracted when search snippets are too short. Citations are restricted to retrieved source IDs, and the article must pass a separate evidence audit before it is returned.
+The route first interprets the assignment and creates up to two complementary search queries, then searches, drafts and independently audits the result. The route is plan-gated using the existing Earshelf `summaries` entitlement and charges three AI requests because it runs three model stages. It returns `{ title, summary, markdown, sources, caveats, researchedAt }`. Search providers run in this order, skipping any that are not configured: Tavily (deep content) → Firecrawl (scrape) → Brave (broad web) → SearXNG (self-hosted). Source pages are safely fetched and extracted when search snippets are too short. Citations are restricted to retrieved source IDs, and the article must pass a separate evidence audit before it is returned.
 
 This repository currently has URL-to-library import, but no existing user-facing article-authoring screen. The research API is implemented without changing the import flow or adding an unrequested UI entry point.
 
