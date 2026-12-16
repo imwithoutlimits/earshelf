@@ -132,12 +132,27 @@ export default {
       "/v1/jobs",
       "/v1/tapestry/narrate",
     ]);
-    if (oracleRoutes.has(url.pathname)) {
+    // Everything under /v1/tapestry/* (wells, reflections, study guides, sermon review, journeys) and
+    // the owner-gated /v1/admin/tapestry/* routes live only on the Coolify API — no copy of them runs
+    // in this Worker. Forwarding the whole family means a Pages build that falls back to this Worker
+    // (no VITE_API_URL at build time) still reaches them instead of answering "not_found".
+    const oraclePrefixes = ["/v1/tapestry/", "/v1/admin/tapestry"];
+    const isOracleRoute = oracleRoutes.has(url.pathname) || oraclePrefixes.some((p) => url.pathname.startsWith(p));
+    if (isOracleRoute) {
       const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
       const upstreamUrl = `${origin}${url.pathname}${url.search}`;
       const upstreamRequest = new Request(upstreamUrl, request);
       upstreamRequest.headers.set("X-App-Source", "tapestry" );
-      const upstream = await fetch(upstreamRequest);
+      let upstream: Response;
+      try {
+        upstream = await fetch(upstreamRequest);
+      } catch (e) {
+        // The AI server is unreachable: say so clearly instead of leaving the app to show a bare network error.
+        return Response.json(
+          { error: "ai_server_unreachable", message: "The AI server could not be reached. Check API_ORIGIN on this Worker and that the Coolify service is running." },
+          { status: 502, headers: cors }
+        );
+      }
       const headers = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
       headers.set("Vary", "Origin");
@@ -169,7 +184,7 @@ export default {
     }
 
     return Response.json(
-      { error: "not_found", message: "Route not found. Auth: /api/auth/*" },
+      { error: "not_found", message: "This feature is not available on the API gateway. Data features need the TAPESTRY_DB binding; AI features need API_ORIGIN pointed at the Coolify AI server." },
       { status: 404, headers: cors }
     );
   },
