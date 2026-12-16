@@ -169,6 +169,25 @@ async function lookAhead(from: number) {
 
 const publish = () => player.setChunks([...loaded.values()]);
 
+/**
+ * The two parts after the one starting now, fetched together the moment playback begins, so the change
+ * from one part to the next never waits on the network under normal conditions. It never blocks the part
+ * that is starting (beforePlay already made that one), never starts the same part twice (the flights map
+ * joins whoever asks), and keeps the free plan's single-part preview exactly as it was.
+ */
+async function prefetchNeighbors(ci: number, count = 2) {
+  const a = active;
+  if (!a || !navigator.onLine) return;
+  const my = aheadToken;
+  try { if (!hasFeature(await currentPlan(), 'natural_tts')) return; }
+  catch { return; }
+  const targets: number[] = [];
+  for (let k = 1; k <= count && ci + k < a.plan.length; k++) if (!loaded.has(ci + k)) targets.push(ci + k);
+  if (!targets.length) return;
+  await Promise.allSettled(targets.map((k) => ensureChunk(k, 'ahead').catch(() => {})));
+  if (my === aheadToken && active === a) publish();
+}
+
 let lastPrefetch = -1;
 export function installServerVoice() {
   player.beforePlay = async (index) => {
@@ -183,6 +202,7 @@ export function installServerVoice() {
     if (ci < 0) return;
     await ensureChunk(ci);
     publish();
+    if (ci !== lastPrefetch) { lastPrefetch = ci; void prefetchNeighbors(ci); } // next two parts, in parallel, off the playback path
     void lookAhead(ci);
   };
   // Top the cushion up every few seconds while a natural voice is playing (cheap when nothing is missing).
