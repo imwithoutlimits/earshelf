@@ -41,6 +41,7 @@ export async function demoRequest(path, { method = 'GET', params = {}, body } = 
     case 'export': return load(`export.${app}`);
     case 'user': { const u = (await load(`export.${app}`)).rows.find((x) => x.id === params.id); if (!u) throw new Error('That person is not in the demo.'); return { user: u, outreach: [], usage: u.status === 'free' ? [] : [{ metric: 'ai_requests', used: 14 }, { metric: 'server_tts_minutes', used: 62 }] }; }
     case 'outreach/log': return load(`outreach-log.${app}`);
+    case 'tapestry/journeys': return load('journeys.tapestry');
     case 'team': return load('team');
     case 'audience': case 'revenue': case 'templates': case 'usage': case 'offers': return load(`${path}.${app}`);
     default: throw new Error(`Demo has no data for ${path}.`);

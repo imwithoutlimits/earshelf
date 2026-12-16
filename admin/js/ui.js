@@ -47,6 +47,7 @@ const ICONS = {
   team: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
   chev: 'M6 9l6 6 6-6', menu: 'M4 6h16M4 12h16M4 18h16', x: 'M6 6l12 12M18 6L6 18', mail: 'M3 6h18v12H3zM3 7l9 7 9-7', check: 'M5 13l4 4L19 7',
   down: 'M12 5v14M5 12l7 7 7-7', up: 'M12 19V5M5 12l7-7 7 7', out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', dl: 'M12 3v12M7 10l5 5 5-5M4 21h16', send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8M7.5 7.5h.01',
+  route: 'M6 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 16c4 0 4-5 9-5M8.9 13.5C10 15 13 16.5 18 13.5',
 };
 export function icon(name, size = 20) {
   return s('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] ?? ICONS.home }));
