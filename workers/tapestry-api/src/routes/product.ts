@@ -464,5 +464,8 @@ export async function handleProductRoutes(
     return json({ id, join_code: code }, 200, cors);
   }
 
-  return json({ error: "not_found", message: `No product route for ${path}` }, 404, cors);
+  // Not a product route. Returning null (instead of a local 404) lets the gateway forward this
+  // request to the Coolify AI service, which owns every other /v1/* family — so the app can never
+  // see "No product route for …" from here again.
+  return null;
 }
