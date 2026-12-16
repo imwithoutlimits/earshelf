@@ -1,0 +1,166 @@
+/* Tapestry, modern layer. Loaded after styles.css. Rounded, calm surfaces; one clear action per block; a floating mini player.
+   The three themes (dark, light, field) keep working because everything still reads the same colour variables. */
+:root { --r: 16px; --soft: color-mix(in srgb, var(--surf) 92%, var(--ink) 8%); --glass: color-mix(in srgb, var(--surf) 90%, transparent); --lift: 0 10px 30px rgba(0, 0, 0, .28); }
+.screen { padding: max(var(--space-4), env(safe-area-inset-top)) var(--page-pad-x) var(--space-6); }
+.screen > * + * { margin-top: 2px; }
+.h1 { font-size: var(--text-display); }
+.label { letter-spacing: .02em; }
+
+/* rows become soft cards instead of ruled lines */
+.item { border-top: 0; background: var(--surf); border-radius: var(--r); padding: 14px 14px; margin-top: 8px; width: 100%; }
+.item .no { width: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--tx); }
+.item .t { font-size: 16px; }
+.sec { border-radius: var(--r); background: var(--surf); padding: 14px 16px; margin-top: 12px; border: 0; }
+.sec.row { gap: 14px; }
+
+/* buttons, pills — structural parity with the Wells family: 48px buttons, 550/600 chip weights */
+.btn { border: 0; background: var(--soft); min-height: 48px; padding: 0 20px; }
+.btn.primary { background: var(--acc); box-shadow: 0 8px 22px color-mix(in srgb, var(--acc) 30%, transparent); }
+.pill { border: 0; background: var(--soft); min-height: 44px; padding: 0 16px; font-weight: 550; }
+.pill[aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent) inset; }
+.input, .ta { border: 0; background: var(--soft); }
+.input { border-radius: 99px; }
+.icon-btn.plain { color: var(--ink); }
+
+/* home: the verse is the hero */
+.verse { font-size: clamp(26px, 7.4vw, 34px); line-height: 1.18; }
+.screen .btn.primary.big { width: 100%; min-height: 56px; margin-top: 20px; }
+
+/* tabs and the floating mini player */
+.tabs { background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 0; padding: 8px 8px max(12px, env(safe-area-inset-bottom)); }
+.tabs button { gap: 4px; color: var(--mut); }
+.tabs button[aria-current=page] { color: var(--ink); }
+.tabs button[aria-current=page] svg { background: var(--soft); box-sizing: content-box; padding: 4px 18px; margin: -4px 0; border-radius: 99px; color: var(--tx); }
+.mini { width: auto; margin: 0 12px 8px; border: 0; border-radius: var(--r); background: var(--soft); box-shadow: var(--lift); padding: 10px 12px; }
+.mini .play { width: 44px; height: 44px; }
+
+/* sheets and overlays — top radius 22, one 36×4 drag handle (the component's own) */
+.sheet { border-radius: 22px 22px 0 0; background: var(--surf); position: relative; padding-top: 20px; }
+.sheet::before { display: none; }
+.sheet-backdrop { backdrop-filter: blur(2px); }
+.toast { box-shadow: var(--lift); }
+.opt { border-radius: 14px; }
+.play.lg { box-shadow: 0 10px 26px color-mix(in srgb, var(--acc) 38%, transparent); }
+.bar, .bar > i { height: 6px; }
+
+/* ---------- smaller, aligned, one line where it fits ---------- */
+body { font-size: var(--text-body); }
+.h1 { font-size: var(--text-display); line-height: var(--leading-display); }
+.verse { font-size: clamp(22px, 6.4vw, 28px); }
+.sec .b, .sec > .b { font-size: 16px; }
+.label { font-size: 12px; }
+.sm { font-size: 13px; }
+.item .t, .item .well-name { font-size: 15px; }
+.well-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.item .grow { min-width: 0; }
+.item { min-height: 64px; }
+.item .sm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-size: 13px; min-height: 44px; padding: 0 14px; }
+.btn { font-size: 15px; min-height: 48px; padding: 0 20px; }
+.btn.big { font-size: 16px; min-height: 52px; }
+
+/* Choice groups wrap cleanly on narrow screens while retaining equal-width options. */
+.seg-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+.seg-row .pill { flex: 1 1 88px; min-width: min(100%, 88px); padding: 0 8px; min-height: 44px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Toolbars remain compact on wide screens and wrap instead of overflowing on phones. */
+[role="toolbar"] { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+[role="toolbar"] .btn { font-size: 14px; min-height: 44px; padding: 0 14px; white-space: normal; }
+[role="toolbar"] .b { font-size: 15px; }
+
+/* drop-downs in the listening card */
+.field-sm { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.field-sm select { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--soft); color: var(--ink); font-size: 15px; }
+
+/* a vault you can open looks like something to tap: tinted, outlined in the accent colour, with an arrow */
+.vt-open { position: relative; background: color-mix(in srgb, var(--acc) 16%, var(--surf)) !important; border: 1.5px solid var(--acc) !important; padding-right: 44px !important; cursor: pointer; }
+.vt-open::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-52%); font-size: 28px; line-height: 1; color: var(--acc); }
+.vt-open strong { font-size: 16px; }
+.vt-open:active { filter: brightness(1.08); }
+
+/* Keep the Profile reminders controls tucked away until requested. */
+.profile-disclosure > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; }
+.profile-disclosure > summary::-webkit-details-marker { display: none; }
+.profile-disclosure > summary::after { content: '+'; font-size: 20px; line-height: 1; color: var(--mut); }
+.profile-disclosure[open] > summary::after { content: '−'; }
+.profile-disclosure-body { padding-top: 12px; }
+.profile-disclosure-body > .reminders-card-body { padding: 0; }
+
+/* Phase 0: bridge the shared Wells semantic palette into Tapestry's existing
+   component variables. The legacy Field theme remains available. */
+:root[data-app="tapestry"] {
+  --bg: var(--ground);
+  --surf: var(--raised);
+  --mut: var(--ink-2);
+  --line: var(--rule);
+  --acc: var(--accent);
+  --fg: var(--on-accent);
+  --tx: var(--accent);
+  --dot: var(--ink-3);
+  --today: var(--accent-warm);
+  --r: var(--radius-md);
+  --lift: var(--shadow-raised);
+  --mini-player-h: 0px;
+}
+:root[data-app="tapestry"]:has(.mini) { --mini-player-h: 64px; }
+.screen { padding-bottom: var(--content-pad-bottom); }
+.toast { bottom: var(--toast-offset); }
+
+/* A quiet stone-and-page illustration for the empty well; deliberately not a generic productivity motif. */
+.brand-illustration { display:block; width:min(100%, 280px); height:auto; margin:0 auto 10px; }
+.well-empty .brand-illustration { color:var(--ink); }
+.tapestry-splash { min-height:100svh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:#F8F4EC; color:#2A2420; text-align:center; }
+.tapestry-splash strong { font:600 30px/1 var(--f); letter-spacing:-.04em; }
+.tapestry-splash span:last-child { color:#6B5E52; font-size:14px; }
+.tapestry-splash-mark { width:64px; height:64px; display:block; }
+/* Wells Phase 2: calm onboarding and reflection entry. */
+.tapestry-onboarding h2 { margin: 4px 0 8px; }
+.tapestry-onboarding > .mut { max-width: 38ch; }
+.tapestry-onboarding .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.tapestry-onboarding .pill { min-height: 42px; }
+.well-empty { margin: 18px 0 4px; padding: 22px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surf); }
+.well-empty h2 { font: 500 1.35rem/1.2 var(--s); margin: 0 0 6px; }
+.well-empty p { max-width: 36ch; margin: 0 0 14px; }
+.tapestry-reflection { transition: background 240ms ease-out, border-color 240ms ease-out; }
+.tapestry-reflection.is-writing { border-color: var(--acc); }
+.tapestry-reflection .ta { width: 100%; min-height: 112px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .tapestry-reflection { transition: none; } }
+
+/* ---- dropdowns: one design everywhere (the shared Select from @wells/ui replaces the phone's own plain list) ---- */
+@keyframes ui-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+.ui-select-trigger { width: 100%; min-height: 48px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+.ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); }
+}
+.ui-select-trigger:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
+.ui-select-trigger:disabled { opacity: .55; cursor: default; }
+.ui-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-chevron { flex: none; color: var(--mut); transition: transform 160ms ease-out; }
+.ui-select-trigger[aria-expanded="true"] .ui-select-chevron { transform: rotate(180deg); }
+.ui-select-pop { position: fixed; z-index: 120; display: flex; overflow: hidden; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--lift); animation: ui-select-in 160ms ease-out both; }
+.ui-select-list { flex: 1; margin: 0; padding: 6px; list-style: none; overflow-y: auto; overscroll-behavior: contain; outline: none; color: var(--ink); }
+.ui-select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 12px; border-radius: 10px; font-size: 15px; line-height: 1.3; cursor: pointer; }
+.ui-select-option.active { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ui-select-option.selected { font-weight: 600; }
+.ui-select-option[aria-disabled="true"] { opacity: .45; cursor: default; }
+.ui-select-check { flex: none; color: var(--tx); }
+@media (prefers-reduced-motion: reduce) { .ui-select-pop { animation: none; } .ui-select-chevron { transition: none; } }
+
+/* ---- the beat after a passage: the field that rises beside the softened text ---- */
+.tapestry-beat { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+
+
+/* Compact Tapestry identity header; Home keeps its own original search control. */
+.tapestry-app-header{position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:5px var(--page-pad-x);background:var(--bg);}
+.tapestry-wordmark{font:600 18px/1 var(--f);letter-spacing:-.04em;color:var(--ink);}
+.tapestry-app-header-actions{display:flex;align-items:center;}
+.tapestry-header-avatar{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--surf);color:var(--ink);padding:0;font:600 13px/1 var(--f);cursor:pointer;}
+.tapestry-header-avatar img{width:100%;height:100%;object-fit:cover;}
+.tapestry-profile-avatar{position:relative;flex:none;width:48px;height:48px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--soft);color:var(--tx);font-size:18px;font-weight:700;}
+.tapestry-profile-avatar img{width:100%;height:100%;object-fit:cover;}
+.tapestry-profile-avatar input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;}
+.tapestry-avatar-camera{position:absolute;right:1px;bottom:1px;width:16px;height:16px;border:1.5px solid var(--surf);border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--fg);pointer-events:none;}
+.tapestry-profile-edit{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 11px;font-size:13px;}
+.tapestry-profile-form{padding-top:4px;}
+.tapestry-profile-form .field-sm{margin-top:6px;}
+.tapestry-profile-form .input{width:100%;min-height:48px;padding:0 12px;}
