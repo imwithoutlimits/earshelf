@@ -11,12 +11,6 @@ interface Item { str: string; x: number; y: number; h: number }
 
 const ascii = (b: Uint8Array, from: number, to: number) => { let t = ''; for (let i = Math.max(0, from); i < Math.min(b.length, to); i++) t += String.fromCharCode(b[i]); return t; };
 
-/** Lets the browser paint between pages: the import loop runs on the main thread, and a long PDF must not freeze the progress or the page. */
-const yieldToMain = () => new Promise<void>((resolve) => {
-  const sched = (window as Window & { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  if (sched?.yield) { void sched.yield().then(resolve).catch(resolve); } else setTimeout(resolve, 0);
-});
-
 /**
  * Some PDFs have junk in front of the "%PDF-" mark or after the last "%%EOF" (email and download tools do this), and the reader then
  * says "Invalid Root reference". Cutting those off often makes the very same file open. Returns null when there is nothing to cut.
@@ -74,8 +68,6 @@ function pageToText(items: Item[]): string {
 
 export async function importPdf(file: File, onProgress?: (done: number, total: number) => void): Promise<Imported> {
   const data = new Uint8Array(await file.arrayBuffer());
-  // The extraction worker is already configured (pdf.worker.min.mjs via ?url above); pages below are read through it,
-  // and the loop yields between pages so the progress line and the rest of the page keep responding.
   const pdf = await openPdf(data);
   const pages: string[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
@@ -88,7 +80,6 @@ export async function importPdf(file: File, onProgress?: (done: number, total: n
     }
     pages.push(pageToText(items));
     onProgress?.(n, pdf.numPages);
-    await yieldToMain();
   }
   const chars = pages.reduce((n, p) => n + p.length, 0);
   if (chars < 40 * pdf.numPages) throw new NeedsOcrError();
@@ -116,7 +107,6 @@ export async function ocrPdf(file: File, onProgress: (done: number, total: numbe
       canvas.width = viewport.width; canvas.height = viewport.height;
       await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
       pages.push((await worker.recognize(canvas)).data.text);
-      await yieldToMain();
     }
     onProgress(pdf.numPages, pdf.numPages);
   } finally { await worker.terminate(); }

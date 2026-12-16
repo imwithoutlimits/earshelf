@@ -1,15 +1,17 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ResearchHomeSection } from './ResearchWorkspace';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { useBackLayer, Select } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
-import { db, deleteDocument, queueSync, uid, type DocRecord, type ProgressRecord } from '../db';
+import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
 import { formatDuration, player, usePlayer, usePlan, useSetting, type HomeLayout } from '../hooks';
 import { Sheet } from '../components/Sheet';
 import { DocCover } from '../components/DocCover';
 import { ShelfIllustration } from '../components/ShelfIllustration';
 import { sharedTransitionName } from '@wells/ui';
+import { DueCard } from './Review';
 import { UpgradeNote } from '../components/UpgradeNote';
 import { useLongPress } from '../components/longPress';
 import { FitText } from '../components/FitText';
@@ -20,57 +22,14 @@ import { ChooseWellSheet, addDocsToWell } from '../components/WellSheets';
 import { ensureSampleDocument, removeSampleDocument } from '../sample';
 import { useUser } from '../auth';
 
-// These two arrive in their own chunks so the first paint of the library does not carry the research UI or the review deck.
-const DueCard = lazy(() => import('./Review').then((m) => ({ default: m.DueCard })));
-const ResearchHomeSection = lazy(() => import('./ResearchWorkspace').then((m) => ({ default: m.ResearchHomeSection })));
-/** A quiet card-shaped placeholder while a lazily loaded section arrives. */
-function SectionLoading() { return <div className="view-loading" role="status" aria-label="Loading" />; }
-
 
 export function useLibrary() {
-  // Reads the library in list order straight from the sortAt index (see db.ts v6): no full-table scan and no
-  // in-memory sort of every record, and progress rows are fetched only for the documents returned.
   return useLiveQuery(async () => {
-    const docs = await db.docs.orderBy('sortAt').reverse().filter((doc) => !doc.ephemeral).toArray();
-    const rows = (await db.progress.bulkGet(docs.map((d) => d.id))).filter((p): p is ProgressRecord => !!p);
-    const pm = new Map(rows.map((p) => [p.docId, p]));
-    return docs.map((d) => ({ doc: d, progress: pm.get(d.id) }));
+    const [allDocs, progress] = await Promise.all([db.docs.toArray(), db.progress.toArray()]);
+    const docs = allDocs.filter((doc) => !doc.ephemeral);
+    const pm = new Map(progress.map((p) => [p.docId, p]));
+    return docs.map((d) => ({ doc: d, progress: pm.get(d.id) })).sort((a, b) => (b.doc.lastPlayedAt ?? b.doc.createdAt) - (a.doc.lastPlayedAt ?? a.doc.createdAt));
   }, [], []);
-}
-
-/** How many documents the home screen reads at a time from the index, instead of loading the whole library. */
-export const LIBRARY_PAGE = 30;
-
-/** The home screen's paged library feed. One page is read from the sortAt index; "Show more" brings in the next one. */
-export function useLibraryFeed(pageSize = LIBRARY_PAGE) {
-  const [pages, setPages] = useState(1);
-  const items = useLiveQuery(async () => {
-    const docs = await db.docs.orderBy('sortAt').reverse().filter((doc) => !doc.ephemeral).limit(pages * pageSize).toArray();
-    const rows = (await db.progress.bulkGet(docs.map((d) => d.id))).filter((p): p is ProgressRecord => !!p);
-    const pm = new Map(rows.map((p) => [p.docId, p]));
-    return docs.map((d) => ({ doc: d, progress: pm.get(d.id) }));
-  }, [pages], []);
-  // A cheap index count (no records loaded), so the feed knows when more pages exist and the count chip stays exact.
-  const total = useLiveQuery(async () => {
-    const [all, samples] = await Promise.all([db.docs.count(), db.docs.where('id').startsWith('sample-').count()]);
-    return all - samples;
-  }, [], null);
-  const hasMore = items.length >= pages * pageSize;
-  return { items, total, hasMore, loadMore: () => setPages((p) => p + 1) };
-}
-
-/** The book to resume: asked of the small progress table first, so it is found without loading the whole library. */
-export function useResume() {
-  return useLiveQuery(async () => {
-    const candidates = await db.progress.filter((p) => !p.completed && p.index > 0).toArray();
-    if (!candidates.length) return undefined;
-    const docs = (await db.docs.bulkGet(candidates.map((p) => p.docId))).filter((d): d is DocRecord => !!d && !d.ephemeral);
-    if (!docs.length) return undefined;
-    const pm = new Map(candidates.map((p) => [p.docId, p]));
-    return docs
-      .map((d) => ({ doc: d, progress: pm.get(d.id)! }))
-      .sort((a, b) => (b.doc.lastPlayedAt ?? b.doc.createdAt) - (a.doc.lastPlayedAt ?? a.doc.createdAt))[0];
-  }, [], undefined);
 }
 
 export function progressFraction(d: DocRecord, p?: { index: number; total: number; completed: boolean }): number {
@@ -296,7 +255,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
   const press = useLongPress(pick.onLong);
   return (
     <li className={`tile tile-${layout}${pick.selected ? ' selected' : ''}`}>
-      <button className="tile-open" onClick={(e) => { const title = e.currentTarget.querySelector('.tile-title, .cover-title, .sr-only') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); const cover = e.currentTarget.querySelector('.cover') as HTMLElement | null; if (cover) cover.style.viewTransitionName = sharedTransitionName('document-cover', doc.id); onOpen(); }} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
+      <button className="tile-open" onClick={(e) => { const title = e.currentTarget.querySelector('.tile-title, .cover-title, .sr-only') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onOpen(); }} aria-pressed={pick.selecting ? pick.selected : undefined} {...press}>
         <DocCover doc={doc} />
         {pick.selecting && <span className={pick.selected ? 'sel-box on' : 'sel-box'} aria-hidden>{pick.selected && <Check size={16} />}</span>}
         <span className="tile-bar" aria-hidden><span style={{ width: `${f * 100}%` }} /></span>
@@ -309,10 +268,7 @@ function Tile({ item, layout, onOpen, onMenu, pick }: { item: LibItem; layout: '
 }
 
 export function Home({ onOpen, onResume, startingId, onImport, onReview, onResearch, welcomeKind, welcomeVisible }: { onOpen: (docId: string) => void; onResume: (docId: string) => void; startingId: string | null; onImport: (mode?: 'file' | 'paste' | 'link') => void; onReview: () => void; onResearch: (tab?: 'web' | 'library', projectId?: string) => void; welcomeKind: 'first' | 'back' | null; welcomeVisible: boolean }) {
-  // The library reads one page at a time from the sortAt index, so a large library never has to arrive all at once.
-  const { items: lib, total, hasMore, loadMore } = useLibraryFeed();
-  const resume = useResume();
-  const libraryTotal = total ?? lib.length;
+  const lib = useLibrary();
   const account = useUser();
   const welcomeName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const plan = usePlan();
@@ -330,7 +286,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
   const [note, setNote] = useState('');
   const [sampleLoading, setSampleLoading] = useState(false);
   const playback = usePlayer();
-  const sampleDoc = useLiveQuery(() => db.docs.where('id').startsWith('sample-').first(), [], undefined); // index lookup: no scan of every record
+  const sampleDoc = useLiveQuery(() => db.docs.filter((doc) => doc.ephemeral === true).first(), [], undefined);
   const selecting = selected !== null;
   useBackLayer(selecting, () => setSelected(null));
   const toggleSel = (id: string) => setSelected((cur) => { const n = new Set(cur ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -345,7 +301,8 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
   const libraryEntrancePlayed = useRef(false);
   const animateLibrary = shown.length > 0 && !libraryEntrancePlayed.current;
   useEffect(() => { if (shown.length > 0) libraryEntrancePlayed.current = true; }, [shown.length]);
-  const usage = checkUsage(plan, 'documents', libraryTotal);
+  const resume = lib.find((l) => l.progress && !l.progress.completed && l.progress.index > 0);
+  const usage = checkUsage(plan, 'documents', lib.length);
   const limited = usage.limit >= 0; // a negative limit means unlimited
   const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
   return (
@@ -363,11 +320,9 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
         <header className="home-head"><h1 className="sr-only">Library</h1></header>
       )}
 
-      {!selecting && <Suspense fallback={<SectionLoading />}><ResearchHomeSection onExplore={() => onResearch('web')} onOpenProject={(projectId) => onResearch('web', projectId)} /></Suspense>}
+      {!selecting && <ResearchHomeSection onExplore={() => onResearch('web')} onOpenProject={(projectId) => onResearch('web', projectId)} />}
 
-      {/* total === null means the cheap count has not answered yet: neither the empty state nor the
-          shelf is painted for it, so a returning library never flashes the first-run screen. */}
-      {lib.length === 0 && total === null ? null : lib.length === 0 ? (
+      {lib.length === 0 ? (
         <div className={`empty earshelf-first-run wells-rise-in${firstRunSeen ? ' is-returning' : ''}`}>
           <ShelfIllustration />
           <h2>{firstRunSeen ? 'Nothing on the shelf yet.' : 'Your books, spoken.'}</h2>
@@ -389,7 +344,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
           {readyFirstDoc && <section className="first-import-ready wells-rise-in" aria-label="First document ready"><div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Your first book is ready.</h2><p>Start listening now, or come back to it whenever you like.</p></div><div className="row-end"><button className="btn primary" onClick={() => { setFirstImportReady(null); onResume(readyFirstDoc.doc.id); }}>Listen now</button><button className="btn" onClick={() => setFirstImportReady(null)}>Later</button></div></section>}
           {resume && <Hero item={resume} starting={startingId === resume.doc.id} onResume={() => onResume(resume.doc.id)} onRead={() => onOpen(resume.doc.id)} />}
           <QueueCard />
-          <Suspense fallback={<SectionLoading />}><DueCard onReview={onReview} /></Suspense>
+          <DueCard onReview={onReview} />
           <RecoveryCard excludeId={resume?.doc.id} onContinue={onResume} />
           <section className="learning-tools" aria-label="Help me understand">
             <div className="learning-tools-head"><div><h2 className="sub">Make more of what you read</h2><p className="hint">Turn any book into clear ideas, practical skills and lasting knowledge.</p></div></div>
@@ -412,7 +367,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
           </section>
           <div className="shelf-head">
             <h2 className="eyebrow">{layout === 'shelf' ? 'On the shelf' : 'Library'}</h2>
-            <span className="count" aria-label={limited ? `${libraryTotal} of ${usage.limit} documents on the ${plan} plan` : `${libraryTotal} ${libraryTotal === 1 ? 'document' : 'documents'}`}>{limited ? `${libraryTotal} of ${usage.limit}` : libraryTotal}</span>
+            <span className="count" aria-label={limited ? `${lib.length} of ${usage.limit} documents on the ${plan} plan` : `${lib.length} ${lib.length === 1 ? 'document' : 'documents'}`}>{limited ? `${lib.length} of ${usage.limit}` : lib.length}</span>
             <div className="seg" role="group" aria-label="Library layout">
               {LAYOUTS.map(({ id, label, Icon }) => (
                 <button key={id} className="seg-btn" aria-pressed={layout === id} aria-label={label} title={label} onClick={() => setLayout(id)}><Icon size={18} aria-hidden /></button>
@@ -431,12 +386,6 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
             <ul className={`${layout === 'grid' ? 'tiles grid' : 'tiles shelf'}${animateLibrary ? " wells-stagger" : ""}`}>
               {shown.map((it) => <Tile key={it.doc.id} item={it} layout={layout} onOpen={() => open(it.doc.id)} onMenu={() => setMenuFor(it.doc.id)} pick={pickFor(it.doc.id)} />)}
             </ul>
-          )}
-          {/* The library reads one page at a time (see useLibraryFeed); this brings in the next one. */}
-          {hasMore && (
-            <div className="row-end show-more">
-              <button className="chip" onClick={loadMore}>Show more{total !== null ? ` · ${Math.max(0, total - lib.length)} left` : ''}</button>
-            </div>
           )}
         </>
       )}

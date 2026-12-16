@@ -56,7 +56,7 @@ function RecRow({ rec, title, author, doc, onContinue, onQueueStart, onQueued, o
         <p className="rec-title">{title}</p>
         <p className="rec-reason">{rec.reason}{author ? ` · ${author}` : ''}</p>
         <div className="rec-actions">
-          <button className="chip primary play" onClick={() => { player.prime(); onContinue(); }}><Play size={14} fill="currentColor" aria-hidden /> Continue</button>
+          <button className="chip primary" onClick={() => { player.prime(); onContinue(); }}><Play size={14} fill="currentColor" aria-hidden /> Continue</button>
           <button className="chip" disabled={queued} onClick={() => { if (exiting) return; void queueAdd(rec.docId); if (onQueued) { setExiting(true); onQueueStart?.(rec.docId); window.setTimeout(() => onQueued(rec.docId), 230); } }}>{queued ? 'In queue' : 'Add to queue'}</button>
           <button className="chip" onClick={() => { if (onSnoozed) { setExiting(true); window.setTimeout(() => onSnoozed(rec.docId), 260); } void recoverySnooze(rec.docId, WEEK); }} aria-label={`Snooze ${title} for a week`}>Snooze</button>
         </div>

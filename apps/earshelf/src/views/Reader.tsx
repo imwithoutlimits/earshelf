@@ -18,7 +18,6 @@ import { reprocess } from '../pipeline';
 import { CleanupPanel } from '../components/CleanupPanel';
 import { AiPanel } from '../components/AiPanel';
 import { registerDocument } from '../serverVoice';
-import { ensureReadingFonts } from '../fonts';
 
 interface Explanation { kind: 'table' | 'figure'; explanation: string; keyPoints: string[]; note?: string }
 type ResearchSourceRecord = { source_id: string; title: string; url: string; published_date?: string | null; author?: string | null; publisher?: string; source_type?: string; evidence_quality?: string; excerpt?: string; rationale?: string; independent?: boolean; duplicate_of?: string | null };
@@ -65,7 +64,6 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const [meaningBusy, setMeaningBusy] = useState(false);
   const [meaningError, setMeaningError] = useState<string | null>(null);
 
-  useEffect(() => { void ensureReadingFonts(); }, []); // Literata (and the condensed display) arrive with the Reader, not at start
   useEffect(() => { if (doc && utterances.length) void loadIntoPlayer(doc, utterances); }, [doc, utterances]);
   // Tell the natural-voice layer what is loaded. Keyed on updatedAt, not the whole record, because progress writes touch the record every second.
   useEffect(() => { if (doc && utterances.length) void registerDocument(doc, utterances, style.pause, narr); // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,8 +197,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
 
   const sentenceClass = (i: number) => {
     const anns = annFor(i);
-    // wells-pressable: these sentences are the app's custom clickable non-button surface (§16 of the component inventory).
-    return ['sent', 'wells-pressable', mine && ps.index === i ? 'now' : '', anns.some((a) => a.kind === 'highlight') ? 'hl' : '', selected === i ? 'sel' : ''].filter(Boolean).join(' ');
+    return ['sent', mine && ps.index === i ? 'now' : '', anns.some((a) => a.kind === 'highlight') ? 'hl' : '', selected === i ? 'sel' : ''].filter(Boolean).join(' ');
   };
 
   return (
