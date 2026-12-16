@@ -120,13 +120,33 @@ export default {
       "/v1/chunks",
       "/v1/export/audio",
       "/v1/jobs",
+      "/v1/search",
+      "/v1/index",
+      "/v1/article",
+      "/v1/podcast",
     ]);
-    if (oracleRoutes.has(url.pathname)) {
+    // The research pipeline, the AI features and the podcast generator live only on the Coolify API
+    // (there is no copy of them in this Worker), so their whole route families are forwarded there too.
+    // Without this forward a Pages build that falls back to the Worker (no VITE_API_URL) would answer
+    // "not_found" for every research and AI call — the research workspace, the home research card,
+    // the Help sheet and Ai panel all depend on it.
+    const oraclePrefixes = ["/v1/ai/", "/v1/research/", "/v1/podcast/"];
+    const isOracleRoute = oracleRoutes.has(url.pathname) || oraclePrefixes.some((p) => url.pathname.startsWith(p));
+    if (isOracleRoute) {
       const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
       const upstreamUrl = `${origin}${url.pathname}${url.search}`;
       const upstreamRequest = new Request(upstreamUrl, request);
       upstreamRequest.headers.set("X-App-Source", "earshelf" );
-      const upstream = await fetch(upstreamRequest);
+      let upstream: Response;
+      try {
+        upstream = await fetch(upstreamRequest);
+      } catch (e) {
+        // The AI server is unreachable: say so clearly instead of leaving the app to show a bare network error.
+        return Response.json(
+          { error: "ai_server_unreachable", message: "The AI and research server could not be reached. Check API_ORIGIN on this Worker and that the Coolify service is running." },
+          { status: 502, headers: cors }
+        );
+      }
       const headers = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
       headers.set("Vary", "Origin");
@@ -151,7 +171,7 @@ export default {
     }
 
     return Response.json(
-      { error: "not_found", message: "Route not found. Auth: /api/auth/* Health: /api/auth/ok" },
+      { error: "not_found", message: "This feature is not available on the API gateway. Data features need the EARSHELF_DB binding; AI, research and voice features need API_ORIGIN pointed at the Coolify AI server." },
       { status: 404, headers: cors }
     );
   },
