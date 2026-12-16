@@ -19,6 +19,10 @@ const aiPool = [
   { id: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: e('GOOGLE_AI_API_KEY') || e('GEMINI_API_KEY'), model: e('GOOGLE_AI_MODEL') || e('GEMINI_MODEL', 'gemini-3.8-flash'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GOOGLE_AI_TIMEOUT_MS', 60000))) },
   { id: 'cloudflare', label: 'Cloudflare Workers AI', base: e('CLOUDFLARE_ACCOUNT_ID') ? `https://api.cloudflare.com/client/v4/accounts/${e('CLOUDFLARE_ACCOUNT_ID')}/ai/v1` : '', key: e('CLOUDFLARE_AI_TOKEN') || e('CLOUDFLARE_API_TOKEN'), model: e('CLOUDFLARE_AI_MODEL', '@cf/qwen/qwen3.8-27b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('CLOUDFLARE_AI_TIMEOUT_MS', 60000))) },
   { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: e('OPENROUTER_API_KEY'), model: e('OPENROUTER_MODEL', 'openrouter/free'), timeoutMs: Math.max(5_000, Math.min(180_000, num('OPENROUTER_TIMEOUT_MS', 60000))) },
+  // Provider expansion (spec §2.3): one extra strong model through the same rotation interface, configured entirely
+  // from the environment (AI_EXTRA_BASE_URL / AI_EXTRA_API_KEY / AI_EXTRA_MODEL). No key set = skipped, so features
+  // keep working with only the built-in providers, and task-aware ordering still applies afterwards.
+  ...(e('AI_EXTRA_BASE_URL') ? [{ id: 'extra', label: e('AI_EXTRA_LABEL') || 'Configured extra provider', base: e('AI_EXTRA_BASE_URL').replace(/\/+$/, ''), key: e('AI_EXTRA_API_KEY'), model: e('AI_EXTRA_MODEL', 'default'), timeoutMs: Math.max(5_000, Math.min(180_000, num('AI_EXTRA_TIMEOUT_MS', 60000))) }] : []),
   // Kept for embeddings and optional private fallback; disabled for generation unless explicitly enabled.
   { id: 'ollama', label: 'Ollama (local)', base: ollama, key: '', model: e('OLLAMA_CHAT_MODEL', 'qwen2.5:3b'), timeoutMs: 120_000 },
 ].filter((p) => !!p.base && (p.id === 'ollama' ? e('AI_OLLAMA_FALLBACK') === 'true' : !!p.key));
@@ -80,6 +84,20 @@ export const config = {
     eleven: { key: e('ELEVENLABS_API_KEY'), base: 'https://api.elevenlabs.io', model: e('ELEVENLABS_MODEL', 'eleven_multilingual_v2'), voiceIds: list(e('ELEVENLABS_VOICE_IDS')), concurrency: Number(e('ELEVENLABS_CONCURRENCY', '2')), stability: 0.5 },
     renderSlots: Number(e('TTS_RENDER_SLOTS', '2')),
     pool: ttsPool,
+    // Z.ai's open-source voice model (GLM-TTS / GLM-4-Voice), served by any OpenAI /audio/speech-compatible
+    // wrapper (self-hosted GLM-TTS server, vLLM/sglang deployment, or a hosted mirror). Unconfigured = skipped,
+    // so the other engines keep working exactly as before. When set, it appears as its own choice in the
+    // Engine list beside Kokoro and Deepgram and joins the Auto rotation.
+    zai: {
+      base: e('ZAI_TTS_BASE_URL').replace(/\/$/, ''),
+      key: e('ZAI_TTS_API_KEY'),
+      model: e('ZAI_TTS_MODEL', 'glm-tts'),
+      voices: list(e('ZAI_TTS_VOICES', 'default')),
+      format: (e('ZAI_TTS_FORMAT', 'mp3') || 'mp3') as 'pcm' | 'mp3' | 'wav',
+      female: e('ZAI_TTS_VOICE_FEMALE', 'default'),
+      male: e('ZAI_TTS_VOICE_MALE', 'default'),
+      concurrency: Number(e('ZAI_TTS_CONCURRENCY', '2')),
+    },
     /** Turn off the "Auto" voice that switches between engines. */
     autoEnabled: e('TTS_AUTO') !== 'off',
     openaiBase: e('TTS_OPENAI_BASE_URL').replace(/\/$/, ''),
