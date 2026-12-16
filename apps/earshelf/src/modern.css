@@ -1250,4 +1250,12 @@ select:focus-visible {
 .voice-examples { display: flex; flex-direction: column; gap: 6px; }
 .voice-examples .label { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); }
 .voice-error { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-danger) 12%, transparent); }
+/* The typed path: same parser as the microphone, for browsers without speech recognition and for denied mics. */
+.voice-type { display: flex; gap: 8px; align-items: stretch; }
+.voice-type .text-input { flex: 1; min-width: 0; }
+.voice-type .btn { min-height: 48px; flex: none; }
+/* Quiet account note in the research workspace (a friendly sign-in state instead of a raw error). */
+.research-signin-note { display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--color-accent) 30%, var(--color-border)); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.research-signin-note strong { font-size: .95rem; }
+.research-signin-note p { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--color-text-muted); }
 
