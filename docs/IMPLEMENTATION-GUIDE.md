@@ -8,7 +8,107 @@ No file in this package touches Scripture safety, plan gates, Gemini consent, or
 
 ---
 
-## 1 · Why the research workspace said "unauthorized" / "not_found" (and the fix)
+## 1 · “No product route for /v1/…” everywhere — root cause and fix
+
+### What you saw
+
+The private podcast feed, the research workspace, Help-sheet comparisons, quizzes and flashcards,
+and the “Remind me to listen” card all printed `No product route for /v1/…` — the podcast feed,
+`/v1/research/project`, `/v1/ai/ask`, `/v1/ai/quiz`, `/v1/earshelf/push/config`, and more.
+
+### Root cause (two parts)
+
+**Part 1 — the Workers were not redeployed.** Your app talks to two backends:
+
+```
+Browser (Pages site)
+   ├─ data features (library sync, documents, wells, vaults, preferences)  →  Cloudflare Worker (D1/R2)
+   └─ AI, research, podcast, push, billing (services/api)                  →  Coolify AI service
+```
+
+When a Pages build has no `VITE_API_URL`, the browser sends **every** call to the Worker, and the
+Worker is the gateway that must pass the AI-service calls through. The previous fix package added
+that forwarding to `workers/*/src/index.ts` — but a Worker only picks up new code when **you run its
+deploy** (`npm run deploy -w @wells/earshelf-api`, or the equivalent in the Cloudflare dashboard).
+Redeploying only the Pages site leaves the old Worker answering from its own route table, and any
+path it does not know gets its local 404: `No product route for …`.
+
+**Part 2 — some route families were never forwarded by anyone.** Even with the previous Worker live,
+these five families had no path through the gateway, because the forward list only covered
+`/v1/ai/*`, `/v1/research/*`, `/v1/podcast/*` plus six single routes:
+
+| Family | What breaks without it |
+|---|---|
+| `/v1/earshelf/*` | push reminders (config/subscribe/unsubscribe/test), activity, learning-day |
+| `/v1/billing/*` | Upgrade to Plus/Pro (Creem checkout) and the customer portal |
+| `/v1/vaults/*` | Adding items, comments, joining and sharing vaults |
+| `/v1/account/*` | Delete my content |
+| `/feed/*` | The private podcast RSS feed and its episode audio that podcast apps fetch |
+
+### What changed
+
+1. **`workers/earshelf-api/src/index.ts`** — the gateway now forwards the five missing families
+   explicitly, **and** a catch-all at the end passes *every remaining `/v1/*` request* to the
+   Coolify API. It is no longer possible for an endpoint the frontends call to fall through to a
+   local `No product route` 404 — a future feature added to `services/api` works through the
+   gateway the moment it exists. If `API_ORIGIN` is not set the gateway now says so in plain words
+   (`503 gateway_misconfigured`), and if the AI service is down it answers
+   `502 ai_server_unreachable` — both with a sentence, never a bare code.
+2. **`workers/earshelf-api/src/routes/product.ts`** — an unknown path no longer returns the local
+   `No product route for …` 404; it returns "nothing matched", which hands the request to the
+   catch-all forward above.
+3. **`workers/tapestry-api/src/index.ts` + `routes/product.ts`** — the same catch-all treatment for
+   Tapestry (its `/v1/tapestry/*` and `/v1/admin/tapestry/*` forwarding is unchanged), so the same
+   class of bug cannot appear there.
+4. **Both Workers now allow the team dashboard origin** (`admin.pages.dev` and its preview
+   subdomains) in CORS — the Admin sign-in screenshot failing with **Failed to fetch** was the
+   browser silently blocking the request because the origin was not on the list.
+5. **`services/api/src/config.ts`** — the dashboard also talks to this API directly, so
+   `https://admin.pages.dev` joined the default `allowedOrigins` (you can add more, including
+   preview origins, with the `ALLOWED_ORIGINS` env var — unchanged behaviour).
+6. **`apps/earshelf/src/voice/intents.ts`** — the voice sheet now understands the sentences people
+   actually say:
+   - lead-ins are stripped before matching: **“help me play the true Nature of God”**,
+     “can you open …”, “hey earshelf, please play the queue”, “I want to listen to …” all work now;
+   - **“open my last book” / “play my last book”** (one of the sheet's own example chips) resolves to
+     the book you listened to most recently;
+   - natural study phrasings become research subjects: “help me understand grace” → research
+     *grace*, “learn about the Roman Republic”, “tell me about faith”.
+
+### What you must do — in this order
+
+1. **Redeploy BOTH Workers** (this is the step that was missed — nothing else in this package
+   matters until the new gateway code is actually live):
+
+   ```bash
+   npm run deploy -w @wells/earshelf-api
+   npm run deploy -w @wells/tapestry-api
+   ```
+
+   (or Deploy in the Cloudflare dashboard for each Worker). Then verify the new code is live by
+   opening each Worker's URL in a browser — `https://earshelf-api.buildingsaasapps.workers.dev/health`
+   and the tapestry equivalent — the JSON must contain **`"gateway": "catch-all"`**. If it does
+   not, the old Worker is still deployed.
+2. Make sure each Worker has `API_ORIGIN` set to your Coolify AI service URL
+   (`wrangler secret put API_ORIGIN`) — without it the gateway answers `503 gateway_misconfigured`
+   with instructions instead of silently failing.
+3. Redeploy the Earshelf **Pages site** (this package changes the voice sheet's parser).
+4. Restart/redeploy the Coolify AI service (the `admin.pages.dev` CORS addition).
+
+### Verify (the exact things you reported)
+
+| Before | After |
+|---|---|
+| Private podcast feed → `No product route for /v1/podcast` | feed state loads; enable/rotate/delete work |
+| Loading your research… → `No product route for /v1/research/project` | the running project opens with its live % |
+| Compare with → `No product route for /v1/ai/ask` | the comparison answer returns |
+| Quiz/flashcards → `No product route for /v1/ai/quiz` | questions/cards generate |
+| Remind me to listen → `No product route for /v1/earshelf/push/config` | the reminder card loads its config |
+| Admin sign-in → Failed to fetch | the dashboard signs in |
+| “help me play the true Nature of God” → Not sure what that meant | the play card appears, Go starts the book |
+
+---
+## 2 · Why the research workspace said "unauthorized" / "not_found" (and the fix)
 
 ### Root cause
 
@@ -80,7 +180,7 @@ pink `unauthorized` / `not_found` boxes are gone.
 
 ---
 
-## 2 · `TAPESTRY_ADMIN_USER_IDS` — where, what, why
+## 3 · `TAPESTRY_ADMIN_USER_IDS` — where, what, why
 
 ### Where it goes
 
@@ -129,7 +229,7 @@ which already existed and is untouched.
 
 ---
 
-## 3 · Voice feature fixed (speak **and** type)
+## 4 · Voice feature fixed (speak **and** type)
 
 **What was broken:** the Speak-to-your-library sheet crashed on open (`VoiceSheet.tsx` referenced an
 undefined variable in its effect dependency list), so tapping the microphone appeared to do nothing.
@@ -148,7 +248,7 @@ the browser cannot listen, the sheet says so and offers the typed path instead o
 
 ---
 
-## 4 · Additional TTS on the list — Z.ai open voice (GLM)
+## 5 · Additional TTS on the list — Z.ai open voice (GLM)
 
 The engine list you see in the app comes from the Coolify AI service (`GET /v1/capabilities` → engines;
 **You → Settings → Natural voices → Engine**). Kokoro and Deepgram were the engines; the gap-closure
@@ -187,7 +287,7 @@ work with only the existing providers). Two notes so you are not surprised:
 
 ---
 
-## 5 · Research workstation layout (centered again)
+## 6 · Research workstation layout (centered again)
 
 The workspace keeps `max-width: min(820px, 100%)` with auto margins, and new rules make every composer
 field shrinkable (`min-width: 0`, `overflow-wrap: anywhere`), so no input, pasted subject or slow CSS
@@ -196,7 +296,7 @@ Verified at 360 px, 412 px and 800 px viewports: the card stays centered with no
 
 ---
 
-## 6 · Database migrations (unchanged from the previous round, listed for completeness)
+## 7 · Database migrations (unchanged from the previous round, listed for completeness)
 
 Run these **once**, in order, on your Supabase instance (SQL editor or `supabase db push`):
 
@@ -208,28 +308,46 @@ Nothing in this round adds a migration.
 
 ---
 
-## 7 · Deploy order and verification checklist
+## 8 · Deploy order and verification checklist
 
-**Order:** migrations (if not yet run) → Coolify AI service (new env: `TAPESTRY_ADMIN_USER_IDS`,
-optional `ZAI_TTS_*`) → Workers (`earshelf-api`, `tapestry-api`) → Pages sites (env vars for Production
-**and previews**, then re-deploy so the build picks them up).
+**Order:** Workers FIRST (both, every package that touches them — see §1) → migrations (if not yet
+run) → Coolify AI service (env: `TAPESTRY_ADMIN_USER_IDS`, optional `ZAI_TTS_*`) → Pages sites (env
+vars for Production **and previews**, then re-deploy so the build picks them up).
 
 Then check, in order:
 
+0. **Both Workers answer `/health` with `"gateway": "catch-all"`** — if not, they are still the old
+   build and every AI-family feature keeps failing. Nothing below works before this passes.
 1. **Signed out** → Wells → Research the web: you see the friendly account note, not “unauthorized”.
 2. **Signed in** → Wells → Research the web: your projects list loads (or the empty state) — no “not_found”.
 3. **Home card** (ongoing research) → tap it: the running project opens with the percentage and stage
    (“Writing the article”), as it did before.
 4. **Help sheet → Compare with another document**: the comparison returns an answer, not “not_found”.
-5. **Home → microphone icon → Speak to your library**: the sheet opens; tap the mic to speak, or type a
-   command and tap Go.
+5. **Home → microphone icon → Speak to your library**: the sheet opens; say “help me play <book>” or
+   tap the mic to speak, or type a command and tap Go. “Open my last book” resolves too.
 6. **Tapestry, as owner** (after setting `TAPESTRY_ADMIN_USER_IDS` and restarting the AI service):
    Profile → Owner setup works; a sermon draft can be approved after its review time; the Journeys desk
    lists drafts.
 7. **After adding `ZAI_TTS_BASE_URL`**: You → Settings → Natural voices → Engine lists
    “Z.ai open voice (GLM)” and a preview plays through it (Plus/Pro plan).
+8. **Admin dashboard** (admin.pages.dev): sign-in succeeds and the overview charts load.
 
-## 8 · Files in this package (12 files, exact repo paths)
+## 9 · Files in this package (7 files, exact repo paths)
+
+```
+IMPLEMENTATION-GUIDE.md                                     this guide (updated for the gateway round)
+workers/earshelf-api/src/index.ts                           catch-all gateway, 5 new forward families, admin CORS, /health gateway tag
+workers/earshelf-api/src/routes/product.ts                  unknown path → null (gateway forwards it) instead of "No product route" 404
+workers/tapestry-api/src/index.ts                           same catch-all gateway for Tapestry + admin CORS + /health tag
+workers/tapestry-api/src/routes/product.ts                  unknown path → null instead of "No product route" 404
+services/api/src/config.ts                                  admin.pages.dev added to default allowedOrigins
+apps/earshelf/src/voice/intents.ts                          lead-in phrases, “last book”, study phrasings → research
+```
+
+## 10 · Files in the previous fix package (12 files — already delivered)
+
+The list below is the earlier package, kept so the rounds stay traceable. Its changes are already in
+the build you are testing; the seven files above are the only new ones.
 
 ```
 .env.example                                                ZAI_TTS_* block + TAPESTRY_ADMIN_USER_IDS doc
