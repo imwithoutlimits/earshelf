@@ -1,13 +1,10 @@
 /* Wells motion system — quiet, purposeful, and opt-in. */
 :root {
   --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
   --ease-spring: cubic-bezier(.2, 1.15, .35, 1);
-  --duration-instant: 80ms;
   --duration-fast: 160ms;
   --duration-base: 240ms;
   --duration-slow: 360ms;
-  --duration-deliberate: 500ms;
 }
 
 @keyframes wells-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -45,8 +42,6 @@
 
 button.btn, button.icon-btn, button.link-btn, button.pill, button.chip, [role="button"] { transition: transform var(--duration-fast) var(--ease-out); }
 button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:active, button.chip:active, [role="button"]:active { transform: scale(.98); }
-/* Whole-row press targets (library lists, pick lists, queue rows) press a shade softer than controls: 0.99, not 0.98. */
-button.list-open:active, button.tile-open:active, button.pick-row:active, button.queue-row-main:active, button.well-row:active { transform: scale(.99); }
 
 @media (prefers-reduced-motion: reduce) {
   .wells-fade-in, .wells-rise-in, .wells-sheet-enter, .wells-player-rise, .wells-accent-pulse, .wells-stagger > *, .is-preparing::after {
@@ -54,7 +49,6 @@ button.list-open:active, button.tile-open:active, button.pick-row:active, button
   }
   .wells-pressable, button.btn, button.icon-btn, button.link-btn, button.pill, button.chip, [role="button"], .is-speaking { transition: none; }
   button.btn:active, button.icon-btn:active, button.link-btn:active, button.pill:active, button.chip:active, [role="button"]:active { transform: none; }
-  button.list-open:active, button.tile-open:active, button.pick-row:active, button.queue-row-main:active, button.well-row:active { transform: none; }
 }
 
 

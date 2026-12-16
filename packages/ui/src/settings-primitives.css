@@ -236,11 +236,8 @@
   border: 0;
 }
 
-/* Hover is a pointer-device affordance only: on touch it would stick after the tap. */
-@media (hover: hover) and (pointer: fine) {
-.settings-pill-btn:not(:disabled):hover {
+.settings-pill-btn:hover {
   background: color-mix(in srgb, var(--ground, var(--color-background)) 82%, var(--ink, var(--color-text)) 18%);
-}
 }
 
 .settings-pill-btn--danger {
