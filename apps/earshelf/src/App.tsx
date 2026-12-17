@@ -289,7 +289,8 @@ export default function App() {
         )}
       </main>
 
-      <SoundscapeHost />\n      {voiceOpen && <VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} />}
+      <SoundscapeHost />
+      {voiceOpen && <VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} />}
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
