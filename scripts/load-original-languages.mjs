@@ -26,13 +26,10 @@ async function existingRefs(lang) {
   if (!Array.isArray(rows)) throw new Error(`Could not inspect existing ${lang} rows; refusing to write.`);
   return new Set(rows.map((row) => row.ref).filter((ref) => typeof ref === 'string'));
 }
-async function saveVerses(verses, lang, existing) {
+async function saveVerses(verses, lang, existing, remainingBudget) {
   const missing = verses.filter((v) => !existing.has(v.ref));
   console.log(`  ${lang}: ${existing.size.toLocaleString()} already present; ${missing.length.toLocaleString()} new verses to insert.`);
-  // A hard ceiling leaves headroom below Cloudflare's 100,000 D1 rows-written/day Free allowance.
-  const totalNew = Number(process.env.MAX_NEW_ROWS || 80000);
-  if (!Number.isInteger(totalNew) || totalNew < 1 || totalNew > 90000) throw new Error('MAX_NEW_ROWS must be between 1 and 90,000.');
-  if (missing.length > totalNew) throw new Error(`This import needs ${missing.length} new rows, above the configured safety ceiling of ${totalNew}. Split the import across quota-reset days.`);
+  if (missing.length > remainingBudget) throw new Error(`This import needs ${missing.length} new rows, but only ${remainingBudget} rows remain in this workflow's safety budget. Split the import across quota-reset days.`);
   for (let i = 0; i < missing.length; i += 100) {
     const batch = missing.slice(i, i + 100).map((v) => ({ ref: v.ref, lang, words: v.words }));
     await bridge('/internal/v1/db/original_verses?on_conflict=ref', {
@@ -63,6 +60,9 @@ const sources = {
 };
 let loadedAny = false;
 let failedAny = false;
+const maxNewRows = Number(process.env.MAX_NEW_ROWS || 80000);
+if (!Number.isInteger(maxNewRows) || maxNewRows < 1 || maxNewRows > 90000) throw new Error('MAX_NEW_ROWS must be between 1 and 90,000.');
+let newRowsWritten = 0;
 
 for (const lang of wanted) {
   const label = lang === 'he' ? 'Hebrew Old Testament' : 'Greek New Testament';
@@ -103,8 +103,9 @@ for (const lang of wanted) {
     loadedAny = true;
     continue;
   }
-  const inserted = await saveVerses(verses, lang, existing);
-  console.log(`${label}: import completed; ${inserted.toLocaleString()} rows inserted and existing rows left untouched.`);
+  const inserted = await saveVerses(verses, lang, existing, maxNewRows - newRowsWritten);
+  newRowsWritten += inserted;
+  console.log(`${label}: import completed; ${inserted.toLocaleString()} rows inserted and existing rows left untouched. Workflow total: ${newRowsWritten.toLocaleString()}.`);
   loadedAny = true;
 }
 console.log(`Attribution: ${STEP_CREDIT}`);
