@@ -15,6 +15,16 @@ import { createTracker, featureOf, productOf } from './track.ts';
 async function listAuthUsers(): Promise<AuthUser[]> { return await cfListAuthUsers() as AuthUser[]; }
 async function authUser(id: string) { return cfAuthUser(id); }
 
+/** Tapestry setup is restricted to a confirmed, non-banned account whose verified
+ * Better Auth email is explicitly configured as a super-admin email. */
+export async function isVerifiedTapestryAdmin(id: string, claimedEmail?: string): Promise<boolean> {
+  const account = await authUser(id).catch(() => null);
+  if (!account || !account.confirmed || account.banned || !account.email) return false;
+  const verifiedEmail = account.email.trim().toLowerCase();
+  if (claimedEmail && verifiedEmail !== claimedEmail.trim().toLowerCase()) return false;
+  return config.admin.superEmails.includes(verifiedEmail);
+}
+
 const scalar = async (fn: string): Promise<number | null> => { try { const v = await rest<unknown>(`rpc/${fn}`, { method: 'POST', body: {} }); const n = Number(v); return Number.isFinite(n) ? n : null; } catch { return null; } };
 
 const vapid = vapidFromEnv();
