@@ -104,7 +104,7 @@ export function ResearchHomeSection({ onOpenProject, onExplore }: { onOpenProjec
   </section>;
 }
 
-export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId, initialPrompt, onOpenDocument, onListenDocument }: { onBack: () => void; initialTab?: ResearchTab; initialProjectId?: string; initialPrompt?: string; onOpenDocument?: (docId: string) => void; onListenDocument?: (docId: string) => void }) {
+export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId, initialPrompt, initialAudience, onOpenDocument, onListenDocument }: { onBack: () => void; initialTab?: ResearchTab; initialProjectId?: string; initialPrompt?: string; initialAudience?: string; onOpenDocument?: (docId: string) => void; onListenDocument?: (docId: string) => void }) {
   const [tab, setTab] = useState<ResearchTab>(initialTab);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectFilter, setProjectFilter] = useState<'all' | 'active' | 'completed' | 'attention'>('all');
@@ -153,6 +153,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   useEffect(() => { void loadProjects(); }, []);
   useEffect(() => { if (initialProjectId) { setProjectId(initialProjectId); setTab('web'); setShowComposer(false); } }, [initialProjectId]);
   useEffect(() => { if (initialPrompt?.trim()) { setPrompt(initialPrompt.trim()); setTab('web'); setProjectId(null); setShowComposer(true); setBrief(null); } }, [initialPrompt]);
+  useEffect(() => { if (initialAudience) setAudience(initialAudience); }, [initialAudience]);
 
   useEffect(() => {
     if (!projectId) return;
