@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Mic, MicOff, Send, Volume2, X } from 'lucide-react';
-import { db, getSetting } from '../db';
+import { getSetting } from '../db';
 import { earshelfApi } from '../api';
 
 type Message = { role: 'user' | 'assistant'; text: string };
