@@ -1,5 +1,6 @@
 import { NEW_CARD_STATE } from '@wells/core';
 import { db, uid, type CardRecord } from './db';
+import { normalizeAiResourceTitle } from './aiResourceKey.ts';
 
 export type AiResourceKind = 'summary' | 'answer' | 'quiz' | 'flashcards' | 'help';
 export interface AiResourceRecord {
@@ -22,12 +23,12 @@ const DAY = 86_400_000;
 
 export async function createAiResource(input: Pick<AiResourceRecord, 'docId' | 'title' | 'kind' | 'prompt'>): Promise<AiResourceRecord & { reused?: boolean }> {
   const now = Date.now();
-  const titleKey = input.title.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim();
+  const titleKey = normalizeAiResourceTitle(input.title);
   return db.transaction('rw', db.aiResources, async () => {
     const rows = await db.aiResources.where('docId').equals(input.docId).toArray();
     const existing = rows.find((row) =>
       row.kind === input.kind &&
-      row.title.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim() === titleKey &&
+      normalizeAiResourceTitle(row.title) === titleKey &&
       row.expiresAt > now &&
       row.status !== 'failed'
     );
