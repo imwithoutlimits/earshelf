@@ -88,6 +88,7 @@ for (const lang of wanted) {
     continue;
   }
   if (!token) throw new Error('CLOUDFLARE_INTERNAL_TOKEN is missing. No database changes were made.');
+  if (!loadedAny || dry === false) await bridge('/internal/v1/db/original_verses?limit=1');
   await saveVerses(verses, lang);
   console.log(`${label}: import completed.`);
   loadedAny = true;
