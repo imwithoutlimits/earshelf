@@ -92,13 +92,13 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
     </div>
   );
 }
-/** Plus: the same passage in up to three translations, lined up verse by verse. Each keeps its own wording and license. */
+/** Plus: the same passage in any number of enabled translations, lined up verse by verse. Each keeps its own wording and license. */
 function CompareSheet({ items, onClose }: { items: Array<{ info: TranslationInfo; p: Passage | null }>; onClose: () => void }) {
   const current = useTranslation();
-  const [pick, setPick] = useState<string[]>(() => [current.id, ...items.map((i) => i.info.id).filter((id) => id !== current.id)].slice(0, 3));
+  const [pick, setPick] = useState<string[]>(() => [current.id, ...items.map((i) => i.info.id).filter((id) => id !== current.id)]);
   const shown = items.filter((i) => pick.includes(i.info.id));
   const table = alignVerses(shown.map(({ info, p }) => ({ id: info.id, abbreviation: info.abbreviation, name: info.name, verses: p?.verses ?? null })));
-  const toggle = (id: string) => setPick((cur) => (cur.includes(id) ? (cur.length > 1 ? cur.filter((x) => x !== id) : cur) : cur.length >= 3 ? [...cur.slice(1), id] : [...cur, id]));
+  const toggle = (id: string) => setPick((cur) => (cur.includes(id) ? (cur.length > 1 ? cur.filter((x) => x !== id) : cur) : [...cur, id]));
   const missing = table.columns.filter((c) => !c.available);
   return (
     <Sheet label="Compare translations" onClose={onClose}>
