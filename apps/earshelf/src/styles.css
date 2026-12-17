@@ -335,3 +335,8 @@ li.tag-chip{cursor:default}
 .voice-assistant-input input{min-width:0;flex:1;border:0;outline:0;background:transparent;height:42px}
 @keyframes voice-pulse{50%{opacity:.72}}
 @media(min-width:700px){.voice-assistant-backdrop{align-items:center;padding:20px}.voice-assistant{border-radius:22px;max-height: min(78dvh,760px)}}
+
+
+.voice-language{display:flex;flex-direction:column;gap:4px;min-width:112px;font-size:.68rem;color:var(--color-text-muted)}
+.voice-language select{max-width:132px;min-height:34px;padding:4px 7px;border:1px solid var(--color-border);border-radius:9px;background:var(--color-surface);color:var(--color-text);font-size:.75rem}
+@media(max-width:420px){.voice-assistant-controls{flex-wrap:wrap}.voice-language{order:3;flex-basis:100%}.voice-assistant-input{flex:1}}
