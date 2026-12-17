@@ -3,6 +3,7 @@
 // Requires CLOUDFLARE_INTERNAL_TOKEN and TAPESTRY_DATA_WORKER_URL; no Supabase credentials are used.
 import { importTranslation, seedStarter } from '../services/api/src/tapestry/setup.ts';
 import { TRANSLATIONS } from '../packages/scripture/src/index.ts';
+import { runWithProduct } from '../services/api/src/cloudflare.ts';
 
 const base = process.env.TAPESTRY_DATA_WORKER_URL;
 const token = process.env.CLOUDFLARE_INTERNAL_TOKEN;
@@ -18,21 +19,24 @@ if (unknown.length) {
   process.exit(1);
 }
 
-console.log('Destination: Tapestry Cloudflare D1 through its private Worker bridge.');
-console.log('Starter wells loaded:', JSON.stringify(await seedStarter()));
-let failed = 0;
-for (const id of ids) {
-  try {
-    const result = await importTranslation(id, true);
-    console.log(`Loaded ${id}: ${result.verses.toLocaleString()} verses, ${result.books} books, enabled=${result.enabled}.`);
-    if (result.starterProblems.length) {
-      console.log(`  ${result.starterProblems.length} starter references need review:`);
-      for (const problem of result.starterProblems.slice(0, 12)) console.log('   -', problem);
-    } else console.log('  Every starter passage exists in this translation.');
-  } catch (error) {
-    failed++;
-    console.error(`FAILED ${id}: ${error instanceof Error ? error.message : error}`);
+const exitCode = await runWithProduct('tapestry', async () => {
+  console.log('Destination: Tapestry Cloudflare D1 through its private Worker bridge.');
+  console.log('Starter wells loaded:', JSON.stringify(await seedStarter()));
+  let failed = 0;
+  for (const id of ids) {
+    try {
+      const result = await importTranslation(id, true);
+      console.log(`Loaded ${id}: ${result.verses.toLocaleString()} verses, ${result.books} books, enabled=${result.enabled}.`);
+      if (result.starterProblems.length) {
+        console.log(`  ${result.starterProblems.length} starter references need review:`);
+        for (const problem of result.starterProblems.slice(0, 12)) console.log('   -', problem);
+      } else console.log('  Every starter passage exists in this translation.');
+    } catch (error) {
+      failed++;
+      console.error(`FAILED ${id}: ${error instanceof Error ? error.message : error}`);
+    }
   }
-}
-console.log(failed ? `Completed with ${failed} translation problem(s); successful imports remain available.` : 'All requested translations loaded.');
-process.exit(failed ? 1 : 0);
+  console.log(failed ? `Completed with ${failed} translation problem(s); successful imports remain available.` : 'All requested translations loaded.');
+  return failed ? 1 : 0;
+});
+process.exit(exitCode);
