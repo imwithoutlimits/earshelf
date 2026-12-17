@@ -106,8 +106,20 @@ function CompareSheet({ items, onClose }: { items: Array<{ info: TranslationInfo
       {items.length < 2 ? <p className="mut" role="status">Only {items[0]?.info.name ?? 'one translation'} is switched on, so there is nothing to put beside it yet. More translations appear here once they are loaded (Owner setup in Profile).</p> : (
         <>
           <div className="pills" role="group" aria-label="Translations to compare">{items.map(({ info }) => <button key={info.id} type="button" className="pill" aria-pressed={pick.includes(info.id)} title={info.name} onClick={() => toggle(info.id)}>{info.abbreviation}</button>)}</div>
-          <div className="cmp-wrap"><table className="cmp"><thead><tr><th scope="col">Verse</th>{table.columns.map((c) => <th key={c.id} scope="col" title={c.name}>{c.abbreviation}</th>)}</tr></thead>
-            <tbody>{table.rows.map((r) => <tr key={r.n}><th scope="row">{r.n}</th>{r.cells.map((t, i) => <td key={table.columns[i].id}>{t ?? <span className="mut">–</span>}</td>)}</tr>)}</tbody></table></div>
+          <div className="cmp-stack">
+            {table.columns.map((column, columnIndex) => (
+              <section className="cmp-translation" key={column.id}>
+                <h3 className="cmp-translation-title">{column.name} <span className="sm mut">({column.abbreviation})</span></h3>
+                {!column.available ? <p className="sm mut">This translation is not available on this device yet.</p> : (
+                  <div className="cmp-verses">
+                    {table.rows.map((row) => (
+                      <p className="cmp-verse" key={row.n}><sup>{row.n}</sup> {row.cells[columnIndex] ?? <span className="mut">Not available</span>}</p>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
           {missing.length > 0 && <p className="sm mut" role="status">{missing.map((m) => m.name).join(', ')} {missing.length === 1 ? 'is' : 'are'} not on this device yet. Choose {missing.length === 1 ? 'it' : 'one'} in Profile and connect once to save it.</p>}
         </>
       )}
