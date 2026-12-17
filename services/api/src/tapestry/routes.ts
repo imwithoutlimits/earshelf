@@ -118,7 +118,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
     'POST /v1/tapestry/narrate': { auth: true, run: async (c) => {
       const plan = await c.plan(); const full = has(plan, 'natural_tts');
       const translation = String(c.body.translation ?? DEFAULT_TRANSLATION);
-      if (!NARRATION_TRANSLATIONS.includes(translation)) throw new HttpError(403, 'not_narratable', 'Natural voice reading is only available for the World English Bible, King James Version and American Standard Version.');
+      if (!NARRATION_TRANSLATIONS.includes(translation)) throw new HttpError(403, 'not_narratable', 'Natural voice reading is only available for the four reviewed public-domain translations.');
       const key = chosenRefs([String(c.body.ref ?? '')])[0]; const ref = key ? parseRefKey(key) : null;
       if (!key || !ref) throw bad('Choose a passage to listen to.');
       // Kokoro is for everyone. The other open-source engines (and "Auto") are part of Plus and Pro.
