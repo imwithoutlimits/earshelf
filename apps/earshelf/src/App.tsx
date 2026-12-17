@@ -232,8 +232,8 @@ export default function App() {
     const authorMatches = docs.filter((doc) => {
       const author = normalized(doc.author ?? '');
       if (author.length < 3) return false;
-      const compactAuthor = author.replace(/\\s+/g, '');
-      const compactSpoken = spoken.replace(/\\s+/g, '');
+      const compactAuthor = author.replace(/\s+/g, '');
+      const compactSpoken = spoken.replace(/\s+/g, '');
       if (spoken.includes(author) || (compactAuthor.length >= 4 && compactSpoken.includes(compactAuthor))) return true;
       // Middle initials and punctuation vary across imported metadata and speech transcripts.
       const significant = author.split(' ').filter((part) => part.length > 1);
