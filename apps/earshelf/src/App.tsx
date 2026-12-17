@@ -57,6 +57,7 @@ export default function App() {
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [pendingResearchTopic, setPendingResearchTopic] = useState<string | null>(null);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const welcomeInitialized = useRef(false);
@@ -70,7 +71,7 @@ export default function App() {
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
-  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string; prompt?: string } | null>(null);
+  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string; prompt?: string; audience?: string } | null>(null);
   const [researchReturnView, setResearchReturnView] = useState<View>('home');
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
@@ -189,15 +190,36 @@ export default function App() {
   useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
   useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
-  const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt }); });
+  const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string, audience?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt, audience }); });
 
   const handleVoiceCommand = async (raw: string): Promise<string> => {
     const command = raw.trim();
     const lower = command.toLowerCase();
+    if (pendingResearchTopic !== null) {
+      if (!pendingResearchTopic) {
+        setPendingResearchTopic(command);
+        return 'Who should this research be written for: a casual reader, a student, a researcher, or a professional?';
+      }
+      const audience = /\b(casual|general reader|everyday reader)\b/.test(lower) ? 'Casual reader'
+        : /\b(student|school|university|learner)\b/.test(lower) ? 'Student'
+        : /\b(researcher|academic|scholar)\b/.test(lower) ? 'Researcher'
+        : /\b(professional|industry|practitioner|executive)\b/.test(lower) ? 'Professional' : '';
+      if (!audience) return 'Please choose one: casual reader, student, researcher, or professional.';
+      const topic = pendingResearchTopic;
+      setPendingResearchTopic(null);
+      openResearch('web', undefined, topic, audience);
+      return 'Understood. I am opening the Research Workstation to investigate ' + topic + ' for a ' + audience.toLowerCase() + '. You can adjust the research depth before starting.';
+    }
     if (/\b(research|investigate|study)\b/.test(lower)) {
-      const topic = command.replace(/^\s*(please\s+)?(research|investigate|study)(\s+(the|about|on))?\s*/i, '').trim() || command;
-      openResearch('web', undefined, topic);
-      return 'Opening Research Workstation for: ' + topic + '. You can refine the audience and research depth there.';
+      const topic = command.replace(/^\s*(please\s+)?(research|investigate|study)(\s+(the|about|on))?\s*/i, '').trim();
+      const audience = /\b(casual reader|general reader)\b/i.test(command) ? 'Casual reader'
+        : /\b(student)\b/i.test(command) ? 'Student'
+        : /\b(researcher|academic)\b/i.test(command) ? 'Researcher'
+        : /\b(professional)\b/i.test(command) ? 'Professional' : '';
+      if (!topic) { setPendingResearchTopic(''); return 'What subject would you like me to research?'; }
+      if (!audience) { setPendingResearchTopic(topic); return 'Before I open the Research Workstation, who should this be written for: a casual reader, a student, a researcher, or a professional?'; }
+      openResearch('web', undefined, topic, audience);
+      return 'Opening the Research Workstation to research ' + topic + ' for a ' + audience.toLowerCase() + '.';
     }
     if (/\b(stop speaking|be quiet|stop talking)\b/.test(lower)) { speechSynthesis.cancel(); return 'Okay. I have stopped speaking.'; }
     if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
