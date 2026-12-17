@@ -195,21 +195,15 @@ export default function App() {
   const handleVoiceCommand = async (raw: string): Promise<string> => {
     const command = raw.trim();
     const lower = command.toLowerCase();
-    if (pendingResearchTopic !== null) {
-      if (!pendingResearchTopic) {
-        setPendingResearchTopic(command);
-        return 'Who should this research be written for: a casual reader, a student, a researcher, or a professional?';
-      }
-      const audience = /\b(casual|general reader|everyday reader)\b/.test(lower) ? 'Casual reader'
-        : /\b(student|school|university|learner)\b/.test(lower) ? 'Student'
-        : /\b(researcher|academic|scholar)\b/.test(lower) ? 'Researcher'
-        : /\b(professional|industry|practitioner|executive)\b/.test(lower) ? 'Professional' : '';
-      if (!audience) return 'Please choose one: casual reader, student, researcher, or professional.';
-      const topic = pendingResearchTopic;
-      setPendingResearchTopic(null);
-      openResearch('web', undefined, topic, audience);
-      return 'Understood. I am opening the Research Workstation to investigate ' + topic + ' for a ' + audience.toLowerCase() + '. You can adjust the research depth before starting.';
+    const normalized = (value: string) => value.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
+    const spoken = normalized(command);
+
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening|how are you|how are you doing|what's up|whats up)[!.? ]*$/i.test(command)) {
+      return 'I am doing well, thank you. I am right here with you. What would you like to read, find, listen to, or explore today?';
     }
+    if (/\b(thank you|thanks|that's all|thats all)\b/i.test(lower)) return 'You are very welcome. Just tell me what you would like to do next.';
+    if (/\b(stop speaking|be quiet|stop talking)\b/.test(lower)) { speechSynthesis.cancel(); return 'Okay. I have stopped speaking.'; }
     if (/\b(research|investigate|study)\b/.test(lower)) {
       const topic = command.replace(/^\s*(please\s+)?(research|investigate|study)(\s+(the|about|on))?\s*/i, '').trim();
       const audience = /\b(casual reader|general reader)\b/i.test(command) ? 'Casual reader'
@@ -217,13 +211,57 @@ export default function App() {
         : /\b(researcher|academic)\b/i.test(command) ? 'Researcher'
         : /\b(professional)\b/i.test(command) ? 'Professional' : '';
       if (!topic) { setPendingResearchTopic(''); return 'What subject would you like me to research?'; }
-      if (!audience) { setPendingResearchTopic(topic); return 'Before I open the Research Workstation, who should this be written for: a casual reader, a student, a researcher, or a professional?'; }
+      if (!audience) { setPendingResearchTopic(topic); return 'Certainly. Who is this research for: a casual reader, a student, a researcher, or a professional?'; }
       openResearch('web', undefined, topic, audience);
       return 'Opening the Research Workstation to research ' + topic + ' for a ' + audience.toLowerCase() + '.';
     }
-    if (/\b(stop speaking|be quiet|stop talking)\b/.test(lower)) { speechSynthesis.cancel(); return 'Okay. I have stopped speaking.'; }
+    if (pendingResearchTopic !== null) {
+      if (!pendingResearchTopic) { setPendingResearchTopic(command); return 'Who is this research for: a casual reader, a student, a researcher, or a professional?'; }
+      const audience = /\b(casual|general reader|everyday reader)\b/.test(lower) ? 'Casual reader'
+        : /\b(student|school|university|learner)\b/.test(lower) ? 'Student'
+        : /\b(researcher|academic|scholar)\b/.test(lower) ? 'Researcher'
+        : /\b(professional|industry|practitioner|executive)\b/.test(lower) ? 'Professional' : '';
+      if (!audience) return 'Please say casual reader, student, researcher, or professional.';
+      const topic = pendingResearchTopic; setPendingResearchTopic(null); openResearch('web', undefined, topic, audience);
+      return 'Understood. Opening the Research Workstation for ' + topic + ', aimed at a ' + audience.toLowerCase() + '.';
+    }
+
+    // Match actual library titles before attempting semantic Q&A. Exact title mentions always outrank fuzzy candidates.
+    const mentioned = docs.filter((doc) => spoken.includes(normalized(doc.title)) && normalized(doc.title).length > 2)
+      .sort((a, b) => normalized(b.title).length - normalized(a.title).length);
+    let matched = mentioned;
+    if (!matched.length && /\b(book|title|author|play|listen|open|find|look for)\b/i.test(command)) {
+      const words = new Set(spoken.split(' ').filter((w) => w.length > 2));
+      const ranked = docs.map((doc) => {
+        const titleWords = normalized(doc.title).split(' ').filter((w) => w.length > 2);
+        const overlap = titleWords.filter((w) => words.has(w)).length;
+        return { doc, score: titleWords.length ? overlap / titleWords.length : 0 };
+      }).filter((x) => x.score >= 0.8).sort((a, b) => b.score - a.score);
+      if (ranked.length && (!ranked[1] || ranked[0].score - ranked[1].score >= 0.15)) matched = [ranked[0].doc];
+      else if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
+        return 'I found more than one possible title. Did you mean ' + ranked.slice(0, 3).map((x) => x.doc.title).join(', or ') + '?';
+      }
+    }
+    if (matched.length) {
+      const unique = [...new Map(matched.map((doc) => [doc.id, doc])).values()];
+      const wantsPlay = /\b(play|listen|start|put on)\b/i.test(command);
+      const wantsOpen = /\b(open|show|find|look for|bring up|pull up)\b/i.test(command);
+      if (wantsPlay) {
+        requestStart(unique[0].id);
+        if (unique.length > 1) await queueAddMany(unique.slice(1).map((doc) => doc.id));
+        return unique.length === 1 ? 'I found ' + unique[0].title + (unique[0].author ? ', by ' + unique[0].author : '') + ' in your library. I am starting it now.'
+          : 'I found those books in your library. I will play ' + unique.map((doc) => doc.title).join(', then ') + ' in that order.';
+      }
+      if (wantsOpen) { open(unique[0].id); return 'I found ' + unique[0].title + (unique[0].author ? ', by ' + unique[0].author : '') + '. I have opened it for you.'; }
+      // A question that names a book should be answered from that book, not from unrelated library material.
+      if (/\b(what|who|when|where|why|how|explain|tell me|author|says|say)\b/i.test(command)) {
+        const answer = await askLibrary(command, [unique[0].id]);
+        const citations = answer.citations.map((x) => x.documentTitle + (x.sectionTitle ? ', ' + x.sectionTitle : '')).join('; ');
+        return answer.found ? answer.answer + (citations ? ' I found that in ' + citations + '.' : '') : 'I found ' + unique[0].title + ' in your library, but I could not find that answer in its text. Would you like me to open the book?';
+      }
+    }
+
     if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
-      const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
       const progress = await db.progress.toArray();
       const last = docs.map((doc) => ({ doc, at: Math.max(doc.lastPlayedAt ?? 0, progress.find((p) => p.docId === doc.id)?.updatedAt ?? 0) })).filter((x) => x.at > 0).sort((a,b) => b.at-a.at)[0];
       if (!last) return 'I could not find a recent reading record in this library yet.';
@@ -234,32 +272,22 @@ export default function App() {
       const well = wells.find((w) => lower.includes(w.name.toLowerCase()));
       if (!well) return 'I could not identify that playlist. Your available playlists are: ' + wells.map((w) => w.name).join(', ') + '.';
       const items = (await db.wellItems.where('wellId').equals(well.id).toArray()).sort((a,b) => a.position-b.position);
-      const docs = await db.docs.bulkGet(items.map((i) => i.docId));
-      const titles = docs.filter(Boolean).map((d) => d!.title);
+      const books = await db.docs.bulkGet(items.map((i) => i.docId));
+      const titles = books.filter(Boolean).map((d) => d!.title);
       if (/\b(play|listen)\b/.test(lower) && items.length) {
-        const ids = items.map((i) => i.docId);
-        await queueReplaceWith(ids[0]);
-        if (ids.length > 1) await queueAddMany(ids.slice(1));
-        return 'Starting your ' + well.name + ' playlist with ' + titles.length + ' books.';
+        await queueReplaceWith(items[0].docId);
+        if (items.length > 1) await queueAddMany(items.slice(1).map((i) => i.docId));
+        return 'Starting your ' + well.name + ' playlist. It has ' + titles.length + ' books.';
       }
       return titles.length ? well.name + ' contains: ' + titles.join('; ') + '.' : well.name + ' is currently empty.';
     }
     if (/\b(play|listen to|start listening to)\b/.test(lower)) {
-      const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
-      const requested = command.replace(/^.*?\b(?:play|listen to|start listening to)\s+/i, '').split(/\s+(?:then|after that|followed by)\s+/i).map((s) => s.trim()).filter(Boolean);
-      const found = requested.map((name) => docs.find((d) => d.title.toLowerCase() === name.toLowerCase()) ?? docs.find((d) => d.title.toLowerCase().includes(name.toLowerCase()))).filter((d): d is NonNullable<typeof d> => !!d);
-      if (!found.length) return 'I could not find a matching book title in your library. Try saying its full title.';
-      await queueReplaceWith(found[0].id);
-      if (found.length > 1) await queueAddMany(found.slice(1).map((d) => d.id));
-      return found.length === 1 ? 'Starting ' + found[0].title + ' now.' : 'Starting ' + found[0].title + ', followed by ' + found.slice(1).map((d) => d.title).join(', ') + '.';
+      return 'I could not confidently match that title to a book in your library. Please say the book title once more, or ask me to search for it. I will not start a different book.';
     }
-    if (/\b(open|show me)\b/.test(lower)) {
-      const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
-      const match = docs.find((d) => lower.includes(d.title.toLowerCase()));
-      if (match) { open(match.id); return 'Opening ' + match.title + '.'; }
-    }
+    if (/\b(open|show me|find|look for)\b/.test(lower)) return 'I could not find a confident title match in your library. Could you repeat the title or give me the author? I will not guess and open another book.';
+
     const answer = await askLibrary(command);
-    if (!answer.found) return answer.answer;
+    if (!answer.found) return 'I can help with that. If you are asking about something in your books, try asking me to find the title or tell me which book to look in. Otherwise, tell me a little more about what you would like to know.';
     const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
     return sources ? answer.answer + ' I found this in: ' + sources + '.' : answer.answer;
   };
