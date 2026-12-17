@@ -245,6 +245,7 @@ export default function App() {
     }
     if (matched.length) {
       const unique = [...new Map(matched.map((doc) => [doc.id, doc])).values()];
+      voiceContextDoc.current = unique[0].id;
       const wantsPlay = /\b(play|listen|start|put on)\b/i.test(command);
       const wantsOpen = /\b(open|show|find|look for|bring up|pull up)\b/i.test(command);
       if (wantsPlay) {
@@ -262,6 +263,11 @@ export default function App() {
       }
     }
 
+    if (voiceContextDoc.current && /\b(this book|that book|this author|that author|the author|it|they|he|she)\b/i.test(command) && /\b(what|who|when|where|why|how|explain|tell me|say|says)\b/i.test(command)) {
+      const answer = await askLibrary(command, [voiceContextDoc.current]);
+      const cited = answer.citations.map((x) => x.documentTitle + (x.sectionTitle ? ', ' + x.sectionTitle : '')).join('; ');
+      return answer.found ? answer.answer + (cited ? ' I found that in ' + cited + '.' : '') : 'I am still looking at the book we just discussed, but I cannot find that answer in its text. Would you like to open it or ask about another book?';
+    }
     if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
       const progress = await db.progress.toArray();
       const last = docs.map((doc) => ({ doc, at: Math.max(doc.lastPlayedAt ?? 0, progress.find((p) => p.docId === doc.id)?.updatedAt ?? 0) })).filter((x) => x.at > 0).sort((a,b) => b.at-a.at)[0];
