@@ -1,14 +1,14 @@
 name: Load cross-references
 # Run by hand only: Actions tab, "Load cross-references", Run workflow.
-# Loads the OpenBible.info cross-references (CC BY 4.0) for Tapestry Pro. Run migration 0053 in D1 schema first.
+# Loads the OpenBible.info cross-references (CC BY 4.0) for Tapestry Pro into the existing D1 cross_references table.
 # Tip: run it once with "dry run" ticked to check the file, then again with it unticked.
 # Needs the repository secrets CLOUDFLARE_INTERNAL_TOKEN (the same ones "Load Tapestry content" uses).
 on:
   workflow_dispatch:
     inputs:
       min_votes:
-        description: 'Keep pairs with at least this many votes. 5 keeps the stronger ones (about 50,000 pairs, a few MB). Lower numbers keep more and use more database space.'
-        default: '5'
+        description: 'Keep pairs with at least this many votes. 1 imports the full dataset; higher values keep only the strongest links.'
+        default: '1'
       dry_run:
         description: 'Only check the file, write nothing'
         type: boolean
