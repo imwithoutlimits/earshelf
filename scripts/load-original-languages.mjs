@@ -21,17 +21,26 @@ async function bridge(path, init = {}) {
   if (!response.ok) throw new Error(`Tapestry D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
   return response.status === 204 ? null : response.json().catch(() => null);
 }
-async function saveVerses(verses, lang) {
-  for (let i = 0; i < verses.length; i += 100) {
-    const batch = verses.slice(i, i + 100).map((v) => ({ ref: v.ref, lang, words: v.words }));
+async function existingRefs(lang) {
+  const rows = await bridge(`/internal/v1/db/original_verses?lang=eq.${lang}&select=ref&limit=50000`);
+  if (!Array.isArray(rows)) throw new Error(`Could not inspect existing ${lang} rows; refusing to write.`);
+  return new Set(rows.map((row) => row.ref).filter((ref) => typeof ref === 'string'));
+}
+async function saveVerses(verses, lang, existing, remainingBudget) {
+  const missing = verses.filter((v) => !existing.has(v.ref));
+  console.log(`  ${lang}: ${existing.size.toLocaleString()} already present; ${missing.length.toLocaleString()} new verses to insert.`);
+  if (missing.length > remainingBudget) throw new Error(`This import needs ${missing.length} new rows, but only ${remainingBudget} rows remain in this workflow's safety budget. Split the import across quota-reset days.`);
+  for (let i = 0; i < missing.length; i += 100) {
+    const batch = missing.slice(i, i + 100).map((v) => ({ ref: v.ref, lang, words: v.words }));
     await bridge('/internal/v1/db/original_verses?on_conflict=ref', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+      headers: { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
       body: JSON.stringify(batch),
     });
-    const done = Math.min(i + batch.length, verses.length);
-    if (done % 2000 < 100 || done === verses.length) console.log(`  ${lang}: saved ${done.toLocaleString()} of ${verses.length.toLocaleString()} verses`);
+    const done = Math.min(i + batch.length, missing.length);
+    if (done % 2000 < 100 || done === missing.length) console.log(`  ${lang}: inserted ${done.toLocaleString()} of ${missing.length.toLocaleString()} missing verses`);
   }
+  return missing.length;
 }
 
 const headers = {
@@ -51,6 +60,9 @@ const sources = {
 };
 let loadedAny = false;
 let failedAny = false;
+const maxNewRows = Number(process.env.MAX_NEW_ROWS || 80000);
+if (!Number.isInteger(maxNewRows) || maxNewRows < 1 || maxNewRows > 90000) throw new Error('MAX_NEW_ROWS must be between 1 and 90,000.');
+let newRowsWritten = 0;
 
 for (const lang of wanted) {
   const label = lang === 'he' ? 'Hebrew Old Testament' : 'Greek New Testament';
@@ -82,15 +94,20 @@ for (const lang of wanted) {
     failedAny = true;
     continue;
   }
+  if (!token) throw new Error('CLOUDFLARE_INTERNAL_TOKEN is missing. No database changes were made.');
+  // Read-only preflight also runs in dry-run mode, so the estimate reflects rows
+  // that are genuinely missing rather than counting already-imported verses again.
+  const existing = await existingRefs(lang);
+  const missingCount = verses.filter((v) => !existing.has(v.ref)).length;
+  console.log(`${label}: ${existing.size.toLocaleString()} existing; ${missingCount.toLocaleString()} new rows required.`);
   if (dry) {
-    console.log(`${label}: dry run passed; nothing written.`);
+    console.log(`${label}: dry run passed; nothing written. A real run will resume from missing verses only.`);
     loadedAny = true;
     continue;
   }
-  if (!token) throw new Error('CLOUDFLARE_INTERNAL_TOKEN is missing. No database changes were made.');
-  if (!loadedAny || dry === false) await bridge('/internal/v1/db/original_verses?limit=1');
-  await saveVerses(verses, lang);
-  console.log(`${label}: import completed.`);
+  const inserted = await saveVerses(verses, lang, existing, maxNewRows - newRowsWritten);
+  newRowsWritten += inserted;
+  console.log(`${label}: import completed; ${inserted.toLocaleString()} rows inserted and existing rows left untouched. Workflow total: ${newRowsWritten.toLocaleString()}.`);
   loadedAny = true;
 }
 console.log(`Attribution: ${STEP_CREDIT}`);

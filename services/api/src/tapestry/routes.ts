@@ -16,13 +16,13 @@ import { renderGate } from '../tts/generate.ts';
 import { importTranslation, seedStarter } from './setup.ts';
 
 type Json = Record<string, unknown>;
-interface Ctx { user: { id: string }; body: Json; query: URLSearchParams; allowGemini: boolean; plan: () => Promise<Plan> }
+interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSearchParams; allowGemini: boolean; plan: () => Promise<Plan> }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
-interface Deps { limit: (key: string, max: number, windowMs: number) => void; bad: (m: string) => HttpError }
+interface Deps { limit: (key: string, max: number, windowMs: number) => void; bad: (m: string) => HttpError; isAdmin: (id: string, email?: string) => Promise<boolean> }
 const P = 'tapestry';
 const has = (plan: Plan, f: Feature) => { try { requireFeature(plan, f); return true; } catch { return false; } };
 
-export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
+export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Route> {
   /** The verse text for each chosen passage, from this server's own copy of the Bible. */
   const loadPassages = (refs: string[]) => Promise.all(refs.map(async (key) => {
     const ref = parseRefKey(key)!; const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
@@ -41,7 +41,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
   const tzOf = async (id: string) => (await rest<Array<{ timezone: string }>>(`profiles?id=eq.${id}&select=timezone`).catch(() => []))[0]?.timezone ?? 'UTC';
 
   return {
-    'GET /v1/tapestry/capabilities': { auth: true, run: async (c) => { const plan = await c.plan(); return { plan, admin: config.tapestry.adminUserIds.has(c.user.id), ai: !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), aiSearch: has(plan, 'ai_search') && !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), translation: config.tapestry.translationId }; } },
+    'GET /v1/tapestry/capabilities': { auth: true, run: async (c) => { const plan = await c.plan(); return { plan, admin: await isAdmin(c.user.id, c.user.email), ai: !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), aiSearch: has(plan, 'ai_search') && !!getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }), translation: config.tapestry.translationId }; } },
 
     'POST /v1/tapestry/recommend': { auth: true, run: async (c) => {
       const q = String(c.body.query ?? '').trim();
@@ -247,7 +247,7 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
 
     // One-time setup, for the people listed in TAPESTRY_ADMIN_USER_IDS only.
     'POST /v1/tapestry/admin/setup': { auth: true, run: async (c) => {
-      if (!config.tapestry.adminUserIds.has(c.user.id)) throw new HttpError(403, 'forbidden', 'This is only for the app owner.');
+      if (!(await isAdmin(c.user.id, c.user.email))) throw new HttpError(403, 'forbidden', 'This setup is only available to the verified app administrator.');
       const seeded = await seedStarter();
       const ids = Array.isArray(c.body.translations) ? (c.body.translations as unknown[]).filter((x): x is string => typeof x === 'string') : TRANSLATIONS.map((translation) => translation.id);
       const imported: Array<{ translation: string; verses: number; starterProblems: string[] } | { translation: string; error: string }> = [];

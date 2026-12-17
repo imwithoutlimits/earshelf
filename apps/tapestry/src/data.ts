@@ -74,12 +74,26 @@ export async function wellView(id: string): Promise<WellView | null> {
 }
 
 export async function createWell(name: string, description = '', keys: string[] = [], kind: WellRow['kind'] = 'mine', sourceId?: string): Promise<string> {
-  const now = Date.now(), id = uid();
-  await db.wells.add({ id, name: name.trim().slice(0, 80) || 'Untitled well', description, kind, sourceId, createdAt: now, updatedAt: now });
-  await db.items.bulkAdd(keys.map((ref, position) => ({ id: uid(), wellId: id, ref, position, updatedAt: now })));
-  await award('create_well', id);
-  for (const k of keys) await award('save_passage', k);
-  return id;
+  const cleanName = name.trim().slice(0, 80) || 'Untitled well';
+  const now = Date.now();
+  const uniqueKeys = [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
+  // A title is the identity of a personal well. Check and create in one IndexedDB
+  // transaction so two fast taps or overlapping AI callbacks cannot create copies.
+  const result = await db.transaction('rw', db.wells, db.items, async () => {
+    if (kind === 'mine') {
+      const existing = await db.wells.filter((w) => !w.deleted && sameName(w.name) === sameName(cleanName)).first();
+      if (existing) return { id: existing.id, created: false };
+    }
+    const id = uid();
+    await db.wells.add({ id, name: cleanName, description, kind, sourceId, createdAt: now, updatedAt: now });
+    await db.items.bulkAdd(uniqueKeys.map((ref, position) => ({ id: uid(), wellId: id, ref, position, updatedAt: now })));
+    return { id, created: true };
+  });
+  if (result.created) {
+    await award('create_well', result.id);
+    for (const key of uniqueKeys) await award('save_passage', key);
+  }
+  return result.id;
 }
 export const copyStarter = async (id: string): Promise<string | null> => { const w = STARTER_WELLS.find((x) => x.id === id); if (!w) return null; const n = await createWell(w.name, w.description, w.items.map((i) => i.ref), 'copy', w.id); await db.items.where('wellId').equals(n).modify((i) => { i.link = w.items[i.position]?.link; i.note = w.items[i.position]?.note; }); return n; };
 export async function addToWell(wellId: string, key: string): Promise<boolean> {

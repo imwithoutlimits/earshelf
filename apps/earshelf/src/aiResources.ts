@@ -1,5 +1,6 @@
 import { NEW_CARD_STATE } from '@wells/core';
 import { db, uid, type CardRecord } from './db';
+import { normalizeAiResourceTitle } from './aiResourceKey.ts';
 
 export type AiResourceKind = 'summary' | 'answer' | 'quiz' | 'flashcards' | 'help';
 export interface AiResourceRecord {
@@ -20,11 +21,29 @@ export interface AiResourceRecord {
 export const AI_RESOURCE_RETENTION_DAYS = 90;
 const DAY = 86_400_000;
 
-export async function createAiResource(input: Pick<AiResourceRecord, 'docId' | 'title' | 'kind' | 'prompt'>): Promise<AiResourceRecord> {
+export async function createAiResource(input: Pick<AiResourceRecord, 'docId' | 'title' | 'kind' | 'prompt'>): Promise<AiResourceRecord & { reused?: boolean }> {
   const now = Date.now();
-  const row: AiResourceRecord = { ...input, id: uid(), status: 'working', createdAt: now, updatedAt: now, expiresAt: now + AI_RESOURCE_RETENTION_DAYS * DAY };
-  await db.aiResources.add(row);
-  return row;
+  const titleKey = normalizeAiResourceTitle(input.title);
+  return db.transaction('rw', db.aiResources, async () => {
+    const rows = await db.aiResources.where('docId').equals(input.docId).toArray();
+    const existing = rows.find((row) =>
+      row.kind === input.kind &&
+      normalizeAiResourceTitle(row.title) === titleKey &&
+      row.expiresAt > now &&
+      row.status !== 'failed'
+    );
+    if (existing) return { ...existing, reused: true };
+    const failed = rows.find((row) =>
+      row.kind === input.kind &&
+      normalizeAiResourceTitle(row.title) === titleKey
+    );
+    // Retry an earlier failed attempt in place instead of adding another resource row.
+    const row: AiResourceRecord = failed
+      ? { ...failed, ...input, status: 'working', error: undefined, payload: undefined, remoteId: undefined, updatedAt: now, expiresAt: now + AI_RESOURCE_RETENTION_DAYS * DAY }
+      : { ...input, id: uid(), status: 'working', createdAt: now, updatedAt: now, expiresAt: now + AI_RESOURCE_RETENTION_DAYS * DAY };
+    await db.aiResources.put(row);
+    return row;
+  });
 }
 
 /** Runs independently of the sheet/panel that started it. Results are committed to IndexedDB before UI callbacks run. */
@@ -34,6 +53,10 @@ export async function launchAiResource<T>(
   callbacks: { onComplete?: (value: T, resource: AiResourceRecord) => void; onError?: (error: Error, resource: AiResourceRecord) => void } = {},
 ): Promise<AiResourceRecord> {
   const row = await createAiResource(input);
+  if (row.reused) {
+    if (row.status === 'complete') callbacks.onComplete?.(row.payload as T, row);
+    return row;
+  }
   void (async () => {
     try {
       const payload = await task();
