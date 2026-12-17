@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
-import { Activity as ActivityIcon, Library as LibraryIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
+import { Activity as ActivityIcon, Library as LibraryIcon, Mic as MicIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
@@ -23,6 +23,9 @@ import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
 import { Review } from './views/Review';
+import { VoiceAssistant } from './components/VoiceAssistant';
+import { askLibrary, voiceChat } from './semantic';
+import { queueAddMany, queueReplaceWith } from './queue';
 import { PlayerBar } from './components/PlayerBar';
 import { ImportSheet } from './components/ImportSheet';
 import { Home } from './views/Home';
@@ -53,6 +56,9 @@ export default function App() {
   const caps = useCapabilities(!!session);
   const [reviewing, setReviewing] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [pendingResearchTopic, setPendingResearchTopic] = useState<string | null>(null);
+  const voiceContextDoc = useRef<string | null>(null);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const welcomeInitialized = useRef(false);
@@ -66,7 +72,7 @@ export default function App() {
   useEffect(() => { setMonitorUser(session?.user.id); }, [session?.user.id]);
   const [view, setView] = useState<View>('home');
   const [reader, setReader] = useState<{ docId: string; blockId?: string } | null>(null);
-  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string } | null>(null);
+  const [researchWorkspace, setResearchWorkspace] = useState<{ tab: ResearchTab; projectId?: string; prompt?: string; audience?: string } | null>(null);
   const [researchReturnView, setResearchReturnView] = useState<View>('home');
   // Resume and reminder taps start a book straight away and show Now playing, instead of opening the book first.
   const [starting, setStarting] = useState<string | null>(null);
@@ -185,7 +191,118 @@ export default function App() {
   useBackLayer(reviewing, () => withViewTransition(() => setReviewing(false)));
   useBackLayer(searching, () => withViewTransition(() => setSearching(false)));
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
-  const openResearch = (tab: ResearchTab = 'web', projectId?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId }); });
+  const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string, audience?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt, audience }); });
+
+  const handleVoiceCommand = async (raw: string, history: Array<{ role: 'user' | 'assistant'; text: string }> = []): Promise<string> => {
+    const command = raw.trim();
+    const lower = command.toLowerCase();
+    const normalized = (value: string) => value.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
+    const spoken = normalized(command);
+
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening|how are you|how are you doing|what's up|whats up)[!.? ]*$/i.test(command)) {
+      return 'I am doing well, thank you. I am right here with you. What would you like to read, find, listen to, or explore today?';
+    }
+    if (/\b(thank you|thanks|that's all|thats all)\b/i.test(lower)) return 'You are very welcome. Just tell me what you would like to do next.';
+    if (/\b(stop speaking|be quiet|stop talking)\b/.test(lower)) { speechSynthesis.cancel(); return 'Okay. I have stopped speaking.'; }
+    if (/\b(research|investigate|study)\b/.test(lower)) {
+      const topic = command.replace(/^\s*(please\s+)?(research|investigate|study)(\s+(the|about|on))?\s*/i, '').trim();
+      const audience = /\b(casual reader|general reader)\b/i.test(command) ? 'Casual reader'
+        : /\b(student)\b/i.test(command) ? 'Student'
+        : /\b(researcher|academic)\b/i.test(command) ? 'Researcher'
+        : /\b(professional)\b/i.test(command) ? 'Professional' : '';
+      if (!topic) { setPendingResearchTopic(''); return 'What subject would you like me to research?'; }
+      if (!audience) { setPendingResearchTopic(topic); return 'Certainly. Who is this research for: a casual reader, a student, a researcher, or a professional?'; }
+      openResearch('web', undefined, topic, audience);
+      return 'Opening the Research Workstation to research ' + topic + ' for a ' + audience.toLowerCase() + '.';
+    }
+    if (pendingResearchTopic !== null) {
+      if (!pendingResearchTopic) { setPendingResearchTopic(command); return 'Who is this research for: a casual reader, a student, a researcher, or a professional?'; }
+      const audience = /\b(casual|general reader|everyday reader)\b/.test(lower) ? 'Casual reader'
+        : /\b(student|school|university|learner)\b/.test(lower) ? 'Student'
+        : /\b(researcher|academic|scholar)\b/.test(lower) ? 'Researcher'
+        : /\b(professional|industry|practitioner|executive)\b/.test(lower) ? 'Professional' : '';
+      if (!audience) return 'Please say casual reader, student, researcher, or professional.';
+      const topic = pendingResearchTopic; setPendingResearchTopic(null); openResearch('web', undefined, topic, audience);
+      return 'Understood. Opening the Research Workstation for ' + topic + ', aimed at a ' + audience.toLowerCase() + '.';
+    }
+
+    // Match actual library titles before attempting semantic Q&A. Exact title mentions always outrank fuzzy candidates.
+    const mentioned = docs.filter((doc) => spoken.includes(normalized(doc.title)) && normalized(doc.title).length > 2)
+      .sort((a, b) => normalized(b.title).length - normalized(a.title).length);
+    let matched = mentioned;
+    if (!matched.length && /\b(book|title|author|play|listen|open|find|look for)\b/i.test(command)) {
+      const words = new Set(spoken.split(' ').filter((w) => w.length > 2));
+      const ranked = docs.map((doc) => {
+        const titleWords = normalized(doc.title).split(' ').filter((w) => w.length > 2 && !['the','and','for','with','from','into','about','your','you','his','her','its'].includes(w));
+        const overlap = titleWords.filter((w) => words.has(w)).length;
+        return { doc, score: titleWords.length ? overlap / titleWords.length : 0 };
+      }).filter((x) => x.score >= 0.8).sort((a, b) => b.score - a.score);
+      if (ranked.length && (!ranked[1] || ranked[0].score - ranked[1].score >= 0.15)) matched = [ranked[0].doc];
+      else if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
+        return 'I found more than one possible title. Did you mean ' + ranked.slice(0, 3).map((x) => x.doc.title).join(', or ') + '?';
+      }
+    }
+    if (matched.length) {
+      const unique = [...new Map(matched.map((doc) => [doc.id, doc])).values()];
+      voiceContextDoc.current = unique[0].id;
+      const wantsPlay = /\b(play|listen|start|put on)\b/i.test(command);
+      const wantsOpen = /\b(open|show|find|look for|bring up|pull up)\b/i.test(command);
+      if (wantsPlay) {
+        requestStart(unique[0].id);
+        if (unique.length > 1) await queueAddMany(unique.slice(1).map((doc) => doc.id));
+        return unique.length === 1 ? 'I found ' + unique[0].title + (unique[0].author ? ', by ' + unique[0].author : '') + ' in your library. I am starting it now.'
+          : 'I found those books in your library. I will play ' + unique.map((doc) => doc.title).join(', then ') + ' in that order.';
+      }
+      if (wantsOpen) { open(unique[0].id); return 'I found ' + unique[0].title + (unique[0].author ? ', by ' + unique[0].author : '') + '. I have opened it for you.'; }
+      // A question that names a book should be answered from that book, not from unrelated library material.
+      if (/\b(what|who|when|where|why|how|explain|tell me|author|says|say)\b/i.test(command)) {
+        const answer = await askLibrary(command, [unique[0].id]);
+        const citations = answer.citations.map((x) => x.documentTitle + (x.sectionTitle ? ', ' + x.sectionTitle : '')).join('; ');
+        return answer.found ? answer.answer + (citations ? ' I found that in ' + citations + '.' : '') : 'I found ' + unique[0].title + ' in your library, but I could not find that answer in its text. Would you like me to open the book?';
+      }
+    }
+
+    if (voiceContextDoc.current && /\b(this book|that book|this author|that author|the author|it|they|he|she)\b/i.test(command) && /\b(what|who|when|where|why|how|explain|tell me|say|says)\b/i.test(command)) {
+      const answer = await askLibrary(command, [voiceContextDoc.current]);
+      const cited = answer.citations.map((x) => x.documentTitle + (x.sectionTitle ? ', ' + x.sectionTitle : '')).join('; ');
+      return answer.found ? answer.answer + (cited ? ' I found that in ' + cited + '.' : '') : 'I am still looking at the book we just discussed, but I cannot find that answer in its text. Would you like to open it or ask about another book?';
+    }
+    if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
+      const progress = await db.progress.toArray();
+      const last = docs.map((doc) => ({ doc, at: Math.max(doc.lastPlayedAt ?? 0, progress.find((p) => p.docId === doc.id)?.updatedAt ?? 0) })).filter((x) => x.at > 0).sort((a,b) => b.at-a.at)[0];
+      if (!last) return 'I could not find a recent reading record in this library yet.';
+      return 'The most recently read book I can find is ' + last.doc.title + (last.doc.author ? ', by ' + last.doc.author : '') + '.';
+    }
+    if (/\b(what is in|show|find|open).*(playlist|well)|\b(play|listen to).*(playlist|well)\b/.test(lower)) {
+      const wells = await db.wells.toArray();
+      const well = wells.find((w) => lower.includes(w.name.toLowerCase()));
+      if (!well) return 'I could not identify that playlist. Your available playlists are: ' + wells.map((w) => w.name).join(', ') + '.';
+      const items = (await db.wellItems.where('wellId').equals(well.id).toArray()).sort((a,b) => a.position-b.position);
+      const books = await db.docs.bulkGet(items.map((i) => i.docId));
+      const titles = books.filter(Boolean).map((d) => d!.title);
+      if (/\b(play|listen)\b/.test(lower) && items.length) {
+        await queueReplaceWith(items[0].docId);
+        if (items.length > 1) await queueAddMany(items.slice(1).map((i) => i.docId));
+        return 'Starting your ' + well.name + ' playlist. It has ' + titles.length + ' books.';
+      }
+      return titles.length ? well.name + ' contains: ' + titles.join('; ') + '.' : well.name + ' is currently empty.';
+    }
+    if (/\b(play|listen to|start listening to)\b/.test(lower)) {
+      return 'I could not confidently match that title to a book in your library. Please say the book title once more, or ask me to search for it. I will not start a different book.';
+    }
+    if (/\b(open|show me|find|look for)\b/.test(lower)) return 'I could not find a confident title match in your library. Could you repeat the title or give me the author? I will not guess and open another book.';
+
+    if (/\\b(in my library|in my books|across my books|what have i saved|what did i save)\\b/i.test(command)) {
+      const answer = await askLibrary(command);
+      if (answer.found) {
+        const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
+        return sources ? answer.answer + ' I found this in: ' + sources + '.' : answer.answer;
+      }
+      return 'I could not find that in the indexed passages in your library yet. You can give me a book title and I will look inside that book.';
+    }
+    return voiceChat(command, history);
+  };
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
@@ -209,6 +326,7 @@ export default function App() {
           <div className="app-topbar-actions">
             {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
               <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
+              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to EarShelf"><MicIcon size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
             </>}
             {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}
@@ -223,7 +341,7 @@ export default function App() {
             <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
           </div>
         )}
-        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
             {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
@@ -234,6 +352,7 @@ export default function App() {
       </main>
 
       <SoundscapeHost />
+      {voiceOpen && <VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} />}
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
