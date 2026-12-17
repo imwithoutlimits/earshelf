@@ -76,8 +76,11 @@ async function aiRun<T>(c: Ctx, feature: Feature, kind: string, fn: (ai: NonNull
     void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: 'earshelf', kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: PROMPT_VERSION, input_ref: { documentId: c.body.documentId }, output: out } }).catch(() => {});
     return out;
   } catch (e) {
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(502, 'ai_failed', e instanceof Error ? e.message : 'The AI request failed.');
+    // Keep provider/database internals in the operator's error channel; show the
+    // reader a useful recovery message and never imply that saved content changed.
+    report(e, `ai:${kind}`, c.user.id);
+    if (e instanceof HttpError && e.status < 500) throw e;
+    throw new HttpError(502, 'ai_failed', 'We could not finish that AI request. Your book, notes and listening progress are unchanged. Please try again in a moment.');
   }
 }
 
