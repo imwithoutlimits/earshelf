@@ -1,6 +1,7 @@
 import { createReporter } from '../../../packages/core/src/monitor.ts';
 import { config } from './config.ts';
 import { rest } from './persistence.ts';
+import { redactErrorMessage } from './redact.ts';
 
 export const reporter = createReporter({
   dsn: config.sentryDsn, platform: 'node',
@@ -9,11 +10,6 @@ export const reporter = createReporter({
 });
 
 const recentAdminAlerts = new Map<string, number>();
-const redact = (value: string) => value
-  .replace(/(authorization|token|secret|password)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]')
-  .replace(/Bearer\\s+[^\\s,;]+/gi, 'Bearer [redacted]')
-  .slice(0, 1200);
-
 /**
  * Reports to Sentry and records a rate-limited system alert in the admin audit
  * feed. The audit write is best-effort: it must never break the user request,
@@ -21,7 +17,7 @@ const redact = (value: string) => value
  */
 export const report = (error: unknown, where: string, userId?: string) => {
   void reporter.capture({ error, where, userId });
-  const message = redact(error instanceof Error ? error.message : String(error));
+  const message = redactErrorMessage(error instanceof Error ? error.message : String(error));
   const fingerprint = `${where}|${error instanceof Error ? error.name : 'Error'}|${message}`;
   const now = Date.now();
   const last = recentAdminAlerts.get(fingerprint) ?? 0;
