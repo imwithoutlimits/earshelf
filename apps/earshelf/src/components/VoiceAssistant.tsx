@@ -15,7 +15,7 @@ type Recognition = {
 type RecognitionConstructor = new () => Recognition;
 declare global { interface Window { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor } }
 
-export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: string) => Promise<string>; onClose: () => void }) {
+export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: string, history: Message[]) => Promise<string>; onClose: () => void }) {
   const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', text: 'Hello. You can ask about your library, find a book, start listening, manage your listening queue, or begin research.' }]);
   const [draft, setDraft] = useState('');
   const [listening, setListening] = useState(false);
@@ -72,7 +72,7 @@ export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: strin
     setMessages((items) => [...items, { role: 'user', text }]);
     setBusy(true);
     try {
-      const answer = await onCommand(text);
+      const answer = await onCommand(text, messages.slice(-8));
       setMessages((items) => [...items, { role: 'assistant', text: answer }]);
       speak(answer);
     } catch (e) {
