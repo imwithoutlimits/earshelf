@@ -58,6 +58,7 @@ export default function App() {
   const [searching, setSearching] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [pendingResearchTopic, setPendingResearchTopic] = useState<string | null>(null);
+  const voiceContextDoc = useRef<string | null>(null);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const welcomeInitialized = useRef(false);
@@ -233,7 +234,7 @@ export default function App() {
     if (!matched.length && /\b(book|title|author|play|listen|open|find|look for)\b/i.test(command)) {
       const words = new Set(spoken.split(' ').filter((w) => w.length > 2));
       const ranked = docs.map((doc) => {
-        const titleWords = normalized(doc.title).split(' ').filter((w) => w.length > 2);
+        const titleWords = normalized(doc.title).split(' ').filter((w) => w.length > 2 && !['the','and','for','with','from','into','about','your','you','his','her','its'].includes(w));
         const overlap = titleWords.filter((w) => words.has(w)).length;
         return { doc, score: titleWords.length ? overlap / titleWords.length : 0 };
       }).filter((x) => x.score >= 0.8).sort((a, b) => b.score - a.score);
