@@ -16,6 +16,9 @@ test('redacts common credential fields including quoted values', () => {
   assert.match(result, /password=\[redacted\]/);
   assert.equal(result.includes('key123'), false);
   assert.equal((result.match(/\[redacted\]/g) ?? []).length, 4);
+  const json = redactErrorMessage('{"token":"json-secret"}');
+  assert.equal(json.includes('json-secret'), false);
+  assert.equal(json, 'token=[redacted]}');
 });
 
 test('limits the stored error message length', () => {
