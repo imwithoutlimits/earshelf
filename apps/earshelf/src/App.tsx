@@ -231,7 +231,13 @@ export default function App() {
     // never gets mistaken for a book title (or sent to the conversational model as a failed title search).
     const authorMatches = docs.filter((doc) => {
       const author = normalized(doc.author ?? '');
-      return author.length >= 3 && spoken.includes(author);
+      if (author.length < 3) return false;
+      const compactAuthor = author.replace(/\\s+/g, '');
+      const compactSpoken = spoken.replace(/\\s+/g, '');
+      if (spoken.includes(author) || (compactAuthor.length >= 4 && compactSpoken.includes(compactAuthor))) return true;
+      // Middle initials and punctuation vary across imported metadata and speech transcripts.
+      const significant = author.split(' ').filter((part) => part.length > 1);
+      return significant.length >= 2 && significant.every((part) => spoken.split(' ').includes(part));
     });
     if (authorMatches.length) {
       const authors = [...new Set(authorMatches.map((doc) => doc.author).filter((x): x is string => !!x))];
