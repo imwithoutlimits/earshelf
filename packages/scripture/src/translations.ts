@@ -14,4 +14,4 @@ export const TRANSLATIONS: TranslationInfo[] = [
 export const translationById = (id: string): TranslationInfo | undefined => TRANSLATIONS.find((t) => t.id === id);
 
 /** Translations that may be read aloud with the natural voice: public domain only (owner-approved). */
-export const NARRATION_TRANSLATIONS: readonly string[] = ['engwebp', 'eng-kjv2006', 'eng-asv'];
+export const NARRATION_TRANSLATIONS: readonly string[] = ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv'];
