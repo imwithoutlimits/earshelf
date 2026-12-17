@@ -227,6 +227,32 @@ export default function App() {
       return 'Understood. Opening the Research Workstation for ' + topic + ', aimed at a ' + audience.toLowerCase() + '.';
     }
 
+    // Author metadata is a separate search target from titles. Resolve it first so a spoken author name
+    // never gets mistaken for a book title (or sent to the conversational model as a failed title search).
+    const authorMatches = docs.filter((doc) => {
+      const author = normalized(doc.author ?? '');
+      if (author.length < 3) return false;
+      const compactAuthor = author.replace(/\s+/g, '');
+      const compactSpoken = spoken.replace(/\s+/g, '');
+      if (spoken.includes(author) || (compactAuthor.length >= 4 && compactSpoken.includes(compactAuthor))) return true;
+      // Middle initials and punctuation vary across imported metadata and speech transcripts.
+      const significant = author.split(' ').filter((part) => part.length > 1);
+      return significant.length >= 2 && significant.every((part) => spoken.split(' ').includes(part));
+    });
+    if (authorMatches.length) {
+      const authors = [...new Set(authorMatches.map((doc) => doc.author).filter((x): x is string => !!x))];
+      const titles = [...new Map(authorMatches.map((doc) => [doc.id, doc])).values()];
+      const wantsPlayByAuthor = /\b(play|listen to|start)\b/i.test(command) && /\b(by|from|written by)\b/i.test(command);
+      if (wantsPlayByAuthor && titles.length) {
+        requestStart(titles[0].id);
+        if (titles.length > 1) await queueAddMany(titles.slice(1).map((doc) => doc.id));
+        return 'I found ' + titles.length + ' book' + (titles.length === 1 ? '' : 's') + ' by ' + authors.join(', ') + '. I am playing ' + titles.map((doc) => doc.title).join(', then ') + ' in that order.';
+      }
+      if (/\b(open|show|find|look for|list|books?)\b/i.test(command) || titles.length > 0) {
+        return 'I found ' + titles.length + ' book' + (titles.length === 1 ? '' : 's') + ' by ' + authors.join(', ') + ': ' + titles.map((doc) => doc.title).join('; ') + '. Would you like me to open or play one of them?';
+      }
+    }
+
     // Match actual library titles before attempting semantic Q&A. Exact title mentions always outrank fuzzy candidates.
     const mentioned = docs.filter((doc) => spoken.includes(normalized(doc.title)) && normalized(doc.title).length > 2)
       .sort((a, b) => normalized(b.title).length - normalized(a.title).length);
@@ -293,7 +319,7 @@ export default function App() {
     }
     if (/\b(open|show me|find|look for)\b/.test(lower)) return 'I could not find a confident title match in your library. Could you repeat the title or give me the author? I will not guess and open another book.';
 
-    if (/\\b(in my library|in my books|across my books|what have i saved|what did i save)\\b/i.test(command)) {
+    if (/\b(in my library|in my books|across my books|what have i saved|what did i save)\b/i.test(command)) {
       const answer = await askLibrary(command);
       if (answer.found) {
         const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
