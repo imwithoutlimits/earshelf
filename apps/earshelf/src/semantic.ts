@@ -43,3 +43,9 @@ export async function indexPending(): Promise<void> {
 export function useAutoIndex(enabled: boolean, trigger: unknown) {
   useEffect(() => { if (enabled) void indexPending(); }, [enabled, trigger]);
 }
+
+/** General conversational assistant for voice and typed chat, with short-turn context. */
+export async function voiceChat(message: string, history: Array<{ role: 'user' | 'assistant'; text: string }> = []): Promise<string> {
+  const result = await apiPost<{ answer: string }>('/v1/ai/voice-chat', { message, history: history.slice(-8) });
+  return result.answer;
+}
