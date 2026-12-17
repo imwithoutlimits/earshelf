@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS cross_references (
   votes INTEGER DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS original_verses (
+  ref TEXT PRIMARY KEY,
+  lang TEXT NOT NULL CHECK (lang IN ('he', 'gr')),
+  words TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS original_languages (
   book INTEGER NOT NULL,
   chapter INTEGER NOT NULL,
