@@ -13,7 +13,7 @@ test('redacts common credential fields including quoted values', () => {
   assert.equal(result.includes('abc123'), false);
   assert.equal(result.includes('my secret value'), false);
   assert.equal(result.includes('password: pass'), false);
-  assert.match(result, /password=\\[redacted\\]/);
+  assert.match(result, /password=\[redacted\]/);
   assert.equal(result.includes('key123'), false);
   assert.equal((result.match(/\[redacted\]/g) ?? []).length, 4);
 });
