@@ -160,8 +160,17 @@ export function tapestryRoutes({ limit, bad }: Deps): Record<string, Route> {
       if (!key || (!chapter && !keys)) throw bad('Choose a chapter, a verse, or up to 40 verses.');
       limit(`t-orig:${c.user.id}`, 300, 3600_000);
       let rows: Array<{ ref: string; lang: 'he' | 'gr'; words: unknown[] }>;
-      try { rows = await rest(`original_verses?${chapter ? `ref=like.${key}.*` : `ref=in.(${keys!.join(',')})`}&select=ref,lang,words&limit=400`); }
-      catch { throw new HttpError(503, 'original_unavailable', 'The Hebrew and Greek word data has not been set up on this server yet.'); }
+      try {
+        rows = await rest(`original_verses?${chapter ? `ref=like.${key}.*` : `ref=in.(${keys!.join(',')})`}&select=ref,lang,words&limit=400`);
+        // Distinguish an empty passage result from a dataset that has never been imported.
+        if (!rows.length) {
+          const anyRows = await rest<Array<{ ref: string }>>('original_verses?select=ref&limit=1');
+          if (!anyRows.length) throw new HttpError(503, 'original_unavailable', 'The Hebrew and Greek word data has not been imported yet. The owner needs to run the “Load Hebrew and Greek” import after its dry run passes.');
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(503, 'original_unavailable', 'The Hebrew and Greek word data has not been set up on this server yet.');
+      }
       const num = (r: string) => Number(r.split('.').pop());
       const sorted = rows.sort((a, b) => num(a.ref) - num(b.ref));
       return { ref: key, credit: STEP_CREDIT, truncated: sorted.length > 60, verses: sorted.slice(0, 60).map((r) => ({ n: num(r.ref), lang: r.lang, words: r.words })) };
