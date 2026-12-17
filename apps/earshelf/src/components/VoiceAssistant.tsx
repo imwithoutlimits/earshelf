@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Mic, MicOff, Send, Volume2, X } from 'lucide-react';
+import { db, getSetting } from '../db';
+import { earshelfApi } from '../api';
 
 type Message = { role: 'user' | 'assistant'; text: string };
-type RecognitionResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
+type RecognitionResult = { results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> };
 type Recognition = {
-  lang: string; continuous: boolean; interimResults: boolean;
+  lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
   onresult: ((event: RecognitionResult) => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
@@ -20,18 +22,44 @@ export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: strin
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState('');
+  const [language, setLanguage] = useState('en-NG');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognition = useRef<Recognition | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages, busy]);
-  useEffect(() => () => { recognition.current?.stop(); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }, []);
+  useEffect(() => () => { recognition.current?.stop(); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); audioRef.current?.pause(); }, []);
 
-  const speak = (text: string) => {
-    if (typeof speechSynthesis === 'undefined') return;
-    speechSynthesis.cancel();
+  const speak = async (text: string) => {
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+    audioRef.current?.pause();
+    setSpeaking(true);
+    try {
+      const provider = await getSetting<string>('ttsProvider', '');
+      const voice = await getSetting<string>('ttsVoice', '');
+      // Reuse the natural voice already selected in EarShelf settings when configured.
+      if (provider && voice && text.length <= 280) {
+        const blob = await earshelfApi.narrateText({ text, provider, voice });
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        await new Promise<void>((resolve, reject) => {
+          audio.onended = () => resolve();
+          audio.onerror = () => reject(new Error('Natural voice playback failed.'));
+          void audio.play().catch(reject);
+        });
+        URL.revokeObjectURL(url);
+        setSpeaking(false);
+        return;
+      }
+    } catch { /* Use the phone's voice if the natural voice service is unavailable. */ }
+    if (typeof speechSynthesis === 'undefined') { setSpeaking(false); return; }
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 1;
-    utterance.onstart = () => setSpeaking(true);
+    const voices = speechSynthesis.getVoices();
+    const preferred = voices.find((v) => v.lang.toLowerCase() === 'en-ng') ?? voices.find((v) => v.lang.toLowerCase().startsWith('en-gb')) ?? voices.find((v) => v.lang.toLowerCase().startsWith('en-us'));
+    if (preferred) utterance.voice = preferred;
+    utterance.rate = 0.96;
+    utterance.pitch = 1;
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
     speechSynthesis.speak(utterance);
@@ -61,11 +89,12 @@ export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: strin
     if (!Constructor) { setError('Voice input is not supported by this browser. You can type below, or try Chrome on Android.'); return; }
     const instance = new Constructor();
     recognition.current = instance;
-    instance.lang = navigator.language || 'en-NG';
+    instance.lang = language;
+    instance.maxAlternatives = 5;
     instance.continuous = false;
     instance.interimResults = false;
     instance.onresult = (event) => {
-      const transcript = Array.from(event.results).map((result) => result[0]?.transcript ?? '').join(' ').trim();
+      const transcript = Array.from(event.results).map((result) => Array.from(result).sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))[0]?.transcript ?? '').join(' ').trim();
       setListening(false);
       if (transcript) void submit(transcript);
     };
@@ -88,7 +117,7 @@ export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: strin
         <button type="button" className={listening ? 'voice-mic listening' : 'voice-mic'} onClick={toggleMic} aria-label={listening ? 'Stop listening' : 'Speak to EarShelf'} aria-pressed={listening}>{listening ? <MicOff size={23} /> : <Mic size={23} />}<span>{listening ? 'Listening…' : 'Tap and speak'}</span></button>
         <form className="voice-assistant-input" onSubmit={(event) => { event.preventDefault(); void submit(); }}><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Or type a request…" aria-label="Type a request" /><button className="icon-btn primary" disabled={busy || !draft.trim()} aria-label="Send request"><Send size={18} /></button></form>
       </div>
-      {speaking && <p className="voice-assistant-speaking">Speaking your answer… <button className="link-btn inline" onClick={() => { speechSynthesis.cancel(); setSpeaking(false); }}>Stop</button></p>}
+      {speaking && <p className="voice-assistant-speaking">Speaking your answer… <button className="link-btn inline" onClick={() => { speechSynthesis.cancel(); audioRef.current?.pause(); setSpeaking(false); }}>Stop</button></p>}
     </section>
   </div>;
 }
