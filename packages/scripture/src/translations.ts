@@ -1,4 +1,4 @@
-/** Translations Tapestry can offer. Each one is public domain per its eBible.org page (checked October 2026). Add another only after reading its license and recording it in LICENSES.md. */
+/** Translations Tapestry can offer. Each one is public domain per its eBible.org page (checked December 2026). Add another only after reading its license and recording it in LICENSES.md. */
 export interface TranslationInfo { id: string; abbreviation: string; name: string; description: string; notice: string; licenseUrl: string }
 export const DEFAULT_TRANSLATION = 'engwebp';
 export const TRANSLATIONS: TranslationInfo[] = [
