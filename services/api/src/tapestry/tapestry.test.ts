@@ -99,8 +99,8 @@ import { NARRATION_TRANSLATIONS, minutesFor, narratePart, pickVoice, planNarrati
 const V = (n: number, len: number) => ({ n, text: `v${n} `.padEnd(len, 'x') });
 
 test('narration is limited to public domain translations', () => {
-  assert.deepEqual([...NARRATION_TRANSLATIONS], ['engwebp', 'eng-kjv2006', 'eng-asv']);
-  assert.ok(!NARRATION_TRANSLATIONS.includes('engbsb'));
+  assert.deepEqual([...NARRATION_TRANSLATIONS], ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
+  assert.ok(NARRATION_TRANSLATIONS.includes('engbsb'));
 });
 
 test('a chapter is read in short parts that never split a verse', () => {

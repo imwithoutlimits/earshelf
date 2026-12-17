@@ -34,18 +34,18 @@ Status of every entry is **not yet reviewed**. Licenses below are what each proj
 | Piper | Code license changed across versions, and each voice model has its own license. Check both. |
 | VoiceStudio | AGPL-3.0, and its default model may be non-commercial. Keep it as a separate internal tool. |
 
-## Scripture translations (tapestry)
+## Scripture translations (Tapestry)
 
-| Field | World English Bible (WEB) |
-|---|---|
-| id / abbreviation | `engwebp` / WEB |
-| license | Public domain |
-| notice stored in `translations.copyright_notice` | The World English Bible is in the public domain. "World English Bible" is a trademark of eBible.org: if the text is changed in any way, it must not be called the World English Bible. |
-| source | https://ebible.org/Scriptures/details.php?id=engwebp (verse-per-line download: `engwebp_vpl.zip`) |
-| commercial use | Allowed (public domain). Reviewed from the eBible.org details page. |
-| restriction | Do not alter the text and still call it WEB. Tapestry never rewrites Scripture. |
+All four English translations below are distributed as public-domain text by eBible.org. Tapestry imports the verse-per-line (VPL) archives, validates the complete 66-book canon before writing, preserves the source wording, and records the source/license metadata in D1.
 
-Other translations stay disabled (`translations.enabled = false`) until their terms are read and recorded here. Starter-well passage lists are our own editorial selection (references only).
+| Translation | D1 ID | Source archive | Rights and notes |
+|---|---|---|---|
+| World English Bible (WEB) | `engwebp` | https://ebible.org/Scriptures/engwebp_vpl.zip | Public domain. "World English Bible" is an eBible.org trademark; if the text is changed, it must not be called WEB. |
+| Berean Standard Bible (BSB) | `engbsb` | https://ebible.org/Scriptures/engbsb_vpl.zip | Dedicated to the public domain by BSB Publishing, LLC. Keep the text verbatim when using the BSB name. |
+| King James Version (KJV, 1769 standardized text) | `eng-kjv2006` | https://ebible.org/Scriptures/eng-kjv2006_vpl.zip | Public domain outside the United Kingdom. UK printing is subject to the Crown's historic letters patent. Text courtesy of Crosswire Bible Society and eBible.org. |
+| American Standard Version (ASV, 1901) | `eng-asv` | https://ebible.org/Scriptures/eng-asv_vpl.zip | Public domain. Text courtesy of eBible.org. |
+
+The translations are available in the reader, offline download, side-by-side comparison and (where enabled) narration. Each translation retains its own source and copyright notice in the app. Starter-well passage lists are our own editorial selection and contain references, not copied Bible text.
 
 ## Fonts and libraries added with Tapestry
 

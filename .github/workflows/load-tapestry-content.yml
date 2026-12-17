@@ -1,13 +1,13 @@
 name: Load Tapestry content
 # Run by hand only: Actions tab, "Load Tapestry content", Run workflow.
-# Loads the World English Bible (public domain) and the 16 starter wells into Tapestry D1. Safe to run again.
+# Loads reviewed public-domain Bible translations and the 16 starter wells into Tapestry D1. Safe to run again.
 # Needs the repository secret CLOUDFLARE_INTERNAL_TOKEN, matching both deployed product Workers.
 on:
   workflow_dispatch:
     inputs:
       translations:
-        description: 'Translations to load, comma separated. Each one uses database space (the free plan allows 500 MB), so leave this as engwebp unless you have checked the size.'
-        default: 'engwebp'
+        description: 'Translations to load, comma separated. All four reviewed translations are a modest additional text-data import.'
+        default: 'engwebp,engbsb,eng-kjv2006,eng-asv'
 permissions:
   contents: read
 jobs:

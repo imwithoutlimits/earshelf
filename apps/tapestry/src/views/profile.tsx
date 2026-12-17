@@ -576,7 +576,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           <div className="stack">
             <h2 className="sub">Owner setup</h2>
             <p className="mut">
-              Loads the 16 starter wells and the Bible text (World English Bible) into your database.
+              Loads the 16 starter wells and all four reviewed Bible translations into your database.
               Takes a few minutes. Safe to run again.
             </p>
             <button
@@ -611,7 +611,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
                 }
               }}
             >
-              {setup === 'running' ? 'Loading…' : 'Load starter wells and Scripture'}
+              {setup === 'running' ? 'Loading…' : 'Load starter wells and all four translations'}
             </button>
             {setup && setup !== 'running' && (
               <p role="status" className="sm mut">

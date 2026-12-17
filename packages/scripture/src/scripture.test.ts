@@ -67,8 +67,10 @@ test('eBible book codes that differ from USFM are recognised, and unknown codes 
   const r = parseVpl(lines);
   assert.deepEqual(r.verses.map((v) => v.book), [22, 50, 59, 62, 63, 64]); assert.deepEqual(r.unknownCodes, ['TOB', 'WIS']);
 });
-import { validateStarter, TRANSLATIONS, DEFAULT_TRANSLATION, translationById, sanitizeVerseText } from './index.ts';
+import { validateStarter, TRANSLATIONS, DEFAULT_TRANSLATION, NARRATION_TRANSLATIONS, translationById, sanitizeVerseText } from './index.ts';
 test('translations: each is documented, unique, and the default exists', () => {
+  assert.deepEqual(TRANSLATIONS.map((t) => t.id), ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
+  assert.deepEqual(NARRATION_TRANSLATIONS, ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
   assert.equal(new Set(TRANSLATIONS.map((t) => t.id)).size, TRANSLATIONS.length); assert.ok(translationById(DEFAULT_TRANSLATION));
   for (const t of TRANSLATIONS) { assert.match(t.licenseUrl, /^https:\/\/ebible\.org\//); assert.ok(t.notice.length > 40 && t.name && t.abbreviation && t.description, t.id); assert.match(t.notice, /public domain/i, t.id); }
 });
