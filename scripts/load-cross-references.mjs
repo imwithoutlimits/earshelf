@@ -34,7 +34,7 @@ console.log(`Downloading ${CROSSREF_ZIP_URL} ...`);
 const res = await fetch(CROSSREF_ZIP_URL);
 if (!res.ok) throw new Error(`OpenBible.info download failed: HTTP ${res.status}`);
 const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
-const name = Object.keys(files).find((n) => /cross-references\.txt$/i.test(n)) ?? Object.keys(files).find((n) => n.endsWith('.txt'));
+const name = Object.keys(files).find((n) => /cross[-_]references\.txt$/i.test(n)) ?? Object.keys(files).find((n) => n.endsWith('.txt'));
 if (!name) throw new Error(`No text file found in archive. Contents: ${Object.keys(files).join(', ')}`);
 
 const parsed = parseCrossRefFile(strFromU8(files[name]), { minVotes });
