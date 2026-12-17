@@ -197,7 +197,7 @@ export default function App() {
     if (/\b(research|investigate|study)\b/.test(lower)) {
       const topic = command.replace(/^\s*(please\s+)?(research|investigate|study)(\s+(the|about|on))?\s*/i, '').trim() || command;
       openResearch('web', undefined, topic);
-      return topic ? \`Opening Research Workstation for: \${topic}. You can refine the audience and research depth there.\` : 'Opening Research Workstation. Tell me the subject you want to investigate.';
+      return 'Opening Research Workstation for: ' + topic + '. You can refine the audience and research depth there.';
     }
     if (/\b(stop speaking|be quiet|stop talking)\b/.test(lower)) { speechSynthesis.cancel(); return 'Okay. I have stopped speaking.'; }
     if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
@@ -205,12 +205,12 @@ export default function App() {
       const progress = await db.progress.toArray();
       const last = docs.map((doc) => ({ doc, at: Math.max(doc.lastPlayedAt ?? 0, progress.find((p) => p.docId === doc.id)?.updatedAt ?? 0) })).filter((x) => x.at > 0).sort((a,b) => b.at-a.at)[0];
       if (!last) return 'I could not find a recent reading record in this library yet.';
-      return \`The most recently read book I can find is \${last.doc.title}\${last.doc.author ? \`, by \${last.doc.author}\` : ''}.\`;
+      return 'The most recently read book I can find is ' + last.doc.title + (last.doc.author ? ', by ' + last.doc.author : '') + '.';
     }
     if (/\b(what is in|show|find|open).*(playlist|well)|\b(play|listen to).*(playlist|well)\b/.test(lower)) {
       const wells = await db.wells.toArray();
       const well = wells.find((w) => lower.includes(w.name.toLowerCase()));
-      if (!well) return \`I could not identify that playlist. Your available playlists are: \${wells.map((w) => w.name).join(', ')}.\`;
+      if (!well) return 'I could not identify that playlist. Your available playlists are: ' + wells.map((w) => w.name).join(', ') + '.';
       const items = (await db.wellItems.where('wellId').equals(well.id).toArray()).sort((a,b) => a.position-b.position);
       const docs = await db.docs.bulkGet(items.map((i) => i.docId));
       const titles = docs.filter(Boolean).map((d) => d!.title);
@@ -218,9 +218,9 @@ export default function App() {
         const ids = items.map((i) => i.docId);
         await queueReplaceWith(ids[0]);
         if (ids.length > 1) await queueAddMany(ids.slice(1));
-        return \`Starting your \${well.name} playlist with \${titles.length} books.\`;
+        return 'Starting your ' + well.name + ' playlist with ' + titles.length + ' books.';
       }
-      return titles.length ? \`\${well.name} contains: \${titles.join('; ')}.\` : \`\${well.name} is currently empty.\`;
+      return titles.length ? well.name + ' contains: ' + titles.join('; ') + '.' : well.name + ' is currently empty.';
     }
     if (/\b(play|listen to|start listening to)\b/.test(lower)) {
       const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
@@ -229,17 +229,17 @@ export default function App() {
       if (!found.length) return 'I could not find a matching book title in your library. Try saying its full title.';
       await queueReplaceWith(found[0].id);
       if (found.length > 1) await queueAddMany(found.slice(1).map((d) => d.id));
-      return found.length === 1 ? \`Starting \${found[0].title} now.\` : \`Starting \${found[0].title}, followed by \${found.slice(1).map((d) => d.title).join(', ')}.\`;
+      return found.length === 1 ? 'Starting ' + found[0].title + ' now.' : 'Starting ' + found[0].title + ', followed by ' + found.slice(1).map((d) => d.title).join(', ') + '.';
     }
     if (/\b(open|show me)\b/.test(lower)) {
       const docs = await db.docs.filter((doc) => !doc.ephemeral).toArray();
       const match = docs.find((d) => lower.includes(d.title.toLowerCase()));
-      if (match) { open(match.id); return \`Opening \${match.title}.\`; }
+      if (match) { open(match.id); return 'Opening ' + match.title + '.'; }
     }
     const answer = await askLibrary(command);
     if (!answer.found) return answer.answer;
-    const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? \`, \${c.sectionTitle}\` : '')).join('; ');
-    return sources ? \`\${answer.answer} I found this in: \${sources}.\` : answer.answer;
+    const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
+    return sources ? answer.answer + ' I found this in: ' + sources + '.' : answer.answer;
   };
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
@@ -263,7 +263,8 @@ export default function App() {
           <span className="app-wordmark">earshelf</span>
           <div className="app-topbar-actions">
             {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
-              <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>\n              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to EarShelf"><MicIcon size={23} /></button>
+              <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
+              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to EarShelf"><MicIcon size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
             </>}
             {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}
