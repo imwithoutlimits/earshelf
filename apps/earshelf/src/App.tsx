@@ -24,7 +24,7 @@ import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
 import { Review } from './views/Review';
 import { VoiceAssistant } from './components/VoiceAssistant';
-import { askLibrary } from './semantic';
+import { askLibrary, voiceChat } from './semantic';
 import { queueAddMany, queueReplaceWith } from './queue';
 import { PlayerBar } from './components/PlayerBar';
 import { ImportSheet } from './components/ImportSheet';
@@ -193,7 +193,7 @@ export default function App() {
   const goTo = (id: View) => withViewTransition(() => { setReader(null); setResearchWorkspace(null); setReviewing(false); setSearching(false); setView(id); });
   const openResearch = (tab: ResearchTab = 'web', projectId?: string, prompt?: string, audience?: string) => withViewTransition(() => { setResearchReturnView(view); setView('wells'); setResearchWorkspace({ tab, projectId, prompt, audience }); });
 
-  const handleVoiceCommand = async (raw: string): Promise<string> => {
+  const handleVoiceCommand = async (raw: string, history: Array<{ role: 'user' | 'assistant'; text: string }> = []): Promise<string> => {
     const command = raw.trim();
     const lower = command.toLowerCase();
     const normalized = (value: string) => value.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -293,10 +293,15 @@ export default function App() {
     }
     if (/\b(open|show me|find|look for)\b/.test(lower)) return 'I could not find a confident title match in your library. Could you repeat the title or give me the author? I will not guess and open another book.';
 
-    const answer = await askLibrary(command);
-    if (!answer.found) return 'I can help with that. If you are asking about something in your books, try asking me to find the title or tell me which book to look in. Otherwise, tell me a little more about what you would like to know.';
-    const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
-    return sources ? answer.answer + ' I found this in: ' + sources + '.' : answer.answer;
+    if (/\\b(in my library|in my books|across my books|what have i saved|what did i save)\\b/i.test(command)) {
+      const answer = await askLibrary(command);
+      if (answer.found) {
+        const sources = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
+        return sources ? answer.answer + ' I found this in: ' + sources + '.' : answer.answer;
+      }
+      return 'I could not find that in the indexed passages in your library yet. You can give me a book title and I will look inside that book.';
+    }
+    return voiceChat(command, history);
   };
 
   if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
