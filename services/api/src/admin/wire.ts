@@ -30,9 +30,9 @@ const scalar = async (fn: string): Promise<number | null> => { try { const v = a
 const vapid = vapidFromEnv();
 export const tracker = createTracker({ rest });
 
-/** Starts saving usage counts once a minute. Called once at start-up. */
+/** Batch low-priority analytics writes every five minutes to reduce D1 row writes. Called once at start-up. */
 export function startAdminTracking(): void {
-  const t = setInterval(() => void tracker.flush(), 60_000); t.unref?.();
+  const t = setInterval(() => void tracker.flush(), 5 * 60_000); t.unref?.();
   const stop = () => { void tracker.flush().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); };
   process.once('SIGTERM', stop);
 }
