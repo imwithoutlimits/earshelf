@@ -35,7 +35,7 @@ export async function createAiResource(input: Pick<AiResourceRecord, 'docId' | '
     if (existing) return { ...existing, reused: true };
     const failed = rows.find((row) =>
       row.kind === input.kind &&
-      row.title.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim() === titleKey
+      normalizeAiResourceTitle(row.title) === titleKey
     );
     // Retry an earlier failed attempt in place instead of adding another resource row.
     const row: AiResourceRecord = failed
