@@ -94,8 +94,10 @@ for (const lang of wanted) {
     failedAny = true;
     continue;
   }
-  if (!token && !dry) throw new Error('CLOUDFLARE_INTERNAL_TOKEN is missing. No database changes were made.');
-  const existing = dry ? new Set() : await existingRefs(lang);
+  if (!token) throw new Error('CLOUDFLARE_INTERNAL_TOKEN is missing. No database changes were made.');
+  // Read-only preflight also runs in dry-run mode, so the estimate reflects rows
+  // that are genuinely missing rather than counting already-imported verses again.
+  const existing = await existingRefs(lang);
   const missingCount = verses.filter((v) => !existing.has(v.ref)).length;
   console.log(`${label}: ${existing.size.toLocaleString()} existing; ${missingCount.toLocaleString()} new rows required.`);
   if (dry) {
