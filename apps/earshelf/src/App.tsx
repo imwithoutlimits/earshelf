@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
 import { Activity as ActivityIcon, Library as LibraryIcon, Mic as MicIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -22,19 +22,22 @@ import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
-import { Review } from './views/Review';
 import { VoiceAssistant } from './components/VoiceAssistant';
 import { askLibrary, voiceChat } from './semantic';
 import { queueAddMany, queueReplaceWith } from './queue';
 import { PlayerBar } from './components/PlayerBar';
 import { ImportSheet } from './components/ImportSheet';
-import { Home } from './views/Home';
-import { Wells } from './views/Wells';
-import { Search } from './views/Search';
-import { Activity } from './views/Activity';
-import { Settings } from './views/Settings';
-import { Reader } from './views/Reader';
-import { ResearchWorkspace, type ResearchTab } from './views/ResearchWorkspace';
+
+import type { ResearchTab } from './views/ResearchWorkspace';
+
+const Home = lazy(() => import('./views/Home').then((m) => ({ default: m.Home })));
+const Wells = lazy(() => import('./views/Wells').then((m) => ({ default: m.Wells })));
+const Search = lazy(() => import('./views/Search').then((m) => ({ default: m.Search })));
+const Activity = lazy(() => import('./views/Activity').then((m) => ({ default: m.Activity })));
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })));
+const Reader = lazy(() => import('./views/Reader').then((m) => ({ default: m.Reader })));
+const Review = lazy(() => import('./views/Review').then((m) => ({ default: m.Review })));
+const ResearchWorkspace = lazy(() => import('./views/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })));
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -84,6 +87,18 @@ export default function App() {
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
+  // Barlow is only used by the Dark look's short display headings; load it after the first paint.
+  useEffect(() => {
+    if (look !== 'dark') return;
+    let cancelled = false;
+    const load = () => { if (!cancelled) void import('@fontsource/barlow-condensed/600.css'); };
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(load, { timeout: 2000 });
+      return () => { cancelled = true; window.cancelIdleCallback(id); };
+    }
+    const id = window.setTimeout(load, 1200);
+    return () => { cancelled = true; window.clearTimeout(id); };
+  }, [look]);
   useRateSync(); // the saved listening speed is the player's speed, from the first moment and across devices
   // Counts the time spent listening, for the streak on the Activity screen.
   useEffect(() => startListeningMeter(), []);
@@ -367,6 +382,7 @@ export default function App() {
             <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
           </div>
         )}
+        <Suspense fallback={<div className="view-loading" role="status"><span className="view-loading-mark" aria-hidden="true" />Loading your library…</div>}>
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
@@ -375,6 +391,7 @@ export default function App() {
             {view === 'settings' && <Settings />}
           </>
         )}
+        </Suspense>
       </main>
 
       <SoundscapeHost />
