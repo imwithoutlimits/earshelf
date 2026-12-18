@@ -64,24 +64,50 @@ async function pushDocument(id: string, deleted: boolean) {
   const originalPath = source?.blob && source.blob.size <= 50 * 1024 * 1024
     ? `originals/${uid}/${id}/original/${safeOriginalName}` : null;
   if (pushedContent.get(id) !== doc.updatedAt) {
-    const content = new Blob([JSON.stringify({
+    const rawContent = new Blob([JSON.stringify({
       parsed: doc.parsed, pages: source?.pages ?? [], cleanup: doc.cleanup, report: doc.report,
       researchProjectId: doc.researchProjectId, researchRevision: doc.researchRevision,
     })], { type: 'application/json' });
-    await apiUpload(`/v1/files/upload?key=${encodeURIComponent(`${id}/content.json`)}`, content);
+    // Large imported documents can exceed browser/edge request limits as plain JSON.
+    // Compress the private R2 payload in transit; R2 stores the encoding metadata so
+    // the normal download response is transparently decompressed by fetch().
+    let content = rawContent;
+    let contentEncoding: 'gzip' | undefined;
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        content = await new Response(rawContent.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+        content = new Blob([content], { type: 'application/json' });
+        contentEncoding = 'gzip';
+      } catch {
+        content = rawContent; // Older/incomplete browser implementations use plain JSON.
+      }
+    }
+    try {
+      await apiUpload(`/v1/files/upload?key=${encodeURIComponent(`${id}/content.json`)}`, content, contentEncoding);
+    } catch (error) {
+      throw new Error(`content payload upload: ${error instanceof Error ? error.message : 'network request failed'}`);
+    }
     if (source?.blob && originalPath && !(await getSetting(`sync:orig:${id}`, false))) {
-      await apiUpload(`/v1/files/upload?key=${encodeURIComponent(`${id}/original/${safeOriginalName}`)}`, source.blob);
-      await setSetting(`sync:orig:${id}`, true);
+      try {
+        await apiUpload(`/v1/files/upload?key=${encodeURIComponent(`${id}/original/${safeOriginalName}`)}`, source.blob);
+        await setSetting(`sync:orig:${id}`, true);
+      } catch (error) {
+        throw new Error(`original file upload: ${error instanceof Error ? error.message : 'network request failed'}`);
+      }
     }
     pushedContent.set(id, doc.updatedAt);
   }
-  await apiPost('/v1/sync/documents', { records: [{ id, deleted: false, data: {
+  try {
+    await apiPost('/v1/sync/documents', { records: [{ id, deleted: false, data: {
     title: doc.title, author: doc.author ?? null, source_type: doc.sourceType, language: doc.language ?? null,
     word_count: doc.wordCount, page_count: doc.pageCount ?? null, duration_min: doc.durationMin,
     status: 'ready', reading_mode: doc.readingMode, tags: doc.tags, last_played_at: iso(doc.lastPlayedAt),
     content_path: contentPath, original_path: originalPath, source_name: source?.fileName ?? null,
     source_mime: source?.mime ?? null, created_at: iso(doc.createdAt), updated_at: iso(doc.updatedAt),
   } }] });
+  } catch (error) {
+    throw new Error(`document metadata sync: ${error instanceof Error ? error.message : 'network request failed'}`);
+  }
   await setSetting(`sync:doc:${id}`, iso(doc.updatedAt));
 }
 
