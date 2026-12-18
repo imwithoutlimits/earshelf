@@ -588,13 +588,12 @@ export async function buildResearchArticle(
   // Dedupe reviews (first wins); missing/duplicate/extra indices are caveats, not failures.
   const reviews = new Map((verify?.claimReviews ?? []).map((r) => [r.claimIndex, r]));
   if (missingReviews.length) draftCaveats.push(`${missingReviews.length} content unit(s) were not individually reviewed and are retained as qualified.`);
-  const exactEvidence = (review: ResearchAuditReview | undefined) => (review?.supportingEvidence ?? []).filter((item) => evaluated.some((source) => source.id === item.sourceId && item.excerpt.trim().length >= 20 && source.content.toLowerCase().includes(item.excerpt.trim().toLowerCase()))).map((item) => ({ sourceId: item.sourceId, excerpt: item.excerpt.trim().slice(0, 500) }));
+  const exactEvidence = (review: ResearchAuditReview | undefined) => (review?.supportingEvidence ?? []).filter((item) => evaluated.some((source) => source.id === item.sourceId && item.excerpt.trim().length >= 20 && excerptMatchesSource(item.excerpt, source.content))).map((item) => ({ sourceId: item.sourceId, excerpt: item.excerpt.trim().slice(0, 500) }));
   const claims: ResearchArticle['claims'] = [];
   const titleReview = reviews.get(0);
   const titleEvidence = exactEvidence(titleReview);
   if (titleReview?.status === 'rejected' || titleReview?.status === 'needs_research') {
     draftCaveats.push('The research title could not be fully verified and is retained only as a heading.');
-    draftCaveats.push('The title could not be fully verified.');
   } else if (titleReview && titleReview.note !== 'NON_FACTUAL') {
     if (!titleEvidence.length && !isDraft) throw new Error('The research title contains an unsupported factual assertion.');
     claims.push({ text: draft.title.trim(), sourceIds: [...new Set(titleEvidence.map((item) => item.sourceId))], verificationStatus: titleReview.status === 'qualified' || !titleEvidence.length ? 'qualified' : 'verified', verificationNote: titleReview.note, supportingEvidence: titleEvidence });
@@ -618,7 +617,7 @@ export async function buildResearchArticle(
     }
     if (review.note === 'NON_FACTUAL') { summaryPartsReviewed.push(part); continue; }
     const support = exactEvidence(review);
-    if (!support.length && !isDraft) throw new Error('The research summary contains an unsupported factual assertion.');
+    if (!support.length) draftCaveats.push('A summary sentence could not be connected to an exact source excerpt and is retained as qualified.');
     const ids = [...new Set(support.map((item) => item.sourceId))];
     const clean = part.replace(/\s*\[(S\d+)\]/g, '').trim();
     summaryPartsReviewed.push(ids.length ? clean + ' ' + ids.map((id) => '[' + id + ']').join(' ') : clean);
@@ -666,11 +665,11 @@ export async function buildResearchArticle(
     claims.push({ text: clean.replace(/^#{1,6}\s*/, '').slice(0, 1200), sourceIds: ids, verificationStatus: review.status === 'qualified' ? 'qualified' : 'verified', verificationNote: review.status === 'qualified' ? review.note : undefined, supportingEvidence: support });
   }
   const reviewedBody = bodyBlocks.map((_, blockIndex) => (retainedByBlock.get(blockIndex) ?? []).map((part, i) => (i ? part.separatorBefore : '') + part.text).join('')).filter(Boolean).join('\n\n');
-  const sourceSection = rankedSources.map((source) => `[${source.id}] ${source.title} — ${source.url}${source.publishedDate ? ` (published: ${source.publishedDate})` : ''}`).join('\n');
+  const sourceSection = evaluated.map((source) => `[${source.id}] ${source.title} — ${source.url}${source.publishedDate ? ` (published: ${source.publishedDate})` : ''}`).join('\n');
   const markdown = `${reviewedBody}\n\n## Sources\n\n${sourceSection}`;
   return {
-    title: draft.title.trim(), summary, markdown, outline: brief.sections, brief, execution: Object.fromEntries(Object.entries({ planner, evaluator, writer, auditor }).map(([stage, provider]) => [stage, provider?.history ?? []])), sourceEvidence: rankedSources.map((source) => ({ id: source.id, content: source.content })),
-    sources: rankedSources.map((source) => ({ id: source.id, title: source.title, url: source.url, publishedDate: source.publishedDate, author: source.author ?? null, publisher: source.publisher ?? new URL(source.url).hostname.replace(/^www\./, ''), searchProvider: source.searchProvider, sourceType: source.sourceType ?? 'other', quality: source.quality ?? 'limited', relevance: source.relevance ?? 0.5, rationale: source.rationale ?? 'Included as supporting context.', excerpt: source.excerpt ?? source.content.slice(0, 520), independent: source.independent ?? true, duplicateOf: source.duplicateOf ?? null })),
+    title: draft.title.trim(), summary, markdown, outline: brief.sections, brief, sourceEvidence: evaluated.map((source) => ({ id: source.id, content: source.content })), 
+    sources: evaluated.map((source) => ({ id: source.id, title: source.title, url: source.url, publishedDate: source.publishedDate, author: source.author ?? null, publisher: source.publisher ?? safeHostname(source.url), searchProvider: source.searchProvider, sourceType: source.sourceType ?? 'other', quality: source.quality ?? 'limited', relevance: source.relevance ?? 0.5, rationale: source.rationale ?? 'Included as supporting context.', excerpt: source.excerpt ?? source.content.slice(0, 520), independent: source.independent ?? true, duplicateOf: source.duplicateOf ?? null })),
     claims, caveats: [...brief.assumptions, ...(draft.caveats ?? []), ...(verify?.caveats ?? []), ...(evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment:')) ? ['Automated source evaluation was unavailable for some sources. Their classifications are conservative metadata-only assessments; authority and independence should be checked before relying on them.'] : []), ...[...reviews.values()].filter((r) => r.status === 'qualified' && r.note).map((r) => `Qualified claim: ${r.note}`), ...draftCaveats].slice(0, 24), researchedAt: new Date().toISOString(),
   };
 }
