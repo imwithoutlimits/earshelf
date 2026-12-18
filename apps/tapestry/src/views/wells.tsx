@@ -119,6 +119,7 @@ export function WellDetail({ id }: { id: string }) {
         key: first.key, title: first.title, text: first.text,
         wellId: w.id, wellName: w.name, index: 0,
       }]);
+      nav.go({ t: 'player' });
       // Begin playback immediately; prepare the remaining passages in the background.
       for (let i = 1; i < w.items.length; i++) {
         try {
