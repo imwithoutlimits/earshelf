@@ -676,6 +676,14 @@ export async function buildResearchArticle(
     keep(clean + ' ' + ids.map((id) => '[' + id + ']').join(' '));
     claims.push({ text: clean.replace(/^#{1,6}\s*/, '').slice(0, 1200), sourceIds: ids, verificationStatus: review.status === 'qualified' ? 'qualified' : 'verified', verificationNote: review.status === 'qualified' ? review.note : undefined, supportingEvidence: support });
   }
+  if (!claims.some((claim) => claim.supportingEvidence?.length)) {
+    if (!isDraft) throw new Error('The evidence check found no cited claim with verifiable supporting evidence. More research is needed before an article can be published.');
+    if (!claims.length) claims.push(...draftClaims.filter((claim) => claim.kind === 'article_block').map((claim) => ({
+      text: claim.text.slice(0, 1200), sourceIds: [], verificationStatus: 'qualified' as const,
+      verificationNote: 'Draft mode: claim was not independently verified against source excerpts.', supportingEvidence: [] as Array<{ sourceId: string; excerpt: string }>,
+    })));
+    draftCaveats.push('Draft mode: no claims passed independent verification; all claims are marked qualified/unverified.');
+  }
   const reviewedBody = bodyBlocks.map((_, blockIndex) => (retainedByBlock.get(blockIndex) ?? []).map((part, i) => (i ? part.separatorBefore : '') + part.text).join('')).filter(Boolean).join('\n\n');
   const sourceSection = evaluated.map((source) => `[${source.id}] ${source.title} — ${source.url}${source.publishedDate ? ` (published: ${source.publishedDate})` : ''}`).join('\n');
   const markdown = `${reviewedBody}\n\n## Sources\n\n${sourceSection}`;
