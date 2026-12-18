@@ -129,7 +129,7 @@ body { font-size: var(--text-body); }
 /* ---- dropdowns: one design everywhere (the shared Select from @wells/ui replaces the phone's own plain list) ---- */
 @keyframes ui-select-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
 .ui-select-trigger { width: 100%; min-height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
-.ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); }
+@media (hover: hover) and (pointer: fine) { .ui-select-trigger:hover:not(:disabled) { background: color-mix(in srgb, var(--soft) 80%, var(--ink) 20%); } }
 .ui-select-trigger:focus-visible { outline: 2px solid var(--tx); outline-offset: 2px; }
 .ui-select-trigger:disabled { opacity: .55; cursor: default; }
 .ui-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,3 +162,58 @@ body { font-size: var(--text-body); }
 .tapestry-profile-form{padding-top:4px;}
 .tapestry-profile-form .field-sm{margin-top:6px;}
 .tapestry-profile-form .input{width:100%;min-height:42px;padding:0 12px;}
+
+
+/* Wells structural parity: retain Tapestry's own parchment, plum and Field palettes. */
+:root[data-app="tapestry"] { --r: var(--radius-md); }
+:root[data-app="tapestry"] :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 82%, var(--ink));
+  outline-offset: 2px;
+}
+:root[data-app="tapestry"] :where(button, input, select, textarea):disabled { opacity: .4; cursor: not-allowed; }
+.btn { min-height: 48px; padding: 0 20px; font-size: 15px; font-weight: 600; border: 0; border-radius: var(--radius-pill); }
+.btn.big { min-height: 52px; padding: 0 24px; }
+.pill { min-height: 44px; padding: 0 16px; border-radius: var(--radius-pill); }
+.item { min-height: 64px; border-radius: var(--radius-md); }
+.item .no { min-width: 28px; }
+.input, .ta, .field-sm select, .ui-select-trigger { min-height: 48px; }
+.input, .ta, .field-sm select { border-radius: var(--radius-sm); }
+.sheet { border-radius: 22px 22px 0 0; }
+.sheet::before { width: 36px; height: 4px; margin-left: -18px; }
+.tabs { backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2); }
+
+/* Tapestry authentication: a quiet, book-like entry inside the existing sheet. */
+.auth-screen--tapestry { min-height: 0; display: block; padding: 0; background: transparent; color: var(--ink); }
+.auth-screen--tapestry .auth-layout { width: 100%; max-width: 460px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 16px; }
+.auth-screen--tapestry .auth-story { max-width: none; padding: 4px 0 0; text-align: center; }
+.auth-screen--tapestry .auth-story .auth-mark { justify-content: center; margin: 0 auto 12px; }
+.auth-screen--tapestry .auth-story .auth-mark-tile { width: 52px; height: 52px; border-radius: 16px; background: var(--raised); color: var(--acc); border: 1px solid var(--line); box-shadow: none; }
+.auth-screen--tapestry .auth-story .auth-mark-tile svg { width: 30px; height: 30px; }
+.auth-screen--tapestry .auth-eyebrow, .auth-screen--tapestry .auth-form-kicker { color: var(--acc); }
+.auth-screen--tapestry .auth-story-title { max-width: 18ch; margin: 8px auto; font: 500 clamp(1.7rem, 6vw, 2.15rem)/1.12 var(--s); letter-spacing: -.025em; }
+.auth-screen--tapestry .auth-story-copy { max-width: 42ch; margin: 0 auto; color: var(--mut); font-size: 14px; line-height: 1.5; }
+.auth-screen--tapestry .auth-story-notes { display: none; }
+.auth-screen--tapestry .auth-card-v2 { max-width: none; padding: 20px 16px 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--surf); box-shadow: var(--lift); }
+.auth-screen--tapestry .auth-hero { text-align: left; gap: 6px; }
+.auth-screen--tapestry .auth-title { color: var(--ink); font: 500 1.6rem/1.15 var(--s); letter-spacing: -.02em; }
+.auth-screen--tapestry .auth-sub, .auth-screen--tapestry .auth-blurb { color: var(--mut); }
+.auth-screen--tapestry .auth-input { min-height: 48px; border: 1px solid var(--line); border-radius: var(--radius-sm) !important; background: var(--bg); color: var(--ink); }
+.auth-screen--tapestry .auth-google { min-height: 48px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.auth-screen--tapestry .auth-submit { min-height: 52px; background: var(--acc); color: var(--fg); }
+.auth-screen--tapestry .auth-links { align-items: flex-start; gap: 2px; }
+.auth-screen--tapestry .auth-links .link-btn { color: var(--tx); }
+.auth-screen--tapestry .auth-or { color: var(--mut); }
+.auth-screen--tapestry .auth-or::before, .auth-screen--tapestry .auth-or::after { background: var(--line); }
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):hover { filter: brightness(1.05); }
+  .pill:not(:disabled):hover, .item:hover { background: color-mix(in srgb, var(--surf) 84%, var(--ink) 16%); }
+  .auth-eye:hover { color: var(--ink); background: var(--soft); }
+  .auth-google:hover { background: var(--soft); }
+}
+@media (hover: none), (pointer: coarse) {
+  .btn:hover:not(:disabled), .pill:hover:not(:disabled), .item:hover { filter: none; transform: none; }
+}
+@media (min-width: 900px) {
+  .sheet { border-radius: 20px; max-width: 520px; }
+}
