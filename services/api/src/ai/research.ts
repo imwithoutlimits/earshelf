@@ -595,7 +595,7 @@ export async function buildResearchArticle(
   if (titleReview?.status === 'rejected' || titleReview?.status === 'needs_research') {
     draftCaveats.push('The research title could not be fully verified and is retained only as a heading.');
   } else if (titleReview && titleReview.note !== 'NON_FACTUAL') {
-    if (!titleEvidence.length && !isDraft) throw new Error('The research title contains an unsupported factual assertion.');
+    if (!titleEvidence.length) draftCaveats.push('The title contains an unsupported factual assertion and is retained only as a heading.');
     claims.push({ text: draft.title.trim(), sourceIds: [...new Set(titleEvidence.map((item) => item.sourceId))], verificationStatus: titleReview.status === 'qualified' || !titleEvidence.length ? 'qualified' : 'verified', verificationNote: titleReview.note, supportingEvidence: titleEvidence });
   }
 
