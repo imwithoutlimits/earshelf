@@ -1,4 +1,5 @@
 import { recordRender } from './stats.ts';
+import { parseStoredDocument } from './document.ts';
 import { audioCacheKey, buildUtterances, estimateSeconds, planChunks, planStreamingChunks, scaledNarration, STREAM_PLAN } from '../../../../packages/core/src/index.ts';
 import type { NarrationOverrides, ParsedDocument, PronunciationEntry, ReadingMode } from '../../../../packages/core/src/index.ts';
 import { HttpError } from '../entitlements.ts';
@@ -38,15 +39,15 @@ export async function loadDocument(userId: string, docId: string, dataToken?: st
       signal: AbortSignal.timeout(15_000),
     });
     if (response.ok) {
-      const text = await response.text();
-      return (JSON.parse(text) as { parsed: ParsedDocument }).parsed;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return parseStoredDocument(bytes);
     }
     // Only a missing direct-key object falls through to the canonical private R2 bridge.
     if (response.status !== 404) throw new HttpError(response.status === 401 ? 401 : 502, 'document_storage_unavailable', `Cloud document storage returned ${response.status}.`);
   }
   const buf = await storageDownload('originals', `${userId}/${docId}/content.json`);
   if (!buf) throw new HttpError(409, 'document_not_synced', 'This document has not finished syncing yet. Wait a moment and try again.');
-  return (JSON.parse(buf.toString('utf8')) as { parsed: ParsedDocument }).parsed;
+  return parseStoredDocument(buf);
 }
 
 /** One shared line for the voice engines, so Pro listeners are served first (see gate.ts). */
