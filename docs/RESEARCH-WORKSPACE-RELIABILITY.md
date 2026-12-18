@@ -37,6 +37,12 @@ The stage provider values are optional preferred providers: `groq`, `gemini`, `c
 - Final completion checks cancellation at the database/bridge boundary.
 - Retry and update endpoints explicitly guard against an already active job.
 
+## Important: deployment isolation
+
+The checked-in `workers/earshelf-api/wrangler.jsonc` currently names the production Worker and production D1 database IDs. Do **not** deploy this branch with that file as-is and do **not** run the D1 migration against those production bindings.
+
+A real run must use a separate preview Worker/API origin and a separate D1 database created or cloned for testing. Update a preview-only Wrangler config with those preview IDs, and point the preview API at the same preview database. The preview environment must also use test provider credentials/budgets. No preview database IDs are invented or committed here.
+
 ## Database changes
 
 Apply the matching migration to the environment being tested:
