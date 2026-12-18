@@ -237,6 +237,7 @@ test('section evidence packs stay bounded and writing makes one focused call per
   const writerCalls: string[] = [];
   const writer: AiProvider = { id: 'writer-fixture', model: 'fixture', async complete(_system, user) {
     writerCalls.push(user);
+    if (writerCalls.length === 1) throw new Error('temporary provider timeout');
     const heading = /exact section heading "## ([^"]+)"/.exec(user)?.[1] ?? 'Section';
     const index = writerCalls.length;
     return JSON.stringify({
@@ -247,10 +248,13 @@ test('section evidence packs stay bounded and writing makes one focused call per
     });
   } };
   const auditor: AiProvider = { id: 'auditor-fixture', model: 'fixture', async complete() { return JSON.stringify({ approved: true, issues: [], caveats: [] }); } };
-  const out = await buildResearchArticle(writer, 'Explain the research findings', async () => sources, {
+  let searchCalls = 0;
+  const out = await buildResearchArticle(writer, 'Explain the research findings', async () => { searchCalls++; return sources; }, {
     brief, mode: 'draft', providers: { writer, auditor },
   });
-  assert.equal(writerCalls.length, brief.sections.length);
+  assert.equal(writerCalls.length, brief.sections.length + 1);
+  assert.equal(searchCalls, 1);
+  assert.equal(writerCalls[0].match(/This is section (\\d+)/)?.[1], writerCalls[1].match(/This is section (\\d+)/)?.[1]);
   assert.ok(writerCalls.every((call) => call.length < 22_000));
   assert.match(out.markdown, /## Measured outcomes/);
   assert.match(out.markdown, /## Limitations/);
