@@ -3,7 +3,7 @@ import { pickTitle, titleFromFileName, cleanAuthor } from '@wells/core';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Imported } from '../pipeline';
 import { ImportError, NeedsOcrError } from './errors';
-import { addOcrUsed } from './ocr';
+import { addOcrUsed } from './ocrUsage';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
 

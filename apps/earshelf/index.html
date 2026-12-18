@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-app="earshelf" data-theme="blue">
+<html lang="en" data-app="earshelf" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <script>
       /* Paint the chosen look on the very first frame. The app mirrors the choice in localStorage (src/themeMirror.ts).
-         Nothing chosen yet means the blue Poster; "system" removes data-theme so the device decides, only because it was chosen. */
+         Nothing chosen yet means the warm Dark theme; "system" removes data-theme so the device decides, only because it was chosen. */
       (function () {
         try {
           var v = localStorage.getItem('earshelf-theme'), r = document.documentElement;
@@ -14,7 +14,7 @@
       })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0B34B5" />
+    <meta name="theme-color" content="#0E0E10" />
     <meta name="description" content="Import anything you need to read, and listen to it." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="earshelf" />

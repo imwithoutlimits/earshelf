@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
 import { Activity as ActivityIcon, Library as LibraryIcon, Mic as MicIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -22,19 +22,22 @@ import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
-import { Review } from './views/Review';
-import { VoiceAssistant } from './components/VoiceAssistant';
 import { askLibrary, voiceChat } from './semantic';
 import { queueAddMany, queueReplaceWith } from './queue';
 import { PlayerBar } from './components/PlayerBar';
-import { ImportSheet } from './components/ImportSheet';
-import { Home } from './views/Home';
-import { Wells } from './views/Wells';
-import { Search } from './views/Search';
-import { Activity } from './views/Activity';
-import { Settings } from './views/Settings';
-import { Reader } from './views/Reader';
-import { ResearchWorkspace, type ResearchTab } from './views/ResearchWorkspace';
+
+import type { ResearchTab } from './views/ResearchWorkspace';
+
+const Home = lazy(() => import('./views/Home').then((m) => ({ default: m.Home })));
+const Wells = lazy(() => import('./views/Wells').then((m) => ({ default: m.Wells })));
+const Search = lazy(() => import('./views/Search').then((m) => ({ default: m.Search })));
+const Activity = lazy(() => import('./views/Activity').then((m) => ({ default: m.Activity })));
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })));
+const Reader = lazy(() => import('./views/Reader').then((m) => ({ default: m.Reader })));
+const Review = lazy(() => import('./views/Review').then((m) => ({ default: m.Review })));
+const ResearchWorkspace = lazy(() => import('./views/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })));
+const VoiceAssistant = lazy(() => import('./components/VoiceAssistant').then((m) => ({ default: m.VoiceAssistant })));
+const ImportSheet = lazy(() => import('./components/ImportSheet').then((m) => ({ default: m.ImportSheet })));
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -80,10 +83,34 @@ export default function App() {
   const [importMode, setImportMode] = useState<'file' | 'paste' | 'link'>('file');
   const [online, setOnline] = useState(navigator.onLine);
   const [syncNoticeDismissed, setSyncNoticeDismissed] = useState(false);
-  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (blue if none) matches what index.html already painted
+  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (dark if none) matches what index.html already painted
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => { if (!cancelled) void import('@fontsource-variable/literata'); };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const id = idleWindow.requestIdleCallback(load, { timeout: 2500 });
+      return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
+    }
+    const id = window.setTimeout(load, 1400);
+    return () => { cancelled = true; window.clearTimeout(id); };
+  }, []);
+  // Barlow is only used by the Dark look's short display headings; load it after the first paint.
+  useEffect(() => {
+    if (look !== 'dark') return;
+    let cancelled = false;
+    const load = () => { if (!cancelled) void import('@fontsource/barlow-condensed/600.css'); };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const id = idleWindow.requestIdleCallback(load, { timeout: 2000 });
+      return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
+    }
+    const id = window.setTimeout(load, 1200);
+    return () => { cancelled = true; window.clearTimeout(id); };
+  }, [look]);
   useRateSync(); // the saved listening speed is the player's speed, from the first moment and across devices
   // Counts the time spent listening, for the streak on the Activity screen.
   useEffect(() => startListeningMeter(), []);
@@ -330,7 +357,7 @@ export default function App() {
     return voiceChat(command, history);
   };
 
-  if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
+  if (!ready) return <div className="splash wells-splash" role="status"><img className="splash-mark" src="/icons/icon-512.png" alt="" aria-hidden="true" /><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
@@ -367,6 +394,7 @@ export default function App() {
             <button type="button" className="sync-notice-dismiss" aria-label="Dismiss notification" onClick={() => setSyncNoticeDismissed(true)}>×</button>
           </div>
         )}
+        <Suspense fallback={<div className="view-loading" role="status"><span className="view-loading-mark" aria-hidden="true" />Loading your library…</div>}>
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
@@ -375,10 +403,11 @@ export default function App() {
             {view === 'settings' && <Settings />}
           </>
         )}
+        </Suspense>
       </main>
 
       <SoundscapeHost />
-      {voiceOpen && <VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} />}
+      {voiceOpen && <Suspense fallback={<div className="view-loading" role="status">Preparing voice assistant…</div>}><VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} /></Suspense>}
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
@@ -393,7 +422,7 @@ export default function App() {
         ))}
       </nav>
 
-      {importing && <ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} />}
+      {importing && <Suspense fallback={<div className="view-loading" role="status">Preparing importer…</div>}><ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} /></Suspense>}
     </div>
     </AuthContext.Provider>
   );

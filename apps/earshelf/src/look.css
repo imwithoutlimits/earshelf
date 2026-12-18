@@ -10,7 +10,7 @@
   --dock-h: 156px;
 }
 :root[data-look="dark"] { --shelf-top: #2e2e2b; --shelf-front: #1c1c1b; }
-:root[data-look="blue"] { --play-bg: var(--color-primary); --play-fg: var(--color-on-primary); --shelf-top: #3a63dc; --shelf-front: #0a2c9c; }
+:root[data-look="blue"] { --play-bg: var(--accent); --play-fg: var(--on-accent); --shelf-top: #3a63dc; --shelf-front: #0a2c9c; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .eyebrow { font-family: var(--font-ui); font-size: .74rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--color-text-muted); margin: 0; }
@@ -41,8 +41,8 @@
 /* hero: pick up where you left off */
 .hero { margin: 8px 0 10px; }
 .hero-actions { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
-.resume-pill { min-height: 56px; padding: 0 30px 0 22px; display: inline-flex; align-items: center; gap: 12px; border-radius: 999px; background: var(--color-primary); color: var(--color-on-primary); font-weight: 650; font-size: 1.05rem; box-shadow: var(--shadow-raised); }
-.resume-pill:hover { background: var(--color-primary-hover); }
+.resume-pill { min-height: 56px; padding: 0 30px 0 22px; display: inline-flex; align-items: center; gap: 12px; border-radius: 999px; background: var(--color-primary); color: var(--color-on-primary); font-weight: 650; font-size: 1.05rem; box-shadow: var(--shadow-raised); }@media (hover: hover) and (pointer: fine) {
+.resume-pill:hover { background: var(--color-primary-hover); }}
 .hero { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .hero-title { font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-tracking); text-transform: none; font-size: clamp(2.8rem, 15vw, 4.2rem); line-height: .96; margin: 2px 0 8px; }
 :root[data-look="light"] .hero-title { letter-spacing: -.02em; line-height: 1.02; }
@@ -129,8 +129,8 @@
 :root[data-look="dark"] .reader-label, :root[data-look="blue"] .reader-label { font-size: .78rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
 :root[data-look="dark"] .reader-head, :root[data-look="blue"] .reader-head { border-bottom: 0; }
 .menu-panel { gap: 0; padding: 4px 6px; }
-.menu-item { display: flex; align-items: center; gap: 14px; min-height: 52px; text-align: left; width: 100%; padding: 0 8px; border-radius: 8px; }
-.menu-item:hover { background: var(--color-surface-muted); }
+.menu-item { display: flex; align-items: center; gap: 14px; min-height: 52px; text-align: left; width: 100%; padding: 0 8px; border-radius: 8px; }@media (hover: hover) and (pointer: fine) {
+.menu-item:hover { background: var(--color-surface-muted); }}
 .shell.reading .bottomnav { display: none; }
 .shell.reading .content { padding-bottom: calc(var(--dock-h) + 28px + env(safe-area-inset-bottom)); }
 .shell.reading .pill-btn { bottom: calc(var(--dock-h) + 10px + env(safe-area-inset-bottom)); }
@@ -175,8 +175,8 @@
 .dock-times { display: flex; justify-content: space-between; font-size: .86rem; font-weight: 550; color: var(--color-text); font-variant-numeric: tabular-nums; }
 .dock-controls { display: flex; align-items: center; gap: 2px; }
 .play-btn { width: 60px; height: 60px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--play-bg); color: var(--play-fg); margin-right: auto; }
-.tx-btn { min-width: 48px; min-height: 48px; padding: 0 6px; font-weight: 650; font-size: .92rem; font-variant-numeric: tabular-nums; border-radius: 999px; }
-.tx-btn:hover { background: var(--color-surface-muted); }
+.tx-btn { min-width: 48px; min-height: 48px; padding: 0 6px; font-weight: 650; font-size: .92rem; font-variant-numeric: tabular-nums; border-radius: 999px; }@media (hover: hover) and (pointer: fine) {
+.tx-btn:hover { background: var(--color-surface-muted); }}
 .speed-pill { min-width: 62px; min-height: 44px; padding: 0 10px; margin: 0 2px; border: 1.5px solid var(--color-text); border-radius: 999px; font-weight: 650; font-size: .92rem; font-variant-numeric: tabular-nums; }
 .dock-error { font-size: .85rem; }
 

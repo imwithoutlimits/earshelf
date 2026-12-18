@@ -1,11 +1,6 @@
 import type { Imported } from '../pipeline';
 import { titleFromFileName } from '@wells/core';
-import { getSetting, setSetting } from '../db';
-
-const monthKey = () => `usage:ocr:${new Date().toISOString().slice(0, 7)}`;
-/** Pages read this month on this device. OCR runs in the browser, so this limit is a courtesy, not enforcement. */
-export const ocrUsed = () => getSetting<number>(monthKey(), 0);
-export const addOcrUsed = async (n: number) => setSetting(monthKey(), (await ocrUsed()) + n);
+import { addOcrUsed } from './ocrUsage';
 
 export async function ocrImage(file: File, onProgress?: (done: number, total: number) => void): Promise<Imported> {
   const { createWorker } = await import('tesseract.js');

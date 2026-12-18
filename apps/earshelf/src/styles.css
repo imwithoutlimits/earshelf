@@ -35,20 +35,20 @@ h1{font-family:var(--font-display);font-size:var(--text-display);line-height:var
 }
 
 /* buttons */
-.icon-btn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-pill);color:var(--color-text)}
-.icon-btn:hover{background:var(--color-surface-muted)}
+.icon-btn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-pill);color:var(--color-text)}@media (hover: hover) and (pointer: fine) {
+.icon-btn:hover{background:var(--color-surface-muted)}}
 .icon-btn[aria-pressed=true]{background:var(--color-surface-muted);color:var(--color-primary)}
-.icon-btn.primary{background:var(--color-primary);color:var(--color-on-primary)}
-.icon-btn.primary:hover{background:var(--color-primary-hover)}
+.icon-btn.primary{background:var(--color-primary);color:var(--color-on-primary)}@media (hover: hover) and (pointer: fine) {
+.icon-btn.primary:hover{background:var(--color-primary-hover)}}
 .icon-btn.big{min-width:64px;min-height:64px}
 .icon-btn.small{min-width:44px;min-height:44px}
-.btn{min-height:44px;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-weight:550}
-.btn:hover{background:var(--color-surface-muted)}
-.btn.primary{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
-.btn.primary:hover{background:var(--color-primary-hover)}
+.btn{min-height:44px;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-weight:550}@media (hover: hover) and (pointer: fine) {
+.btn:hover{background:var(--color-surface-muted)}}
+.btn.primary{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}@media (hover: hover) and (pointer: fine) {
+.btn.primary:hover{background:var(--color-primary-hover)}}
 .btn.danger{color:var(--color-danger);border-color:color-mix(in srgb,var(--color-danger) 40%,var(--color-border))}
-.chip{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-size:.9rem}
-.chip:hover{background:var(--color-surface-muted)}
+.chip{min-height:44px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-pill);border:1px solid var(--color-border);background:var(--color-surface);font-size:.9rem}@media (hover: hover) and (pointer: fine) {
+.chip:hover{background:var(--color-surface-muted)}}
 .pill-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + 64px + 84px + env(safe-area-inset-bottom));min-height:44px;padding:0 18px;border-radius:var(--radius-pill);background:var(--color-text);color:var(--color-background);box-shadow:var(--shadow-raised);z-index:20}
 .link-btn{text-align:left;padding:10px 0;min-height:44px;color:var(--color-primary)}
 .link-btn:disabled{color:var(--color-text-muted)}
@@ -292,8 +292,8 @@ li.tag-chip{cursor:default}
 .auth-field{position:relative;display:block}
 .auth-field-icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--color-text-muted);pointer-events:none;display:grid;place-items:center}
 .auth-input{padding-left:42px !important;padding-right:42px !important;min-height:48px;border-radius:999px !important}
-.auth-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;background:transparent;color:var(--color-text-muted);display:grid;place-items:center;cursor:pointer;border-radius:999px}
-.auth-eye:hover{color:var(--color-text);background:var(--color-border)}
+.auth-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;background:transparent;color:var(--color-text-muted);display:grid;place-items:center;cursor:pointer;border-radius:999px}@media (hover: hover) and (pointer: fine) {
+.auth-eye:hover{color:var(--color-text);background:var(--color-border)}}
 .auth-submit{width:100%;min-height:50px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:650}
 .auth-submit-arrow{font-size:1.1rem;line-height:1}
 

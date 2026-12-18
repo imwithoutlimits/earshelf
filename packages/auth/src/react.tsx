@@ -54,25 +54,7 @@ const GoogleG = () => (
 
 function BrandMark({ brand }: { brand: string }) {
   const isTapestry = /tapestry/i.test(brand);
-  return (
-    <div className="auth-mark" aria-hidden="true">
-      <span className="auth-mark-glow" />
-      <span className="auth-mark-tile">
-        {isTapestry ? (
-          <svg viewBox="0 0 64 64" width="40" height="40">
-            <path d="M18 44c0-12 6-20 14-20s14 8 14 20" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
-            <path d="M22 28c4-8 10-12 16-10" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" opacity=".7" />
-            <circle cx="32" cy="18" r="4" fill="currentColor" />
-          </svg>
-        ) : (
-          <svg viewBox="0 0 64 64" width="40" height="40">
-            <rect x="14" y="18" width="36" height="28" rx="4" fill="none" stroke="currentColor" strokeWidth="3" />
-            <path d="M20 28h24M20 36h16" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-          </svg>
-        )}
-      </span>
-    </div>
-  );
+  return <div className="auth-mark"><img className="auth-brand-icon" src="/icons/icon-512.png" alt={isTapestry ? "Tapestry" : "EarShelf"} width="88" height="88" /></div>;
 }
 
 type Mode = "in" | "up" | "link";
@@ -91,6 +73,7 @@ export function SignIn({
   google?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("in");
+  const isTapestry = /tapestry/i.test(brand);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -152,14 +135,25 @@ export function SignIn({
   }
 
   return (
-    <main className="auth-screen">
-      <form className="auth-card auth-card-v2 stack" onSubmit={(e) => void submit(e)}>
-        <BrandMark brand={brand} />
-        <div className="auth-hero">
-          <h1 className="auth-title">{title}</h1>
-          <p className="auth-sub">{subtitle}</p>
-          <p className="hint auth-blurb">{blurb}</p>
-        </div>
+    <div className={`auth-screen ${isTapestry ? 'auth-screen--tapestry' : 'auth-screen--earshelf'}`} role={isTapestry ? undefined : 'main'}>
+      <div className="auth-layout">
+        <section className="auth-story" aria-label={isTapestry ? 'About Tapestry' : 'About EarShelf'}>
+          <BrandMark brand={brand} />
+          <p className="auth-eyebrow">{isTapestry ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
+          <h2 className="auth-story-title">{isTapestry ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
+          <p className="auth-story-copy">{blurb}</p>
+          <div className="auth-story-notes">
+            <span>{isTapestry ? 'Gather passages into wells' : 'Bring your reading together'}</span>
+            <span>{isTapestry ? 'Keep reflections close' : 'Read or listen, your way'}</span>
+            <span>Continue across your devices</span>
+          </div>
+        </section>
+        <form className="auth-card auth-card-v2 stack" onSubmit={(e) => void submit(e)}>
+          <div className="auth-hero">
+            <p className="auth-form-kicker">{mode === 'up' ? 'GET STARTED' : mode === 'link' ? 'PASSWORDLESS ACCESS' : 'YOUR SPACE IS READY'}</p>
+            <h1 className="auth-title">{title}</h1>
+            <p className="auth-sub">{subtitle}</p>
+          </div>
 
         {google && auth && (
           <>
@@ -216,7 +210,7 @@ export function SignIn({
               onClick={() => setShowPassword((v) => !v)}
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
-              {showPassword ? "Hide" : "Show"}
+              {showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 4.8 9 7s-1.2 3.7-3.1 5.1M6.2 6.2C3.5 7.7 3 10.1 3 12c0 2.2 3.8 7 9 7 1.1 0 2.1-.2 3-.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12s3.2-6.5 9.2-6.5 9.2 6.5 9.2 6.5-3.2 6.5-9.2 6.5S2.8 12 2.8 12z" fill="none" stroke="currentColor" strokeWidth="1.8"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8"/></svg>}
             </button>
             {mode === "up" && <span className="hint">At least 8 characters.</span>}
           </label>
@@ -232,30 +226,18 @@ export function SignIn({
           {busy ? "One moment…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Email me a link"}
         </button>
 
-        <div className="auth-links">
-          {mode !== "in" && (
-            <button type="button" className="link-btn" onClick={() => setMode("in")}>
-              I have an account
-            </button>
-          )}
-          {mode !== "up" && (
-            <button type="button" className="link-btn" onClick={() => setMode("up")}>
-              Create an account
-            </button>
-          )}
-          {mode !== "link" && (
-            <button type="button" className="link-btn" onClick={() => setMode("link")}>
-              Use an email link instead
-            </button>
-          )}
-          {onSkip && (
-            <button type="button" className="link-btn" onClick={onSkip}>
-              Continue on this device only
-            </button>
-          )}
+        <div className="auth-mode-switch" aria-label="Account access">
+          <button type="button" className={mode === "in" ? "is-active" : ""} aria-pressed={mode === "in"} onClick={() => setMode("in")}>Sign in</button>
+          <button type="button" className={mode === "up" ? "is-active" : ""} aria-pressed={mode === "up"} onClick={() => setMode("up")}>Create account</button>
         </div>
-      </form>
-    </main>
+        <div className="auth-secondary">
+          {mode !== "link" && <button type="button" className="link-btn" onClick={() => setMode("link")}>Email me a sign-in link</button>}
+          {mode === "link" && <button type="button" className="link-btn" onClick={() => setMode("in")}>Back to password sign-in</button>}
+          {onSkip && <button type="button" className="link-btn auth-device-link" onClick={onSkip}>Continue without an account</button>}
+        </div>
+        </form>
+      </div>
+    </div>
   );
 }
 
