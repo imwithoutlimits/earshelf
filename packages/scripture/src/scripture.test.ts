@@ -47,9 +47,9 @@ test('feelings map to the right starter wells without AI', () => {
   assert.equal(wellsForText('my dad passed away')[0].wellId, 'grief-and-comfort');
   assert.deepEqual(wellsForText('zzz qqq'), []);
 });
-test('starter wells: 16, every reference real, ordered, no duplicates inside a well, sensitive items carry notes', () => {
+test('starter wells: 17, every reference real, ordered, no duplicates inside a well, sensitive items carry notes', () => {
   assert.equal(STARTER_WELLS.length, 17);
-  assert.equal(new Set(STARTER_WELLS.map((w) => w.id)).size, 16);
+  assert.equal(new Set(STARTER_WELLS.map((w) => w.id)).size, 17);
   for (const w of STARTER_WELLS) {
     assert.ok(w.items.length >= 18 && w.items.length <= 40, `${w.id}: ${w.items.length} passages`);
     assert.equal(new Set(w.items.map((i) => i.ref)).size, w.items.length, `${w.id} has a duplicate`);
