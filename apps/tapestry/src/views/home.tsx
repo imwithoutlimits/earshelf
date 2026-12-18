@@ -28,8 +28,9 @@ export async function enqueueWell(w: WellView): Promise<number> {
   if (!first) return 0;
   const firstItem = { key: first.key, title: first.title, text: first.text, wellId: w.id, wellName: w.name, index: 0 };
   const anchor = player.get().queue[0]?.key ?? firstItem.key;
+  const beforeFirst = player.get().queue.length;
   player.enqueue([firstItem]);
-  let added = 1;
+  let added = player.get().queue.length - beforeFirst;
   for (let i = 1; i < w.items.length; i++) {
     try {
       const p = await loadPassage(w.items[i].key);
