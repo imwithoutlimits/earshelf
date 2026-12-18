@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { GripVertical, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { GripVertical, Play, RotateCcw, Trash2, Undo2, WandSparkles, X } from 'lucide-react';
 import { activeItems, queueSummary, type SmartMode } from '@wells/core';
 import { db } from '../db';
 import { formatDuration, usePlayer } from '../hooks';
@@ -125,6 +125,7 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
   const [wellId, setWellId] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
   const byId = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
   const pm = useMemo(() => new Map(progress.map((p) => [p.docId, p])), [progress]);
   const items = activeItems(q);
@@ -168,8 +169,11 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
               );
             })}
           </ol>
-          <button className="btn primary wide" onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" aria-hidden /> {q.currentId ? 'Continue the queue' : 'Play the queue'}</button>
-          <div className="row-end"><button className="btn" onClick={() => setConfirmClear(true)}><Trash2 size={16} aria-hidden /> Clear queue</button></div>
+          <div className="row-center" role="group" aria-label="Queue actions" style={{ gap: 12, marginTop: 10 }}>
+            <button type="button" className="icon-btn small" title={q.currentId ? 'Continue the queue' : 'Play the queue'} aria-label={q.currentId ? 'Continue the queue' : 'Play the queue'} onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" /></button>
+            <button type="button" className="icon-btn small" title="Build a queue from the selected options" aria-label="Build a queue from the selected options" aria-expanded={showBuilder} onClick={() => setShowBuilder((value) => !value)}><WandSparkles size={18} /></button>
+            <button type="button" className="icon-btn small" title="Clear queue" aria-label="Clear queue" onClick={() => setConfirmClear(true)}><Trash2 size={18} /></button>
+          </div>
         </>
       )}
 
@@ -177,26 +181,8 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
       {items.length === 0 && !finished && <p className="hint">Nothing is queued. Add a book from its menu (the three dots), or let Earshelf suggest some below.</p>}
       {items.length === 0 && q.previous?.items.length ? <button className="btn" onClick={() => void queueRestore()}><Undo2 size={16} aria-hidden /> Put back the queue I cleared</button> : null}
 
-      <h3 className="sub">Build me a queue</h3>
-      <div className="stack">
-        <div className="seg-row fit" role="group" aria-label="What to include">
-          {MODES.map((m) => <button key={m.id} className="chip-pill" aria-pressed={mode === m.id} title={m.hint} onClick={() => setMode(m.id)}>{m.label}</button>)}
-        </div>
-        {mode === 'well' && (
-          <label className="field">Which well
-            <Select value={wellId} onChange={(e) => setWellId(e.target.value)}><option value="">Choose a well…</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
-          </label>
-        )}
-        <div className="seg-row fit" role="group" aria-label="How long">
-          {TARGETS.map((t) => <button key={t.label} className="chip-pill" aria-pressed={target === t.min} aria-label={t.min ? `${t.min} minutes` : 'Any length'} onClick={() => setTarget(t.min)}>{t.label}</button>)}
-        </div>
-        <p className="hint">{MODES.find((m) => m.id === mode)?.hint}. Your own order is never changed unless you choose Replace.</p>
-        <div className="row-center">
-          {items.length > 0
-            ? <><button className="btn" disabled={!canBuild} onClick={() => void build(false)}>Add to my queue</button><button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>Replace queue</button></>
-            : <button className="btn primary" disabled={!canBuild} onClick={() => void build(true)}>Build queue</button>}
-        </div>
-      </div>
+      {items.length === 0 && <div className="row-end"><button type="button" className="icon-btn small" title="Build a queue" aria-label="Show queue builder" aria-expanded={showBuilder} onClick={() => setShowBuilder((value) => !value)}><WandSparkles size={18} /></button></div>}
+      {showBuilder && <section className="queue-builder-inline" aria-label="Build a queue"><div className="queue-builder-controls"><label><span className="sr-only">Queue type</span><Select value={mode} onChange={(e) => setMode(e.target.value as SmartMode)}><option value="mix">Pick for me</option><option value="continue">Continue</option><option value="new">Something new</option><option value="well">From a well</option></Select></label><label><span className="sr-only">Duration</span><Select value={target === undefined ? "" : String(target)} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : undefined)}><option value="">Any length</option>{TARGETS.filter((t) => t.min !== undefined).map((t) => <option key={t.min} value={String(t.min)}>{t.label}</option>)}</Select></label>{mode === "well" && <label><span className="sr-only">Choose a well</span><Select value={wellId} onChange={(e) => setWellId(e.target.value)}><option value="">Choose a well…</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>}<button type="button" className="icon-btn small" title="Replace queue" aria-label="Replace queue" disabled={!canBuild} onClick={() => { void build(true); setShowBuilder(false); }}><WandSparkles size={18} /></button>{items.length > 0 && <button type="button" className="icon-btn small" title="Add to queue" aria-label="Add to queue" disabled={!canBuild} onClick={() => { void build(false); setShowBuilder(false); }}>＋</button>}</div></section>}
 
       {confirmClear && (
         <ConfirmSheet
