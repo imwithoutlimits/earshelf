@@ -357,7 +357,7 @@ export default function App() {
     return voiceChat(command, history);
   };
 
-  if (!ready) return <div className="splash wells-splash" role="status"><svg className="splash-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="31" r="25" fill="none" stroke="currentColor" strokeWidth="3"/><path d="M14 43h36M18 39V26h8v13M29 39V20h8v19M40 39V29h7v10" fill="currentColor"/><path d="M9 25c-4 6-4 13 0 19M55 25c4 6 4 13 0 19" fill="none" stroke="#FFC72C" strokeWidth="4" strokeLinecap="round"/></svg><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
+  if (!ready) return <div className="splash wells-splash" role="status"><img className="splash-mark" src="/icons/icon-512.png" alt="" aria-hidden="true" /><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
