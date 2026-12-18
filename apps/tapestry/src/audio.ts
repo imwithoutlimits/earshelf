@@ -176,7 +176,10 @@ class Player {
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
     const [moving] = order.splice(from, 1);
-    const insertAt = targetId === activeId ? 1 : (from < to ? to - 1 : to);
+    // Drop on the active Well means "put immediately after now playing".
+    // For every other target, use its original index so dragging down as well
+    // as up produces the expected next-to-play order.
+    const insertAt = targetId === activeId ? 1 : to;
     order.splice(insertAt, 0, moving);
     const queue = [...past, ...order.flatMap((id) => groups.get(id) ?? [])];
     this.set({ queue, index: past.length });
