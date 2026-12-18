@@ -659,7 +659,7 @@ export async function buildResearchArticle(
     if (review.status === 'rejected') continue;
     if (review.status === 'needs_research') {
       draftCaveats.push('An article unit still needs additional research and is retained as qualified.');
-      keep(unit.text);
+      keep(unit.text.replace(/\s*\[(S\d+)\]/g, '').trim());
       draftCaveats.push('Unresolved evidence gap: ' + review.note);
       claims.push({ text: unit.text.slice(0, 1200), sourceIds: [], verificationStatus: 'qualified', verificationNote: review.note, supportingEvidence: [] });
       continue;
