@@ -6,7 +6,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
 import { api, currentSession } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, removeItem, removeItems, wellView, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -14,7 +14,7 @@ import { player, unlockAudio, usePlayer } from '../audio';
 import { Icon, PlayGlyph } from '../ui';
 import { useNav } from '../nav';
 import { sharedTransitionName } from '@wells/ui';
-import { queueFor } from './home';
+import { queueFor, enqueueWell } from './home';
 import { AddPassageSheet } from './addPassage';
 import { usePinned } from '../pins';
 
@@ -35,7 +35,7 @@ export function Wells() {
       <button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? `Unpin ${name}` : `Pin ${name}`} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.55 }}><Icon n="pin" s={20} fill={isPinned(id)} /></button>
     </div>
   );
-  const info = (id: string) => { const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: Math.max(1, Math.round((its.length * 24) / 60)) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
+  const info = (id: string) => { const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: estimateItemsMinutes(its) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
   const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
   const animatePinned = pinnedRows.length > 0 && !pinnedEntrancePlayed;
   useEffect(() => { if (pinnedRows.length > 0) pinnedEntrancePlayed = true; }, [pinnedRows.length]);
@@ -70,7 +70,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
       if (api.apiUrl && (await currentSession()).session) { const r = await api.apiPost<{ name: string; description: string; refs: string[]; label: string }>('/v1/tapestry/well-draft', { goal }); setOut(r); return; }
     } catch { /* fall back to the on-device version below */ }
     const hit = wellsForText(goal)[0]; const w = STARTER_WELLS.find((x) => x.id === hit?.wellId);
-    if (w) setOut({ name: w.name, description: w.description, refs: w.items.slice(0, 8).map((i) => i.ref), label: 'From curated wells' }); else setErr('We could not find passages for that. Try describing a feeling or a situation, like "worried about work".');
+    if (w) setOut({ name: w.name, description: w.description, refs: w.items.map((i) => i.ref), label: 'From curated wells' }); else setErr('We could not find passages for that. Try describing a feeling or a situation, like "worried about work".');
     setBusy(false);
   };
   return (
@@ -78,7 +78,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
       <h2>Make a well from a feeling</h2>
       <textarea className="ta" aria-label="Describe what you need" placeholder="For example: I feel worried about a decision" value={goal} onChange={(e) => setGoal(e.target.value)} />
       {err && <p role="alert" className="error-text">{err}</p>}
-      {out && <div className="stack"><div className="sm tx b">{out.label}</div><div className="well-name">{out.name}</div><p className="mut">{out.description}</p><p className="sm mut">{out.refs.map((r) => { const x = parseRefKey(r); return x ? formatReference(x) : r; }).join(' · ')}</p><button className="btn primary big" onClick={async () => { const id = await createWell(out.name, out.description, out.refs, 'ai'); onClose(); nav.go({ t: 'well', id }); }}>Create this well</button></div>}
+      {out && <div className="stack"><div className="sm tx b">{out.label}</div><div className="well-name">{out.name}</div><p className="mut">{out.description}</p><p className="sm mut">{out.refs.length} passages · approximately {estimateItemsMinutes(out.refs.map((ref) => ({ ref })))} minutes of listening</p><p className="sm mut">{out.refs.map((r) => { const x = parseRefKey(r); return x ? formatReference(x) : r; }).join(' · ')}</p><button className="btn primary big" onClick={async () => { const id = await createWell(out.name, out.description, out.refs, 'ai'); onClose(); nav.go({ t: 'well', id }); }}>Create this well</button></div>}
       {!out && <button className="btn primary big" disabled={busy || goal.trim().length < 3} onClick={() => void run()}>{busy ? 'Finding passages…' : 'Find passages'}</button>}
     </Sheet>
   );
@@ -97,6 +97,7 @@ export function WellDetail({ id }: { id: string }) {
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
         <button className="btn primary big" onClick={async () => { if (playing) { player.toggle(); return; } unlockAudio(); try { const q = await queueFor(w); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet. Connect once to download them.'); } catch { nav.toast('Could not load the passages. Check your connection and try again.'); } }}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
+        {w.items.length > 0 && <button className="btn big" onClick={async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch { nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } }}><Icon n="list-plus" s={20} />Add to listening queue</button>}
         {w.items.length > 0 && <button className="btn big" onClick={() => setGuide(true)}>Study guide</button>}
         {w.items.length > 0 && <button className="btn big" onClick={() => setShare(true)}>Share to a vault</button>}
         {w.starter && <button className="btn big" onClick={async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } }}>Save as my well</button>}
