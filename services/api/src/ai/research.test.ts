@@ -21,7 +21,7 @@ function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: nu
     if (!Array.isArray(parsed.claimReviews)) return reply;
     const citedBlocks = [...new Set(units.filter((unit) => unit.kind === 'article_block' && unit.sourceIds.length > 0).map((unit) => unit.blockIndex))];
     const reviews = units.map((unit) => {
-      if (unit.kind === 'title' || unit.kind === 'summary' || /^#{1,6}\\s/.test(unit.text)) {
+      if (unit.kind === 'title' || unit.kind === 'summary' || /^#{1,6}\s/.test(unit.text)) {
         return { claimIndex: unit.index, status: 'verified' as const, note: 'NON_FACTUAL', supportingEvidence: [] };
       }
       if (!unit.sourceIds.length) {
@@ -157,7 +157,7 @@ test('SearXNG JSON results normalize into research sources', () => {
 
 test('Firecrawl v2 search results retain scraped Markdown and reject non-HTTPS URLs', () => {
   const out = normalizeFirecrawlResults({ success: true, data: [
-    { title: 'A full article', url: 'https://example.org/article', markdown: '# Article\\n\\nFull text', metadata: { publishedDate: '2026-10-10', author: 'A. Writer' } },
+    { title: 'A full article', url: 'https://example.org/article', markdown: '# Article\n\nFull text', metadata: { publishedDate: '2026-10-10', author: 'A. Writer' } },
     { title: 'Bad URL', url: 'http://example.net/article', markdown: 'not secure' },
   ] });
   assert.equal(out.length, 1);
