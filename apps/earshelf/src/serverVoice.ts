@@ -144,15 +144,18 @@ async function lookAhead(from: number) {
     const saveData = !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
     const rate = player.getSnapshot().rate;
     const target = !full || saveData ? 0 : bufferTargetSeconds(speed.x, rate);
-    // How many of the next parts it takes to cover the target (parts already on the device count), at most 8, and one only on the free plan.
+    // Premium playback starts both immediate successors together; the measured cushion may extend farther (up to 8).
+    // Keep the free preview to one successor and respect the device's Save Data preference.
+    const maxAhead = full && !saveData ? 8 : 1;
+    const minimumAhead = full && !saveData ? 2 : 1;
     let acc = 0;
     const todo: number[] = [];
-    for (let k = 1; from + k < a.plan.length && wanted < (full && !saveData ? 8 : 1) && (acc < target || wanted === 0); k++) {
+    for (let k = 1; from + k < a.plan.length && wanted < maxAhead && (wanted < minimumAhead || acc < target || wanted === 0); k++) {
       wanted = k; acc += plannedSeconds(a, from + k);
       if (!loaded.has(from + k)) todo.push(from + k);
     }
-    // One at a time, unless the voice is clearly fast and not busy; then two together.
-    const together = speed.x !== null && speed.x / Math.max(0.5, rate) >= 3 && speed.queuedMs < 1500 ? 2 : 1;
+    // Two independent successor requests can run together; the active chunk is already playing and is never awaited here.
+    const together = 2;
     for (let i = 0; i < todo.length; i += together) {
       if (my !== aheadToken || active !== a) return;
       await Promise.all(todo.slice(i, i + together).map((ci) => ensureChunk(ci, 'ahead')));
