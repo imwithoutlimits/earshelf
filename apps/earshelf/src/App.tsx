@@ -83,7 +83,7 @@ export default function App() {
   const [importMode, setImportMode] = useState<'file' | 'paste' | 'link'>('file');
   const [online, setOnline] = useState(navigator.onLine);
   const [syncNoticeDismissed, setSyncNoticeDismissed] = useState(false);
-  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (blue if none) matches what index.html already painted
+  const [theme] = useSetting<ThemeSetting>('theme', readThemeMirror()); // until the database answers, the last choice (dark if none) matches what index.html already painted
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
