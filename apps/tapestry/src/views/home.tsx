@@ -49,7 +49,7 @@ export function Home() {
   const [one, setOne] = useState<{ key: string; text: string; label: string } | null>(null);
   const { pinned } = usePinned(); const [pins, setPins] = useState<WellView[]>([]);
   const journeys = useVisibleJourneys(); const jstate = useJourneys(); const reminder = useDueReminder();
-  const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('reflect'); const [prompt, setPrompt] = useState('');
+  const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('scripture'); const [prompt, setPrompt] = useState('');
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const savedWells = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []);
@@ -221,7 +221,7 @@ export function Home() {
       <div style={{ marginTop: 14 }}>
         {one ? <button style={{ all: 'unset', cursor: 'pointer', display: 'block' }} onClick={() => nav.go({ t: 'passage', key: one.key, wellId: well.id })}><h1 className="verse" style={{ viewTransitionName: sharedTransitionName('passage-title', one.key) }}>{one.text}</h1></button> : <h1 className="verse">{ref ? formatReference(ref) : '—'}</h1>}
         <p className="mut" style={{ marginTop: 10, fontWeight: 500, fontSize: 15 }}>{one ? one.label : ref ? formatReference(ref) : ''} · {tr.name}{!one && ' · text not loaded yet'}</p>
-        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : 'Listen, then silence'}</button>
+        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : after === 'scripture' ? 'Listen to Scripture' : after === 'reflect' ? 'Listen, then reflect' : 'Listen, then journal'}</button>
         <div className="label" style={{ margin: '16px 0 6px' }}>After the passage</div>
         <Seg label="After the passage" value={after} options={[['scripture', 'Scripture only'], ['reflect', '+ Reflection'], ['journal', '+ Journal']]} onChange={async (v) => { setAfter(v); setPrompt(v === 'scripture' ? '' : (well.prompts[idx % Math.max(1, well.prompts.length)] ?? 'What phrase stands out to you?')); await setSetting('after', v); }} />
         {after !== 'scripture' && <div className="sec" style={{ border: 0 }}><div className="sm tx">Editorial prompt</div><div className="serif" style={{ fontSize: 20, lineHeight: 1.35, marginTop: 2 }}>{prompt || well.prompts[0] || 'What phrase stands out to you?'}</div>{after === 'journal' && p && <button className="btn" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'passage', key: p.key, wellId: well.id })}>Write a note</button>}</div>}
