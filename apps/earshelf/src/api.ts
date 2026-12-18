@@ -67,9 +67,6 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   if (!headers.has("X-AI-Gemini-Consent")) {
     headers.set("X-AI-Gemini-Consent", await getGeminiConsentHeader(authClient, "earshelf"));
   }
-  if (!headers.has("X-AI-Gemini-Consent")) {
-    headers.set("X-AI-Gemini-Consent", await getGeminiConsentHeader(authClient, "earshelf"));
-  }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
     if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -172,6 +169,9 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "earshelf");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", await getGeminiConsentHeader(authClient, "earshelf"));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
