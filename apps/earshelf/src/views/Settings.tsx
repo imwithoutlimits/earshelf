@@ -163,19 +163,22 @@ export function Settings() {
     if (!user) return;
     setBusy(true);
     setNote(null);
-    await syncNow(false);
-    if ((await pendingChanges()) > 0) {
-      setNote(
-        'Some changes have not reached the server yet. Connect to the internet and try again, so nothing is lost.',
-      );
+    try {
+      // Make one best-effort sync attempt, but never trap the person in their account.
+      await syncNow(false);
+      const remaining = await pendingChanges();
+      player.pause();
+      stopSync();
+      // Keep account-scoped local data and its outbox when sync is incomplete.
+      // startSync resumes it for this same account; a different account is cleared
+      // by startSync's existing sync:user ownership check.
+      if (remaining === 0) await deleteAllUserContent();
+      await signOutUser();
+      location.reload();
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Could not sign out. Please try again.');
       setBusy(false);
-      return;
     }
-    player.pause();
-    stopSync();
-    await deleteAllUserContent();
-    await signOutUser();
-    location.reload();
   };
 
   const wipe = async () => {
@@ -469,7 +472,7 @@ export function Settings() {
       {confirmSignOut && (
         <ConfirmSheet
           title="Sign out of earshelf?"
-          body="Your synced library will remain in your account. You can sign back in any time on this device or another."
+          body={pending > 0 ? "Your synced library will remain in your account. Any changes still waiting to sync will be kept safely on this device and retried when you sign back into this same account." : "Your synced library will remain in your account. You can sign back in any time on this device or another."}
           action="Sign out"
           onClose={() => setConfirmSignOut(false)}
           onYes={() => { setConfirmSignOut(false); void signOut(); }}
