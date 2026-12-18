@@ -300,6 +300,9 @@ class Player {
     const n = this.nat; if (!n) return;
     this.set({ loading: true });
     const part = await this.fetchPart(n, i);
+    // Chunk zero may start immediately on its signed URL; later chunks wait for
+    // lookahead's byte download so the same voice never pauses at an internal seam.
+    if (i > 0) await n.audioReady.get(i);
     if (my !== this.token || this.nat !== n) return;
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
