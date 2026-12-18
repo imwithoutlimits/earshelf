@@ -160,21 +160,26 @@ class Player {
   moveWellGroup(sourceId: string, targetId: string) {
     if (!sourceId || !targetId || sourceId === targetId) return;
     const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    // Keep the current Well anchored while it is playing. Only upcoming Wells move,
+    // so the current passage and the rest of its Well remain in the expected order.
+    const past = this.s.queue.slice(0, this.s.index);
+    const upcoming = this.s.queue.slice(this.s.index);
     const groups = new Map<string, QItem[]>();
     const order: string[] = [];
-    for (const item of this.s.queue) {
+    for (const item of upcoming) {
       const id = groupId(item);
       if (!groups.has(id)) { groups.set(id, []); order.push(id); }
       groups.get(id)!.push(item);
     }
+    const activeId = upcoming[0] ? groupId(upcoming[0]) : '';
+    if (sourceId === activeId) return;
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
     const [moving] = order.splice(from, 1);
-    order.splice(from < to ? to - 1 : to, 0, moving);
-    const queue = order.flatMap((id) => groups.get(id) ?? []);
-    const current = this.item;
-    const index = current ? queue.indexOf(current) : 0;
-    this.set({ queue, index: Math.max(0, index) });
+    const insertAt = targetId === activeId ? 1 : (from < to ? to - 1 : to);
+    order.splice(insertAt, 0, moving);
+    const queue = [...past, ...order.flatMap((id) => groups.get(id) ?? [])];
+    this.set({ queue, index: past.length });
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
