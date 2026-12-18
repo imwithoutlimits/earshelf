@@ -440,20 +440,30 @@ async function writeResearchArticleInSections(
   let summary = '';
   for (let index = 0; index < sections.length; index++) {
     const section = sections[index];
-    const evidence = buildSectionEvidencePack(sources, prompt, section);
     const intro = index === 0 ? 'Begin with a concise introduction that establishes the topic and scope. ' : '';
     const conclusion = index === sections.length - 1 ? 'End this section with a concise conclusion that synthesizes the findings and limitations. ' : '';
-    const raw = await writer.complete(SYSTEM, `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\n\nSECTION-SPECIFIC EVIDENCE (bounded):\n${evidence}`, {
-      maxTokens,
-      validate: (out) => {
-        const value = parseJson<{ title?: unknown; summary?: unknown; markdown?: unknown; caveats?: unknown }>(out);
-        if (!value || typeof value.markdown !== 'string' || value.markdown.trim().length < 80) return false;
-        if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
-        if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
-        const refs = [...value.markdown.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
-        return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
-      },
-    });
+    const makePrompt = (evidence: string) => `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\\n\\nSECTION-SPECIFIC EVIDENCE (bounded):\\n${evidence}`;
+    const validateSection = (out: string) => {
+      const value = parseJson<{ title?: unknown; summary?: unknown; markdown?: unknown; caveats?: unknown }>(out);
+      if (!value || typeof value.markdown !== 'string' || value.markdown.trim().length < 80) return false;
+      if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
+      if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
+      const refs = [...value.markdown.matchAll(/\\[(S\\d+)\\]/g)].map((match) => match[1]);
+      return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
+    };
+    let raw = '';
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const evidence = buildSectionEvidencePack(sources, prompt, section, attempt === 0 ? 16_000 : 10_000);
+      try {
+        raw = await writer.complete(SYSTEM, makePrompt(evidence), { maxTokens: attempt === 0 ? maxTokens : Math.max(900, Math.floor(maxTokens * 0.75)), validate: validateSection });
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 1) throw new Error(`Research section "${section.heading}" failed after one bounded retry: ${error instanceof Error ? error.message : 'provider request failed'}`);
+      }
+    }
+    if (!raw) throw new Error(`Research section "${section.heading}" did not return content: ${lastError instanceof Error ? lastError.message : 'empty response'}`);
     const value = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(raw);
     if (!value?.markdown?.trim()) throw new Error(`The writer returned an incomplete section: ${section.heading}. Retry this section without repeating the research search.`);
     if (index === 0) {
