@@ -220,3 +220,25 @@ body { font-size: var(--text-body); }
 
 .sheet-handle { display: flex; justify-content: center; padding: 4px 0 2px; cursor: grab; touch-action: none; }
 .sheet-handle-bar { width: 36px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--mut) 55%, transparent); }
+
+/* Tapestry authentication refinement: real app icon and compact account controls. */
+.auth-screen--tapestry .auth-story .auth-mark-tile { display:none; }
+.auth-screen--tapestry .auth-brand-icon { width:88px; height:88px; margin:0 auto; border-radius:22px; object-fit:contain; filter:drop-shadow(0 12px 24px rgba(0,0,0,.18)); }
+.auth-screen--tapestry .auth-story .auth-mark { margin:0 auto 16px; }
+.auth-screen--tapestry .auth-card-v2 { gap:14px; padding:22px 20px 18px; }
+.auth-screen--tapestry .auth-input { padding-left:46px; padding-right:50px; }
+.auth-screen--tapestry .auth-eye { width:40px; height:40px; min-height:40px; right:7px; }
+.auth-screen--tapestry .auth-eye svg { width:20px; height:20px; }
+.auth-screen--tapestry .auth-submit { min-height:54px; }
+.auth-screen--tapestry .auth-mode-switch { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:14px; background:color-mix(in srgb,var(--surf) 75%,var(--ink) 25%); }
+.auth-screen--tapestry .auth-mode-switch button { min-height:42px; border:0; border-radius:10px; background:transparent; color:var(--mut); font:600 14px var(--f); }
+.auth-screen--tapestry .auth-mode-switch button.is-active { background:var(--bg); color:var(--ink); box-shadow:0 1px 4px rgba(0,0,0,.14); }
+.auth-screen--tapestry .auth-secondary { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:6px 16px; }
+.auth-screen--tapestry .auth-secondary .link-btn { min-height:32px; padding:4px 0; text-decoration:none; font-size:13px; color:var(--mut); }
+.auth-screen--tapestry .auth-links { display:none; }
+@media (max-width:520px) {
+ .auth-screen--tapestry .auth-layout { gap:14px; }
+ .auth-screen--tapestry .auth-brand-icon { width:80px; height:80px; }
+ .auth-screen--tapestry .auth-story-title { font-size:clamp(1.65rem,7vw,2rem); }
+ .auth-screen--tapestry .auth-card-v2 { padding:20px 14px 16px; }
+}
