@@ -274,6 +274,6 @@ test('sentence audit can verify an uncited factual statement and attach its sour
     ] }),
   ], false);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
-  assert.match(out.markdown, /important for understanding the issue\. \[S1\]/);
+  assert.match(out.markdown, /and this statement is supported by the retrieved report\. \[S1\]/);
   assert.ok(out.claims.some((claim) => claim.text.includes('important for understanding') && claim.verificationStatus === 'verified'));
 });
