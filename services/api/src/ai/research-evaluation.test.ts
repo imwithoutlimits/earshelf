@@ -13,7 +13,8 @@ test('golden research topics have unique IDs and usable prompts', () => {
 });
 
 test('research evaluation rubric covers quality, evidence and operational dimensions', () => {
-  for (const dimension of ['factual_accuracy', 'citation_precision', 'evidence_coverage', 'source_authority', 'uncertainty_handling', 'latency', 'estimated_cost']) {
+  const expectedDimensions = ['factual_accuracy', 'citation_precision', 'evidence_coverage', 'source_authority', 'uncertainty_handling', 'latency', 'estimated_cost'] as const;
+  for (const dimension of expectedDimensions) {
     assert.ok(RESEARCH_EVALUATION_DIMENSIONS.includes(dimension));
   }
 });
