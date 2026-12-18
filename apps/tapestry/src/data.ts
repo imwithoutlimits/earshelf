@@ -75,10 +75,25 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
 
     if (!navigator.onLine) return localComplete ? build(key, ref, local) : null;
 
-    const response = await publicApiGet<{
+    const versesPath = `/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`;
+    type VerseResponse = {
       verses: Array<{ book: number; chapter: number; verse: number; text: string }>;
       expectedVerseCount?: number | null;
-    }>(`/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`);
+    };
+    let response: VerseResponse;
+    try {
+      response = await publicApiGet<VerseResponse>(versesPath);
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error
+        ? Number((error as { status?: unknown }).status)
+        : 0;
+      const retryable = error instanceof TypeError || (status >= 500 && status <= 599);
+      if (!retryable) throw error;
+      // This is a safe, read-only request. Retry one transient network/5xx failure
+      // so a brief Worker or connection hiccup does not require a second user tap.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      response = await publicApiGet<VerseResponse>(versesPath);
+    }
     if (!response || !Array.isArray(response.verses)) {
       throw new Error('The Scripture service returned an invalid passage response.');
     }
