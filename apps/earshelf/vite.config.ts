@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'earshelf',
         description: 'Import anything you need to read, and listen to it.',
         ...shareTarget,
-        theme_color: '#0B34B5',
-        background_color: '#0B34B5', // the icon's own colour, so a launcher never shows a white frame around it
+        theme_color: '#0E0E10',
+        background_color: '#0E0E10', // warm dark canvas for the installed app
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -32,8 +32,40 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         importScripts: ['push-sw.js'], // reminder notifications
+        runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.destination === 'font',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wells-fonts',
+              expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+          {
+            urlPattern: ({ url, request }) => request.destination === 'image' && url.pathname.startsWith('/icons/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wells-icons',
+              expiration: { maxEntries: 48, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+        ],
       },
     }),
   ],
-  build: { target: 'es2022' },
+  build: {
+    target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (/[\\/]node_modules[\\/](react|react-dom)[\\/]/.test(id)) return 'react';
+          if (/[\\/]node_modules[\\/](dexie|dexie-react-hooks)[\\/]/.test(id)) return 'dexie';
+          if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'icons';
+          if (/[\\/]node_modules[\\/](pdfjs-dist|tesseract.js|mammoth|jszip)[\\/]/.test(id)) return 'importers';
+          return 'vendor';
+        },
+      },
+    },
+  },
 });
