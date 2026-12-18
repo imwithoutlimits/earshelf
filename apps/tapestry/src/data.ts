@@ -114,6 +114,24 @@ export async function moveItem(wellId: string, id: string, dir: -1 | 1) {
   if (i < 0 || j < 0 || j >= list.length) return;
   await db.items.update(list[i].id, { position: j }); await db.items.update(list[j].id, { position: i }); await db.wells.update(wellId, { updatedAt: Date.now() }); await award('order_well', wellId);
 }
+
+/** Move a passage to an exact position, used by touch and mouse drag-and-drop. */
+export async function moveItemTo(wellId: string, id: string, targetId: string): Promise<void> {
+  if (id === targetId) return;
+  const now = Date.now();
+  const changed = await db.transaction('rw', db.items, db.wells, async () => {
+    const list = (await db.items.where('wellId').equals(wellId).toArray()).sort((a, b) => a.position - b.position);
+    const from = list.findIndex((item) => item.id === id);
+    const to = list.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0) return false;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    await Promise.all(list.map((item, position) => db.items.update(item.id, { position, updatedAt: now })));
+    await db.wells.update(wellId, { updatedAt: now });
+    return true;
+  });
+  if (changed) await award('order_well', wellId);
+}
 export const deleteWell = async (id: string) => { await db.wells.update(id, { deleted: true, updatedAt: Date.now() }); await db.items.where('wellId').equals(id).delete(); };
 export const progressOf = async (wellId: string) => (await db.progress.get(wellId))?.index ?? 0;
 export const setProgress = (wellId: string, index: number) => db.progress.put({ wellId, index, updatedAt: Date.now() });
