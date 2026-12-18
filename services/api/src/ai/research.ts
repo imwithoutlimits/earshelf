@@ -471,7 +471,7 @@ async function writeResearchArticleInSections(
       if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
       if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
       const refs = [...value.markdown.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
-      return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
+      return refs.every((id) => allowed.has(id));
     };
     let raw = '';
     let lastError: unknown;
@@ -550,10 +550,11 @@ export async function buildResearchArticle(
     draftCaveats.push('Draft mode: article body is shorter than the usual quality threshold.');
   }
   const cited = [...(draft.markdown ?? '').matchAll(/\[(S\d+)\]/g)].map((m) => m[1]);
-  if (cited.some((id) => !allowed.has(id)) || !cited.length) {
+  if (cited.some((id) => !allowed.has(id))) {
     if (!isDraft) throw new Error('The article did not contain valid citations to the retrieved sources. Please retry.');
-    draftCaveats.push('Draft mode: the model did not attach valid [Sn] citations to every factual claim. Treat the draft as unverified notes.');
+    draftCaveats.push('Draft mode: the model used an unknown source ID; the invalid citation will not be trusted.');
   }
+  if (!cited.length) draftCaveats.push('The writer supplied no inline citations; factual units must be independently verified and cited by the evidence audit.');
   await options.onStage?.('verifying', 82);
   const bodyForAudit = draft.markdown.trim().replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim();
   const bodyBlocks = bodyForAudit.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean);
