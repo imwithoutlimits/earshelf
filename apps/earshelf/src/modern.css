@@ -952,3 +952,8 @@ h1 { letter-spacing: -.01em; }
   .auth-card-v2 { padding: 22px 18px 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .view-loading-mark { animation: none; } }
+
+/* The accessible Sheet component owns the visible drag handle. */
+.sheet::before { content: none; }
+.sheet-handle { display: flex; justify-content: center; padding: 4px 0 2px; cursor: grab; touch-action: none; }
+.sheet-handle-bar { width: 36px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--color-text-muted) 45%, transparent); }
