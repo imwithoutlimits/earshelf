@@ -189,7 +189,7 @@ body { font-size: var(--text-body); }
 .auth-screen--tapestry .auth-story .auth-mark { justify-content: center; margin: 0 auto 12px; }
 .auth-screen--tapestry .auth-story .auth-mark-tile { width: 52px; height: 52px; border-radius: 16px; background: var(--surf); color: var(--acc); border: 1px solid var(--line); box-shadow: none; }
 .auth-screen--tapestry .auth-story .auth-mark-tile svg { width: 30px; height: 30px; }
-.auth-screen--tapestry .auth-eyebrow, .auth-screen--tapestry .auth-form-kicker { color: var(--acc); }
+.auth-screen--tapestry .auth-eyebrow, .auth-screen--tapestry .auth-form-kicker { color: var(--acc); font: 700 .7rem/1.3 var(--f); letter-spacing: .12em; }
 .auth-screen--tapestry .auth-story-title { max-width: 18ch; margin: 8px auto; font: 500 clamp(1.7rem, 6vw, 2.15rem)/1.12 var(--s); letter-spacing: -.025em; }
 .auth-screen--tapestry .auth-story-copy { max-width: 42ch; margin: 0 auto; color: var(--mut); font-size: 14px; line-height: 1.5; }
 .auth-screen--tapestry .auth-story-notes { display: none; }
