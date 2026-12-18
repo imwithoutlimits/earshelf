@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeApi } from './api.ts';
+import { geminiConsentHeader, makeApi } from './api.ts';
 
 test('API client sends the user-scoped Gemini consent and defaults to no', async () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -39,4 +39,14 @@ test('API client sends the user-scoped Gemini consent and defaults to no', async
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+test('geminiConsentHeader reads the exact Settings key and defaults to no', () => {
+  const values = new Map([['earshelf-gemini-consent:user-123', 'yes'], ['earshelf-gemini-consent:device', 'no']]);
+  const storage = { getItem: (k: string) => values.get(k) ?? null };
+  assert.equal(geminiConsentHeader('earshelf', 'user-123', storage), 'yes');
+  assert.equal(geminiConsentHeader('earshelf', 'someone-else', storage), 'no');
+  assert.equal(geminiConsentHeader('earshelf', null, storage), 'no');
+  assert.equal(geminiConsentHeader('tapestry', 'user-123', storage), 'no');
+  assert.equal(geminiConsentHeader('earshelf', 'user-123', null), 'no');
 });

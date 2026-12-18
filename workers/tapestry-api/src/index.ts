@@ -132,11 +132,13 @@ export default {
       "/v1/jobs",
       "/v1/tapestry/narrate",
     ]);
-    if (oracleRoutes.has(url.pathname)) {
+    if (oracleRoutes.has(url.pathname) || url.pathname.startsWith("/v1/research/") || url.pathname.startsWith("/v1/ai/")) {
       const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
       const upstreamUrl = `${origin}${url.pathname}${url.search}`;
       const upstreamRequest = new Request(upstreamUrl, request);
       upstreamRequest.headers.set("X-App-Source", "tapestry" );
+      const geminiConsent = request.headers.get("X-AI-Gemini-Consent");
+      if (geminiConsent) upstreamRequest.headers.set("X-AI-Gemini-Consent", geminiConsent);
       const upstream = await fetch(upstreamRequest);
       const headers = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);

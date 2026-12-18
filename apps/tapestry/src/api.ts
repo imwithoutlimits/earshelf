@@ -1,4 +1,4 @@
-import { createAppAuthClient } from "@wells/auth";
+import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
 const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
@@ -13,6 +13,14 @@ export const authClient = createAppAuthClient(
   resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL)
 );
 
+
+async function sessionUserId(): Promise<string | null> {
+  try {
+    const result: any = await authClient.getSession();
+    const data = result?.data ?? result;
+    return data?.user?.id ?? data?.session?.user?.id ?? null;
+  } catch { return null; }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -51,6 +59,9 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   }
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "tapestry");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", geminiConsentHeader("tapestry", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
@@ -183,6 +194,9 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "tapestry");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", geminiConsentHeader("tapestry", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
