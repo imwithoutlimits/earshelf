@@ -289,7 +289,8 @@ export function syncNow(fullPull = true): Promise<void> {
   if (!uid) return Promise.resolve();
   if (!navigator.onLine) { setStatus({ ...statusStore.get(), state: 'offline' }); return Promise.resolve(); }
   const generation = syncGeneration;
-  const run = (async () => {
+  let run: Promise<void> = Promise.resolve();
+  run = (async () => {
     setStatus({ ...statusStore.get(), state: 'syncing' });
     try {
       await push();
