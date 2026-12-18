@@ -66,6 +66,45 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
   };
 }
 
+
+/** True when a base URL points at a local/self-hosted endpoint (Ollama-style). */
+export function isLocalAiBase(base: string): boolean {
+  try {
+    const host = new URL(base).hostname.toLowerCase();
+    return host === 'ollama' || host === 'localhost' || host === '127.0.0.1' || host === '::1'
+      || /^192\.168\./.test(host) || /^10\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      || !host.includes('.');
+  } catch { return false; }
+}
+
+/**
+ * A legacy openai-compatible member whose model name belongs to a hosted
+ * provider (Claude/GPT/Gemini) but whose base URL is a local endpoint can
+ * never succeed: the local server does not have that model. Production hit
+ * exactly this (a Claude model name sent to local Ollama, prepended in the
+ * rotation). Exclude it from generation and warn once instead of failing
+ * every rotation that lands on it.
+ */
+export function isMismatchedLegacyConfig(cfg: { provider: string; base: string; model: string }): boolean {
+  return cfg.provider === 'openai-compatible' && isLocalAiBase(cfg.base)
+    && /^(claude|gpt-|chatgpt|o1[-.]|o3[-.]|o4[-.]|gemini)/i.test(cfg.model.trim());
+}
+
+/**
+ * Research synthesis/audit must never rotate onto a free-tier router model
+ * of unknown identity, a small local model, or the mismatched legacy member
+ * above. Those stages need a known, capable model; weak members remain
+ * available to lighter tasks.
+ */
+export function isResearchEligibleMember(member: { id: string; model: string }): boolean {
+  if (member.id === 'ollama') return false;
+  if (member.id === 'openrouter' && (member.model === 'openrouter/free' || member.model.endsWith(':free'))) return false;
+  if (member.id === 'legacy-openai-compatible' && isMismatchedLegacyConfig(config.ai)) return false;
+  return true;
+}
+
+let warnedLegacyMismatch = false;
+
 let pools = new Map<string, PoolProvider>();
 function membersFor(allowGemini: boolean, task: AiTask): PoolMember[] {
   const configured = config.ai.pool.filter((p) => p.id !== 'gemini' || allowGemini);
@@ -80,7 +119,11 @@ function membersFor(allowGemini: boolean, task: AiTask): PoolMember[] {
     const usage = providerUsage.get('anthropic'); if (usage && data.usage) { usage.inputTokens += data.usage.input_tokens ?? 0; usage.outputTokens += data.usage.output_tokens ?? 0; usage.estimatedUsd += (((data.usage.input_tokens ?? 0) * 1) + ((data.usage.output_tokens ?? 0) * 5)) / 1_000_000; }
     return (data.content ?? []).filter((x) => x.type === 'text').map((x) => x.text ?? '').join('');
   }) });
-  else if (config.ai.provider === 'openai-compatible' && (config.ai.key || config.ai.base) && !config.ai.usesOllamaDefault) legacy.push(openAiMember({ id: 'legacy-openai-compatible', label: 'Configured OpenAI-compatible provider', base: config.ai.base || 'https://api.openai.com/v1', key: config.ai.key, model: config.ai.model, timeoutMs: 60_000 }));
+  else if (config.ai.provider === 'openai-compatible' && (config.ai.key || config.ai.base) && !config.ai.usesOllamaDefault) {
+    if (isMismatchedLegacyConfig(config.ai)) {
+      if (!warnedLegacyMismatch) { warnedLegacyMismatch = true; console.warn(JSON.stringify({ event: 'ai_legacy_config_excluded', reason: 'AI_MODEL names a hosted-provider model but AI_BASE_URL is a local endpoint; that model cannot exist there. Fix AI_MODEL to a model the endpoint serves, or clear AI_BASE_URL/AI_MODEL.', model: config.ai.model })); }
+    } else legacy.push(openAiMember({ id: 'legacy-openai-compatible', label: 'Configured OpenAI-compatible provider', base: config.ai.base || 'https://api.openai.com/v1', key: config.ai.key, model: config.ai.model, timeoutMs: 120_000 }));
+  }
   const rank: Record<AiTask, string[]> = {
     simple: ['groq', 'cloudflare', 'gemini', 'openrouter', 'ollama'],
     document: ['groq', 'gemini', 'cloudflare', 'openrouter', 'ollama'],
@@ -89,7 +132,14 @@ function membersFor(allowGemini: boolean, task: AiTask): PoolMember[] {
     tapestry: ['groq', 'cloudflare', 'gemini', 'openrouter', 'ollama'],
   };
   const order = rank[task];
-  return [...legacy, ...configured.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((p) => openAiMember(p))];
+  const ranked = configured.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((p) => openAiMember(p));
+  if (task === 'research') {
+    // Rank order for research: gemini (consent-gated) > groq > cloudflare >
+    // openrouter (non-free) > valid legacy. Weak/unknown members are excluded
+    // entirely rather than rotated onto for writing/auditing.
+    return [...ranked, ...legacy].filter(isResearchEligibleMember);
+  }
+  return [...legacy, ...ranked];
 }
 
 export function getAiProvider(options: { allowGemini?: boolean; task?: AiTask } = {}): AiProvider | null {
@@ -97,9 +147,12 @@ export function getAiProvider(options: { allowGemini?: boolean; task?: AiTask } 
   const task = options.task ?? 'document';
   const members = membersFor(allowGemini, task);
   if (!members.length) return null;
-  const key = `${allowGemini}:${task}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${config.ai.rotation}`;
+  // Research stages are sequential and quality-sensitive: always fail over in
+  // rank order instead of round-robin, whatever AI_ROTATION says for lighter tasks.
+  const mode = task === 'research' ? 'failover' as const : config.ai.rotation;
+  const key = `${allowGemini}:${task}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${mode}`;
   let pool = pools.get(key);
-  if (!pool) { pool = makeRotation(members, { mode: config.ai.rotation }); pools.set(key, pool); }
+  if (!pool) { pool = makeRotation(members, { mode }); pools.set(key, pool); }
   const activePool = pool;
   return { get id() { return activePool.id; }, get model() { return activePool.model; }, get lastProvider() { return activePool.lastProvider; }, get lastModel() { return activePool.lastModel; }, complete: activePool.complete, stats: () => activePool.stats().map((row) => { const usage = providerUsage.get(row.id); const today = new Date().toISOString().slice(0, 10); return { ...row, inputTokens: usage?.day === today ? usage.inputTokens : 0, outputTokens: usage?.day === today ? usage.outputTokens : 0, estimatedUsd: usage?.day === today ? usage.estimatedUsd : 0, requestsToday: usage?.day === today ? usage.requestsToday : 0 }; }) };
 }

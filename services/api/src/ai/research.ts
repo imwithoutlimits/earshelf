@@ -35,9 +35,29 @@ const limits: Record<ResearchDepth, { queries: number; sources: number; words: s
   detailed: { queries: 6, sources: 18, words: '1,500–2,500' },
   comprehensive: { queries: 12, sources: 36, words: '4,000–6,000' },
 };
+export const safeHostname = (raw: string) => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 const safeUrlKey = (raw: string) => { try { const url = new URL(raw); url.hash = ''; for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid|gclid|mc_cid|mc_eid|ref|source)/i.test(key)) url.searchParams.delete(key); url.hostname = url.hostname.toLowerCase().replace(/^www\./, ''); url.pathname = url.pathname.replace(/\/+$/, '') || '/'; return url.toString().replace(/\/$/, ''); } catch { return raw.trim().toLowerCase(); } };
 const normalizedText = (value: string) => value.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const overlap = (a: string, b: string) => { const aa = new Set(normalizedText(a).split(' ').filter((x) => x.length > 3)); const bb = new Set(normalizedText(b).split(' ').filter((x) => x.length > 3)); if (!aa.size || !bb.size) return 0; let n = 0; for (const x of aa) if (bb.has(x)) n++; return n / Math.min(aa.size, bb.size); };
+/** Normalise text for excerpt matching: unicode, curly quotes/dashes, markdown, whitespace. */
+export function normalizeExcerptText(value: string): string {
+  return value.normalize('NFKC')
+    .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
+    .replace(/[\u201c\u201d\u201e\u201f]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`#>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+/** True when the excerpt appears in the source after normalisation (models routinely normalise quotes/whitespace/markdown when copying). */
+export function excerptMatchesSource(excerpt: string, sourceContent: string): boolean {
+  const needle = normalizeExcerptText(excerpt);
+  return needle.length >= 20 && normalizeExcerptText(sourceContent).includes(needle);
+}
+
 export function dedupeResearchSources(items: ResearchSource[]) { const kept: ResearchSource[] = []; const urls = new Set<string>(); for (const item of items) { const key = safeUrlKey(item.url); if (urls.has(key)) continue; urls.add(key); if (kept.some((prior) => overlap(`${prior.title} ${prior.content.slice(0,1800)}`, `${item.title} ${item.content.slice(0,1800)}`) >= 0.82)) continue; kept.push(item); } return kept; }
 
 
@@ -149,7 +169,7 @@ async function firecrawl(query: string): Promise<ResearchSource[]> {
 async function enrichSources(items: ResearchSource[]): Promise<ResearchSource[]> {
   return Promise.all(items.map(async (item) => {
     if (item.content.length >= 1500) return item;
-    try { const page = await fetchArticle(item.url); const { parseHTML } = await import('linkedom'); const parsed = parseHTML(page.html); const text = (parsed.document.body?.textContent ?? '').replace(/\s+/g, ' ').trim(); return { ...item, title: page.title || item.title, author: page.byline, publisher: new URL(item.url).hostname.replace(/^www\./, ''), content: text.slice(0, 12_000) || item.content }; }
+    try { const page = await fetchArticle(item.url); const { parseHTML } = await import('linkedom'); const parsed = parseHTML(page.html); const text = (parsed.document.body?.textContent ?? '').replace(/\s+/g, ' ').trim(); return { ...item, title: page.title || item.title, author: page.byline, publisher: safeHostname(item.url), content: text.slice(0, 12_000) || item.content }; }
     catch { return item; }
   }));
 }
@@ -176,6 +196,10 @@ export async function searchResearchSources(queries: string | string[], opts: { 
   const collected: ResearchSource[] = [];
   // Ordered fallback per query: try providers in priority order until we have enough, then continue lightly.
   for (const query of wanted) {
+    // Stop entirely once the source cap is reached: previously the outer loop
+    // kept calling the first provider for every remaining query, burning the
+    // daily Tavily budget on sources that would be sliced away.
+    if (dedupeResearchSources(collected).length >= limits[depth].sources) break;
     let gotForQuery = 0;
     for (const provider of tasks) {
       try {
@@ -231,7 +255,7 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
     const byId = new Map(parsed?.sources.map((row) => [row.id, row]) ?? []);
     return baseline.map((source) => {
       const row = byId.get(source.id); if (!row) return source;
-      const host = new URL(source.url).hostname.toLowerCase();
+      const host = safeHostname(source.url);
       const verifiedDate = source.publishedDate && !Number.isNaN(Date.parse(source.publishedDate)) && Date.parse(source.publishedDate) <= Date.now() + 86_400_000 ? new Date(source.publishedDate).toISOString().slice(0, 10) : null;
       const journalSignals = /peer[- ]reviewed|journal article|published in|volume \d+|doi:10\./i.test(`${source.title} ${source.content.slice(0, 1800)}`) && /pubmed|ncbi|nature\.com|sciencedirect|springer|wiley|tandfonline|journals\.|frontiersin|plos\.org/i.test(host);
       const officialSignals = /\.gov(?:\.|$)|\.gov\.|\.go\.|who\.int|worldbank\.org|unesco\.org|unicef\.org|oecd\.org/i.test(host);
@@ -266,7 +290,7 @@ async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[]
 
 function contentForClassification(source: ResearchSource) { return source.content.slice(0, 1800).toLowerCase(); }
 function classifySource(source: ResearchSource): ResearchSource {
-  const host = new URL(source.url).hostname.toLowerCase().replace(/^www\./, ''); const text = `${host} ${source.title}`.toLowerCase();
+  const host = safeHostname(source.url); const text = `${host} ${source.title}`.toLowerCase();
   let sourceType: ResearchSourceType = 'other';
   if (/\.gov\b|\.gov\.|gov\.|government|ministry|parliament|who\.int|worldbank\.org|unesco\.org|unicef\.org/.test(text)) sourceType = 'government';
   else if (/data\.|statistics|statistical|census|dataset/.test(text)) sourceType = 'official_statistics';
@@ -316,8 +340,17 @@ export async function buildResearchArticle(
     draftCaveats.push(`Draft mode: only ${sources.length} source(s) with limited extractable text were available. Treat claims cautiously and re-run in detailed/strict mode when search extraction is healthier.`);
   }
   await options.onStage?.('evaluating', 40);
-  const evaluated = options.evaluateSources ? await evaluateResearchSources(ai, sources) : sources.map(classifySource);
-  const evidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n${source.content.slice(0, depth === 'comprehensive' ? 4200 : 3500)}`).join('\n\n');
+  const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources) : sources.map(classifySource);
+  // Rank by evaluator relevance/quality and drop clearly irrelevant sources:
+  // previously scores were computed then ignored, and the full head-truncated
+  // pack (~63k chars detailed) was sent in one call, which timed out / 413'd.
+  const qualityWeight = (q?: string) => q === 'high' ? 0.15 : q === 'moderate' ? 0.07 : 0;
+  const ranked = [...evaluatedAll].sort((a, b) => ((b.relevance ?? 0.5) + qualityWeight(b.quality) + (b.independent ? 0.03 : 0)) - ((a.relevance ?? 0.5) + qualityWeight(a.quality) + (a.independent ? 0.03 : 0)));
+  const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
+  const evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
+  const evidenceBudget = depth === 'comprehensive' ? 80_000 : 40_000;
+  const perSource = Math.max(1200, Math.min(depth === 'comprehensive' ? 4200 : 3500, Math.floor(evidenceBudget / Math.max(1, evaluated.length))));
+  const evidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n${source.content.slice(0, perSource)}`).join('\n\n');
   const allowed = new Set(evaluated.map((source) => source.id));
   await options.onStage?.('outlining', 50);
   await options.onStage?.('writing', 60);
@@ -336,13 +369,17 @@ export async function buildResearchArticle(
   }
   await options.onStage?.('verifying', 82);
   const draftClaims = draft.markdown.split(/\n\s*\n/).filter((p) => /\[S\d+\]/.test(p) && !/^\s*\[S\d+\]/.test(p)).map((text, index) => ({ index, text: text.slice(0, 1200), sourceIds: [...new Set([...text.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]))] }));
-  const verificationEvidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; evidence quality: ${source.quality}; independent: ${source.independent}\n${source.content.slice(0, 2600)}`).join('\n\n');
+  const auditPerSource = Math.max(1000, Math.min(2600, Math.floor((depth === 'comprehensive' ? 60_000 : 40_000) / Math.max(1, evaluated.length))));
+  const verificationEvidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; evidence quality: ${source.quality}; independent: ${source.independent}\n${source.content.slice(0, auditPerSource)}`).join('\n\n');
   const verifyRaw = await ai.complete(SYSTEM, `Independently audit this article against the supplied research pack. Find unsupported factual claims, misrepresented sources, contradictions, stale facts, missing context and overstatements. A citation is valid only if its source supports the adjacent claim. Do not approve automatically. You may reject an individual unsupported claim, qualify an overconfident claim, or request additional research when evidence is insufficient. For each claim, return short supportingEvidence excerpts copied exactly from the cited source content; do not invent or paraphrase excerpts. Return JSON only: {"approved":boolean,"issues":string[],"caveats":string[],"claimReviews":[{"claimIndex":number,"status":"verified"|"qualified"|"rejected"|"needs_research","note":string,"supportingEvidence":[{"sourceId":"S1","excerpt":string}]}]}. Every claimIndex must match the numbered claims below.\n\nARTICLE:\n${draft.markdown}\n\nNUMBERED CITED CLAIMS:\n${JSON.stringify(draftClaims)}\n\nSOURCES:\n${verificationEvidence}`, { maxTokens: depth === 'comprehensive' ? 5200 : depth === 'detailed' ? 3000 : 1800, validate: (out) => { const v = parseJson<{ approved?: unknown; issues?: unknown; caveats?: unknown; claimReviews?: unknown }>(out); return !!v && typeof v.approved === 'boolean' && Array.isArray(v.issues) && Array.isArray(v.caveats ?? []) && ((v.claimReviews === undefined && !options.strictVerification) || (Array.isArray(v.claimReviews) && v.claimReviews.every((r) => !!r && typeof r === 'object' && Number.isInteger((r as { claimIndex?: unknown }).claimIndex) && ['verified','qualified','rejected','needs_research'].includes(String((r as { status?: unknown }).status)) && typeof (r as { note?: unknown }).note === 'string' && (Array.isArray((r as { supportingEvidence?: unknown }).supportingEvidence) || ['rejected','needs_research'].includes(String((r as { status?: unknown }).status))) && ((r as { supportingEvidence?: unknown[] }).supportingEvidence ?? []).every((e) => !!e && typeof e === 'object' && typeof (e as { sourceId?: unknown }).sourceId === 'string' && draftClaims[(r as { claimIndex: number }).claimIndex]?.sourceIds.includes((e as { sourceId: string }).sourceId) && typeof (e as { excerpt?: unknown }).excerpt === 'string' && (e as { excerpt: string }).excerpt.length >= 20) && (!['verified','qualified'].includes(String((r as { status?: unknown }).status)) || ((r as { supportingEvidence?: unknown[] }).supportingEvidence ?? []).length > 0)))); } });
   const verify = parseJson<{ approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: Array<{ claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> }> }>(verifyRaw);
   if (!verify) {
     if (!isDraft) throw new Error('The evidence verifier returned an unreadable result. Please retry.');
     draftCaveats.push('Draft mode: evidence verifier returned an unreadable result; claims were not independently audited.');
   }
+  // Claim-local audit (qualified delivery): individual bad claims are removed
+  // or qualified with caveats instead of withholding the whole article. The
+  // article is withheld only when no cited claim has verifiable evidence.
   const requestedEvidence = (verify?.claimReviews ?? []).filter((r) => r.status === 'needs_research');
   if (requestedEvidence.length) {
     const round = options.evidenceRound ?? 0;
@@ -351,52 +388,40 @@ export async function buildResearchArticle(
       const expanded = [...new Set([...followups, ...brief.searchQueries])].slice(0, limits[depth].queries);
       return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief: { ...brief, searchQueries: expanded } });
     }
-    if (!isDraft) throw new Error(`The evidence check still needs additional research: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
-    draftCaveats.push(`Draft mode delivered despite open evidence gaps: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
+    draftCaveats.push(`Some claims still need additional research and were removed or qualified: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
   }
   if (verify && verify.approved !== true) {
-    if (!isDraft) throw new Error(`The article did not pass its evidence check. ${verify.issues?.slice(0, 3).join('; ') || 'Please retry with a narrower topic.'}`);
-    draftCaveats.push(`Draft mode: evidence check did not fully approve the article. ${(verify.issues ?? []).slice(0, 2).join('; ')}`);
+    draftCaveats.push(`The evidence check did not fully approve the article; unsupported claims were removed or qualified. ${(verify.issues ?? []).slice(0, 3).join('; ')}`);
   }
-  const reviews = new Map((verify?.claimReviews ?? []).map((r) => [r.claimIndex, r]));
-  if (options.strictVerification && !isDraft && (reviews.size !== draftClaims.length || draftClaims.some((claim) => !reviews.has(claim.index)))) throw new Error('The evidence verifier did not review every cited claim. Please retry.');
-  const needsResearch = [...reviews.values()].filter((r) => r.status === 'needs_research');
-  if (needsResearch.length) {
-    const round = options.evidenceRound ?? 0;
-    if (round < (depth === 'comprehensive' ? 2 : 1)) {
-      const followups = needsResearch.map((r) => r.note).filter(Boolean).slice(0, 4).map((note) => `${query} ${note} primary evidence`);
-      const expanded = [...new Set([...followups, ...brief.searchQueries])].slice(0, limits[depth].queries);
-      return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief: { ...brief, searchQueries: expanded } });
-    }
-    if (!isDraft) throw new Error(`The evidence check still needs additional research: ${needsResearch.slice(0, 2).map((r) => r.note).join('; ')}`);
-    draftCaveats.push(`Draft mode: remaining evidence gaps after research rounds: ${needsResearch.slice(0, 2).map((r) => r.note).join('; ')}`);
-  }
+  // Dedupe reviews (first wins); missing/duplicate/extra indices are caveats, not failures.
+  const reviews = new Map<number, NonNullable<typeof verify>['claimReviews'][number]>();
+  for (const review of verify?.claimReviews ?? []) if (!reviews.has(review.claimIndex)) reviews.set(review.claimIndex, review);
+  const missingReviews = draftClaims.filter((claim) => !reviews.has(claim.index));
+  if (missingReviews.length && verify) draftCaveats.push(`${missingReviews.length} cited claim(s) were not individually reviewed by the evidence verifier and are marked qualified.`);
   await options.onStage?.('delivering', 94);
   const withoutModelSources = draft.markdown.trim().replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim();
   let citedIndex = 0;
   const retainedBlocks: string[] = []; const claims: ResearchArticle['claims'] = [];
+  let excerptMismatchCaveated = false;
   for (const block of withoutModelSources.split(/\n\s*\n/)) {
     if (!/\[S\d+\]/.test(block) || /^\s*\[S\d+\]/.test(block)) { retainedBlocks.push(block); continue; }
     const review = reviews.get(citedIndex++);
-    if (review?.status === 'rejected') continue;
+    if (review?.status === 'rejected' || review?.status === 'needs_research') continue;
     retainedBlocks.push(block);
     const sourceIds = [...new Set([...block.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]))];
-    const supportingEvidence = (review?.supportingEvidence ?? []).filter((e) => sourceIds.includes(e.sourceId) && evaluated.some((source) => source.id === e.sourceId && e.excerpt.trim().length >= 20 && source.content.toLowerCase().includes(e.excerpt.trim().toLowerCase()))).map((e) => ({ sourceId: e.sourceId, excerpt: e.excerpt.slice(0, 500) }));
-    if (!supportingEvidence.length) {
-      const round = options.evidenceRound ?? 0;
-      if (round < (depth === 'comprehensive' ? 2 : 1)) {
-        const followup = `${query} ${block.replace(/\[S\d+\]/g, '').slice(0, 180)} exact supporting evidence primary source`;
-        const expanded = [...new Set([followup, ...brief.searchQueries])].slice(0, limits[depth].queries);
-        return buildResearchArticle(ai, query, searcher, { ...options, evidenceRound: round + 1, brief: { ...brief, searchQueries: expanded } });
-      }
-      if (!isDraft) throw new Error('A cited claim could not be connected to a verifiable source excerpt. The article was withheld rather than publishing an unsupported citation.');
-      draftCaveats.push('Draft mode: at least one cited claim lacked a verifiable source excerpt.');
-    }
-    claims.push({ text: block.replace(/^#{1,6}\s*/, '').slice(0, 1200), sourceIds, verificationStatus: review?.status === 'qualified' ? 'qualified' : 'verified', verificationNote: review?.status === 'qualified' ? review.note : undefined, supportingEvidence });
+    const supportingEvidence = (review?.supportingEvidence ?? []).filter((e) => sourceIds.includes(e.sourceId) && evaluated.some((source) => source.id === e.sourceId && excerptMatchesSource(e.excerpt, source.content))).map((e) => ({ sourceId: e.sourceId, excerpt: e.excerpt.slice(0, 500) }));
+    const verified = review?.status === 'verified' && supportingEvidence.length > 0;
+    if (!supportingEvidence.length && !excerptMismatchCaveated) { excerptMismatchCaveated = true; draftCaveats.push('At least one cited claim could not be connected to a verifiable source excerpt and is marked qualified.'); }
+    claims.push({
+      text: block.replace(/^#{1,6}\s*/, '').slice(0, 1200), sourceIds,
+      verificationStatus: verified ? 'verified' : 'qualified',
+      verificationNote: verified ? undefined : (review?.note || 'Claim was not independently verified against a source excerpt.'),
+      supportingEvidence,
+    });
   }
-  if (!claims.length) {
-    if (!isDraft) throw new Error('The evidence check rejected all cited factual claims. More research is needed before an article can be published.');
-    claims.push(...draftClaims.map((c) => ({ text: c.text, sourceIds: c.sourceIds, verificationStatus: 'qualified' as const, verificationNote: 'Draft mode: claim was not independently verified against source excerpts.', supportingEvidence: [] as Array<{ sourceId: string; excerpt: string }> })));
+  if (!claims.some((claim) => claim.supportingEvidence?.length)) {
+    if (!isDraft) throw new Error('The evidence check found no cited claim with verifiable supporting evidence. More research is needed before an article can be published.');
+    if (!claims.length) claims.push(...draftClaims.map((c) => ({ text: c.text, sourceIds: c.sourceIds, verificationStatus: 'qualified' as const, verificationNote: 'Draft mode: claim was not independently verified against source excerpts.', supportingEvidence: [] as Array<{ sourceId: string; excerpt: string }> })));
     draftCaveats.push('Draft mode: no claims passed independent verification; all claims are marked qualified/unverified.');
   }
   const reviewedBody = retainedBlocks.join('\n\n');
@@ -404,7 +429,7 @@ export async function buildResearchArticle(
   const markdown = `${reviewedBody}\n\n## Sources\n\n${sourceSection}`;
   return {
     title: draft.title.trim(), summary: String(draft.summary ?? '').trim(), markdown, outline: brief.sections, brief, sourceEvidence: evaluated.map((source) => ({ id: source.id, content: source.content })),
-    sources: evaluated.map((source) => ({ id: source.id, title: source.title, url: source.url, publishedDate: source.publishedDate, author: source.author ?? null, publisher: source.publisher ?? new URL(source.url).hostname.replace(/^www\./, ''), sourceType: source.sourceType ?? 'other', quality: source.quality ?? 'limited', relevance: source.relevance ?? 0.5, rationale: source.rationale ?? 'Included as supporting context.', excerpt: source.excerpt ?? source.content.slice(0, 520), independent: source.independent ?? true, duplicateOf: source.duplicateOf ?? null })),
+    sources: evaluated.map((source) => ({ id: source.id, title: source.title, url: source.url, publishedDate: source.publishedDate, author: source.author ?? null, publisher: source.publisher ?? safeHostname(source.url), sourceType: source.sourceType ?? 'other', quality: source.quality ?? 'limited', relevance: source.relevance ?? 0.5, rationale: source.rationale ?? 'Included as supporting context.', excerpt: source.excerpt ?? source.content.slice(0, 520), independent: source.independent ?? true, duplicateOf: source.duplicateOf ?? null })),
     claims, caveats: [...brief.assumptions, ...(draft.caveats ?? []), ...(verify?.caveats ?? []), ...(evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment:')) ? ['Automated source evaluation was unavailable for some sources. Their classifications are conservative metadata-only assessments; authority and independence should be checked before relying on them.'] : []), ...[...reviews.values()].filter((r) => r.status === 'qualified' && r.note).map((r) => `Qualified claim: ${r.note}`), ...draftCaveats].slice(0, 24), researchedAt: new Date().toISOString(),
   };
 }
@@ -428,7 +453,7 @@ export async function exploreResearchTopic(ai: AiProvider, topic: string): Promi
   const raw = await ai.complete(SYSTEM, `Help a curious reader map a topic, not write a finished article. Use the retrieved evidence for factual descriptions; mark suggestions as exploratory. Do not invent named researchers. Return JSON: {"overview":string,"questions":string[],"relatedTopics":string[],"perspectives":string[],"researchers":string[],"readingDirections":string[]}. Keep lists useful and concise. If evidence does not identify a researcher, return an empty list.\n\nTOPIC: ${clean}\n\nRETRIEVED MATERIAL:\n${pack}`, { maxTokens: 2200, validate: (out) => { const v = parseJson<Record<string, unknown>>(out); return !!v && typeof v.overview === 'string' && ['questions','relatedTopics','perspectives','researchers','readingDirections'].every((k) => Array.isArray(v[k])); } });
   const result = parseJson<Record<string, unknown>>(raw)!;
   const list = (key: string) => (result[key] as unknown[]).filter((v): v is string => typeof v === 'string').slice(0, 8);
-  return { topic: clean, overview: String(result.overview).slice(0, 1200), questions: list('questions'), relatedTopics: list('relatedTopics'), perspectives: list('perspectives'), researchers: list('researchers'), readingDirections: list('readingDirections'), sources: sources.slice(0, 8).map((s) => ({ title: s.title, url: s.url, publisher: s.publisher ?? new URL(s.url).hostname, excerpt: s.content.slice(0, 360) })) };
+  return { topic: clean, overview: String(result.overview).slice(0, 1200), questions: list('questions'), relatedTopics: list('relatedTopics'), perspectives: list('perspectives'), researchers: list('researchers'), readingDirections: list('readingDirections'), sources: sources.slice(0, 8).map((s) => ({ title: s.title, url: s.url, publisher: s.publisher ?? safeHostname(s.url), excerpt: s.content.slice(0, 360) })) };
 }
 
 export async function answerResearchFollowup(ai: AiProvider, article: ResearchArticle, question: string): Promise<{ answer: string; sourceIds: string[]; caveat: string }> {
@@ -486,7 +511,7 @@ export function researchDiagnostics(aiStats?: Array<Record<string, unknown>>) {
     },
     tips: [
       'Draft mode (mode=draft or depth=quick) softens evidence gates so a first article can still be delivered.',
-      'Strict mode (default for detailed/comprehensive) withholds the article when evidence verification fails.',
+      'Strict mode (default for detailed/comprehensive) delivers with caveats, removing or qualifying unsupported claims; it withholds only when no cited claim has verifiable evidence.',
       'Search order is Tavily → Firecrawl → Brave → SearXNG.',
       'Gemini is only included when the client sends X-AI-Gemini-Consent: yes.',
     ],

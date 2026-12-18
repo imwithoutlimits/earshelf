@@ -93,3 +93,17 @@ export async function consume(userId: string, plan: Plan, metric: Metric, amount
   if (!r?.is_allowed) throw new HttpError(429, 'limit_reached', `You have used ${daily ? "today's" : "this month's"} ${metric.replace(/_/g, ' ')} allowance on the ${plan} plan.`);
   return { used: r.total_used, limit };
 }
+
+/** Give back previously consumed units (e.g. a research job that terminally failed). Best-effort: never throws. */
+export async function refundUsage(userId: string, metric: Metric, amount: number, product: Product = 'earshelf'): Promise<boolean> {
+  if (!amount || amount <= 0) return false;
+  try {
+    const rows = await rest<Array<{ total_used: number }>>('rpc/refund_usage', {
+      method: 'POST', body: { p_user: userId, p_product: product, p_metric: metric, p_amount: amount, p_daily: DAILY_METRICS.has(metric) },
+    });
+    return Array.isArray(rows) && rows.length > 0;
+  } catch (e) {
+    console.error(JSON.stringify({ event: 'usage_refund_failed', metric, amount, error: e instanceof Error ? e.message.slice(0, 200) : 'unknown' }));
+    return false;
+  }
+}
