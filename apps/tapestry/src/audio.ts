@@ -136,22 +136,22 @@ class Player {
     const known = new Set(this.s.queue.map((item) => item.key));
     const additions = queue.filter((item) => !known.has(item.key));
     if (!additions.length) return;
+    const finished = !this.s.playing && !this.s.waiting && !this.resumeAdvance &&
+      this.s.progress >= 1 && this.s.index >= this.s.queue.length - 1;
+    const nextIndex = this.s.queue.length;
     this.set({ queue: [...this.s.queue, ...additions] });
-    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+    // A passage can finish while the rest of a Well is still loading. Start the first newly arrived passage rather than leaving playback stopped.
+    if (finished) {
+      this.set({ index: nextIndex, elapsed: 0, progress: 0, charPos: 0 });
+      this.start(0);
+    } else if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
-  /** Adds a whole Well to the end of the current listening session. If the old queue has finished, the new Well starts automatically. */
+  /** Adds a whole Well to the end of the current listening session. */
   enqueue(queue: QItem[]) {
     if (!queue.length) return;
     if (!this.s.queue.length) { this.play(queue); return; }
-    const finished = !this.s.playing && !this.s.waiting && !this.resumeAdvance &&
-      this.s.progress >= 1 && this.s.index >= this.s.queue.length - 1;
-    const before = this.s.queue.length;
     this.append(queue);
-    if (finished && this.s.queue.length > before) {
-      this.set({ index: before, elapsed: 0, progress: 0, charPos: 0 });
-      this.start(0);
-    }
   }
 
   // ---- starting a passage: the natural voice when chosen and possible, otherwise the phone's own ----
