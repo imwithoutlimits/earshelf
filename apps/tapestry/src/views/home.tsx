@@ -52,6 +52,16 @@ export function Home() {
   const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('reflect'); const [prompt, setPrompt] = useState('');
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
+  const savedWells = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []);
+  const [savedWellViews, setSavedWellViews] = useState<WellView[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(savedWells.map((saved) => wellView(saved.id))).then((views) => {
+      if (!cancelled) setSavedWellViews(views.filter((view): view is WellView => !!view && !view.starter));
+    });
+    return () => { cancelled = true; };
+  }, [savedWells]);
+
   const plan = usePlan(); const memos = useLiveQuery(() => db.memo.toArray(), [], []);
   useEffect(() => {
     let cancelled = false;
@@ -204,6 +214,18 @@ export function Home() {
           </div>
         );
       })()}
+      <section style={{ marginTop: 22 }} aria-label="Your playlists">
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <span className="b">Your playlists</span>
+          <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => nav.tab('wells')}>See all</button>
+        </div>
+        {savedWellViews.length === 0 && <p className="sm mut">Wells you save become your Scripture playlists. Find them in the Wells tab.</p>}
+        {savedWellViews.map((saved) => <button key={saved.id} className="item" onClick={() => nav.go({ t: 'well', id: saved.id })} style={{ width: '100%', textAlign: 'left' }}>
+          <span className="no" aria-hidden><Icon n="book" s={18} /></span>
+          <span className="grow" style={{ minWidth: 0 }}><span className="t" style={{ display: 'block' }}>{saved.name}</span><span className="sm mut">{saved.items.length} passages · {saved.minutes} min</span></span>
+          <Icon n="right" s={18} />
+        </button>)}
+      </section>
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
         <div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Pinned wells</div>
         {pins.length === 0 && <p className="sm mut">Pin a well in the Wells tab and it will be here, one tap away.</p>}
