@@ -107,6 +107,7 @@ function QueueRow({
         {it.status === 'unavailable' && doc ? (
           <button type="button" className="icon-btn small" onClick={onRetry} aria-label={`Try ${doc.title} again`}><RotateCcw size={16} /></button>
         ) : null}
+        <button type="button" className="icon-btn small" onClick={onRemove} aria-label={`Remove ${doc?.title ?? 'item'} from the queue`} title="Remove from queue"><Trash2 size={15} /></button>
       </div>
     </li>
   );
