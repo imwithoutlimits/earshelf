@@ -21,7 +21,6 @@ function useAfter(flag: boolean, ms: number): boolean {
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const p = usePlayer(); const it = p.queue[p.index]; const slow = useAfter(p.loading, 1200);
   const [readyPulse, setReadyPulse] = useState(false);
-  const [draggingQueueGroup, setDraggingQueueGroup] = useState<string | null>(null);
   useEffect(() => {
     if (!it || !p.playing || pulsedPassages.has(it.key)) return;
     if (pulsedPassages.size >= 256) pulsedPassages.clear();
@@ -71,6 +70,7 @@ function SleepSheet({ onClose, current }: { onClose: () => void; current: number
 export function PlayerView() {
   const tr = useTranslation(); const nav = useNav(); const p = usePlayer(); const it = p.queue[p.index];
   const [readyPulse, setReadyPulse] = useState(false);
+  const [draggingQueueGroup, setDraggingQueueGroup] = useState<string | null>(null);
   useEffect(() => {
     if (!it || !p.playing || pulsedPassages.has(it.key)) return;
     if (pulsedPassages.size >= 256) pulsedPassages.clear();
