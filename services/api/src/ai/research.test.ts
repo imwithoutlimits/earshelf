@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
+import { buildResearchArticle, buildSectionEvidencePack, rankResearchSources, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -8,7 +8,31 @@ const sources: ResearchSource[] = [
   { id: 'S2', title: 'Independent review', url: 'https://example.net/review', publishedDate: '2026-11-20', content: 'Independent context, methodological limitations and alternative interpretations.'.repeat(25) },
 ];
 function fakeAi(replies: string[]): AiProvider & { calls: number } {
-  const ai = { id: 'fake', model: 'fake-model', calls: 0, async complete() { return replies[ai.calls++] ?? ''; } };
+  const ai = { id: 'fake', model: 'fake-model', calls: 0, async complete(_system: string, user: string) {
+    const reply = replies[ai.calls++] ?? '';
+    if (!user.includes('NUMBERED CLAIM UNITS:')) return reply;
+    let parsed: { approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: Array<{ claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> }> };
+    let units: Array<{ index: number; kind: string; blockIndex?: number; text: string; sourceIds: string[] }>;
+    try {
+      parsed = JSON.parse(reply);
+      const raw = user.split('NUMBERED CLAIM UNITS:\\n')[1]?.split('\\n\\nSOURCES:')[0] ?? '[]';
+      units = JSON.parse(raw);
+    } catch { return reply; }
+    if (!Array.isArray(parsed.claimReviews)) return reply;
+    const citedBlocks = [...new Set(units.filter((unit) => unit.kind === 'article_block' && unit.sourceIds.length > 0).map((unit) => unit.blockIndex))];
+    const reviews = units.map((unit) => {
+      if (unit.kind === 'title' || unit.kind === 'summary' || /^#{1,6}\\s/.test(unit.text)) {
+        return { claimIndex: unit.index, status: 'verified' as const, note: 'NON_FACTUAL', supportingEvidence: [] };
+      }
+      if (!unit.sourceIds.length) {
+        return { claimIndex: unit.index, status: 'rejected' as const, note: 'This uncited factual unit has no supporting source in the fixture.', supportingEvidence: [] };
+      }
+      const ordinal = citedBlocks.indexOf(unit.blockIndex);
+      const original = parsed.claimReviews?.[ordinal] ?? parsed.claimReviews?.[0];
+      return original ? { ...original, claimIndex: unit.index } : { claimIndex: unit.index, status: 'rejected' as const, note: 'No matching fixture review.', supportingEvidence: [] };
+    });
+    return JSON.stringify({ ...parsed, claimReviews: reviews });
+  } };
   return ai;
 }
 
