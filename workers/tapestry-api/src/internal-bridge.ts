@@ -16,6 +16,8 @@ const dbValue = (v: unknown) => v !== null && typeof v === 'object' ? JSON.strin
 const decodeRow = (row: any) => { for (const key of Object.keys(row || {})) if (JSON_COLUMNS.has(key) && typeof row[key] === 'string') { try { row[key] = JSON.parse(row[key]); } catch {} } return row; };
 const ident = (s: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
 const SHARED_TABLES = new Set(['profiles','user_preferences','subscriptions','entitlements','usage_counters','usage_events','billing_events','trials','admins','admin_audit','admin_daily','admin_offers','admin_outreach','admin_settings','admin_user_seen']);
+// RPCs that read/write shared tables (usage_counters, trials) must route to SHARED_DB, like SHARED_TABLES db routes.
+const SHARED_RPCS = new Set(['consume_usage','consume_usage_daily','refund_usage','start_trial']);
 const enc = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function hmac(secret: string, value: string) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign','verify']);
@@ -228,7 +230,7 @@ export async function handleInternalBridge(request: Request, env: BridgeEnv, pro
   const productDb=(env as any)[product==='earshelf'?'EARSHELF_DB':'TAPESTRY_DB'] as D1Database|undefined;
   const rpcName=url.pathname.split('/').pop()||'';
   const table=url.pathname.split('/').filter(Boolean)[3]||'';
-  const db=(url.pathname.startsWith('/internal/v1/db/')&&SHARED_TABLES.has(table))||(url.pathname.startsWith('/internal/v1/rpc/')&&['consume_usage','consume_usage_daily'].includes(rpcName))?(env.SHARED_DB||productDb):productDb;
+  const db=(url.pathname.startsWith('/internal/v1/db/')&&SHARED_TABLES.has(table))||(url.pathname.startsWith('/internal/v1/rpc/')&&SHARED_RPCS.has(rpcName))?(env.SHARED_DB||productDb):productDb;
   if(!db||!env.MEDIA)return json({error:'bridge_misconfigured'},503);
   if(url.pathname.startsWith('/internal/v1/db/'))return dbRoute(request,db,url);
   if(url.pathname.startsWith('/internal/v1/rpc/'))return rpcRoute(request,db,rpcName,env);
