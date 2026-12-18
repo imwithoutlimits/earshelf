@@ -133,8 +133,10 @@ class Player {
   /** Extend a live queue after its first passage has started immediately from the user's tap. */
   append(queue: QItem[], expectedFirstKey?: string) {
     if (!queue.length || (expectedFirstKey && this.s.queue[0]?.key !== expectedFirstKey)) return;
-    const known = new Set(this.s.queue.map((item) => item.key));
-    const additions = queue.filter((item) => !known.has(item.key));
+    // The same passage may intentionally belong to two different Wells in one listening session.
+    const identity = (item: QItem) => `${item.wellId ?? ''}|${item.key}`;
+    const known = new Set(this.s.queue.map(identity));
+    const additions = queue.filter((item) => !known.has(identity(item)));
     if (!additions.length) return;
     const finished = !this.s.playing && !this.s.waiting && !this.resumeAdvance &&
       this.s.progress >= 1 && this.s.index >= this.s.queue.length - 1;
