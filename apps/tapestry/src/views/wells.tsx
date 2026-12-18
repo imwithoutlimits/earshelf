@@ -6,7 +6,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
 import { api, currentSession } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -86,8 +86,23 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
 export function WellDetail({ id }: { id: string }) {
   const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
   const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
+  const [dragging, setDragging] = useState<string | null>(null);
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
+  // Pointer-based drop works with both mouse and touch screens (including Android).
+  useEffect(() => {
+    if (!dragging) return;
+    const finish = (event: PointerEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-well-item]');
+      const targetId = target?.dataset.wellItem;
+      if (targetId && targetId !== dragging) void moveItemTo(id, dragging, targetId);
+      setDragging(null);
+    };
+    const cancel = () => setDragging(null);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', cancel, true);
+    return () => { window.removeEventListener('pointerup', finish, true); window.removeEventListener('pointercancel', cancel, true); };
+  }, [dragging, id]);
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
   const playing = pl.playing && pl.queue[0]?.wellId === id;
   return (
@@ -107,10 +122,15 @@ export function WellDetail({ id }: { id: string }) {
       {!w.starter && w.items.length === 0 && <div className="well-empty wells-rise-in" role="region" aria-label="Empty well"><WellIllustration /><h2>This well is quiet.</h2><p className="mut">Give it a first passage to return to. You can add one from Scripture search or choose a passage now.</p><button className="btn primary" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
       {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap “Save as my well” to make your own copy, where you can add, remove and reorder passages.</p>}
       <div style={{ marginTop: 16 }}>{w.items.map((it, i) => { const r = parseRefKey(it.key); return (
-        <div key={it.key} className="item" style={{ alignItems: 'flex-start', outline: pick && it.id && pick.has(it.id) ? '2px solid var(--acc)' : 'none' }}>
+        <div key={it.key} data-well-item={it.id} className="item" style={{ alignItems: 'flex-start', outline: pick && it.id && pick.has(it.id) ? '2px solid var(--acc)' : dragging === it.id ? '2px dashed var(--acc)' : 'none', opacity: dragging === it.id ? 0.65 : 1 }}>
           {pick && it.id && <input type="checkbox" aria-label={`Select ${r ? formatReference(r) : it.key}`} checked={pick.has(it.id)} onChange={() => setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; })} style={{ width: 22, height: 22, marginTop: 2 }} />}
           <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', gap: 14 }} onClick={(e) => { if (pick && it.id) setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; }); else { const title = e.currentTarget.querySelector('.t') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('passage-title', it.key); nav.go({ t: 'passage', key: it.key, wellId: id }); } }}><span className="no" style={{ fontWeight: 700, color: 'var(--mut)', width: 28 }}>{String(i + 1).padStart(2, '0')}</span><span><span className="t">{r ? formatReference(r) : it.key}</span>{it.link && <span className="sm tx" style={{ display: 'block' }}>{LINK_LABEL[it.link as keyof typeof LINK_LABEL]}</span>}{it.note && <span className="sm mut" style={{ display: 'block' }}>{it.note}</span>}</span></button>
-          {!w.starter && it.id && !pick && <span className="row" style={{ gap: 0 }}><button className="icon-btn plain" aria-label="Move up" disabled={i === 0} onClick={() => void moveItem(id, it.id!, -1)}><Icon n="up" s={20} /></button><button className="icon-btn plain" aria-label="Move down" disabled={i === w.items.length - 1} onClick={() => void moveItem(id, it.id!, 1)}><Icon n="down" s={20} /></button><button className="icon-btn plain" aria-label={`Remove ${r ? formatReference(r) : ''}`} onClick={() => void removeItem(it.id!)}><Icon n="x" s={20} /></button></span>}
+          {!w.starter && it.id && !pick && <span className="row" style={{ gap: 0 }}>
+            <button className="icon-btn plain" aria-label={`Drag to reposition ${r ? formatReference(r) : it.key}`} title="Drag to reposition" onPointerDown={(event) => { if (event.button !== 0) return; event.preventDefault(); setDragging(it.id!); }} style={{ touchAction: 'none', cursor: 'grab', opacity: dragging === it.id ? 1 : 0.65 }}><Icon n="grip-vertical" s={20} /></button>
+            <button className="icon-btn plain" aria-label="Move up" disabled={i === 0} onClick={() => void moveItem(id, it.id!, -1)}><Icon n="up" s={20} /></button>
+            <button className="icon-btn plain" aria-label="Move down" disabled={i === w.items.length - 1} onClick={() => void moveItem(id, it.id!, 1)}><Icon n="down" s={20} /></button>
+            <button className="icon-btn plain" aria-label={`Delete ${r ? formatReference(r) : 'passage'} from this well`} title="Remove passage from this Well" onClick={() => { if (confirm(`Remove ${r ? formatReference(r) : it.key} from “${w.name}”?`)) void removeItem(it.id!); }}><Icon n="trash" s={20} /></button>
+          </span>}
         </div>); })}</div>
       {add && <AddPassageSheet wellId={id} wellName={w.name} have={w.items.map((i) => i.key)} onClose={() => setAdd(false)} />}
       {guide && <GuideSheet well={w} onClose={() => setGuide(false)} />}
