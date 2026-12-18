@@ -59,7 +59,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return;
-          if (/[\\/]node_modules[\\/](react|react-dom)[\\/]/.test(id)) return 'react';
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
           if (/[\\/]node_modules[\\/](dexie|dexie-react-hooks)[\\/]/.test(id)) return 'dexie';
           if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'icons';
           if (/[\\/]node_modules[\\/](pdfjs-dist|tesseract.js|mammoth|jszip)[\\/]/.test(id)) return 'importers';
