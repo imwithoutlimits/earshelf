@@ -71,7 +71,7 @@ test('starter wells: 17, every reference real, ordered, no duplicates inside a w
   }
   const healing = STARTER_WELLS.find((w) => w.id === 'healing-and-comfort')!;
   assert.match(healing.intro, /do not replace medical care/);
-  for (const k of ['JER.29.11', 'PHP.4.19', 'PHP.1.6', 'EST.4.14', 'EXO.4.11-12']) { const it = STARTER_WELLS.flatMap((w) => w.items).find((i) => i.ref === k); assert.ok(it?.note, `${k} needs a context note`); }
+  for (const k of ['JER.29.11', 'PHP.4.19', 'PHP.1.6', 'EST.4.1-17', 'EXO.4.11-12']) { const it = STARTER_WELLS.flatMap((w) => w.items).find((i) => i.ref === k); assert.ok(it?.note, `${k} needs a context note`); }
 });
 test('eBible book codes that differ from USFM are recognised, and unknown codes are listed', () => {
   const lines = ['SOL 1:1 The Song of songs', 'PHI 1:1 Paul', 'JAM 1:1 James', '1JO 1:1 That which', '2JO 1:1 The elder', '3JO 1:1 The elder', 'TOB 1:1 Apocrypha line', 'WIS 1:1 Apocrypha line'].join('\n');
@@ -93,6 +93,6 @@ test('verse text is cleaned of Strong\'s tags and extra spaces', () => {
 test('validateStarter flags passages that run past the end of a chapter', () => {
   assert.equal(validateStarter(() => 200).length, 0);
   const bad = validateStarter((b, c) => (b === 50 && c === 4 ? 5 : 200)); // Philippians 4 pretend-short
-  assert.ok(bad.some((x) => x.includes('PHP.4.13')) && bad.some((x) => /chapter has 5 verses/.test(x)));
+  assert.ok(bad.some((x) => x.includes('PHP.4.11-13')) && bad.some((x) => /chapter has 5 verses/.test(x)));
   assert.ok(validateStarter(() => undefined).length > 100);
 });
