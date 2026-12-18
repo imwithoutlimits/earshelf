@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, buildResearchEvidencePack, dedupeResearchSources, rankResearchSources, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
+import { buildResearchArticle, buildResearchEvidencePack, buildSectionEvidencePack, dedupeResearchSources, rankResearchSources, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 import { RESEARCH_GOLDEN_TOPICS, RESEARCH_EVALUATION_DIMENSIONS } from './research-evaluation.ts';
 
@@ -198,7 +198,7 @@ test('strict research audit reviews uncited factual blocks and attaches only ver
         workingTitle: 'Evidence review', audience: 'Casual reader', thesis: 'Evidence-led review', scope: '', freshness: '',
         searchQueries: ['study outcome evidence'], sections: [{ heading: 'Findings', purpose: 'Assess the reported outcome' }], assumptions: [],
       });
-      if (user.includes('Write the finished research article')) return JSON.stringify({
+      if (user.includes('Write one self-contained section of a larger evidence-led research article')) return JSON.stringify({
         title: 'Evidence review', summary: 'A short evidence-led summary.', markdown: '# Evidence review\n\n' + factual.trim() + '\n\n## Findings\n\n' + cited, caveats: [],
       });
       if (user.includes('Independently audit EVERY supplied content unit')) {
@@ -220,6 +220,42 @@ test('strict research audit reviews uncited factual blocks and attaches only ver
   assert.equal(out.claims.length, 10);
   assert.ok(out.claims.every((claim) => claim.sourceIds.includes('S1') && claim.supportingEvidence?.length));
   assert.doesNotMatch(firstFactualBlock, /Sources/);
+});
+
+
+
+test('section evidence packs stay bounded and writing makes one focused call per outline section', async () => {
+  const brief = { workingTitle: 'Evidence review', audience: 'General reader', thesis: 'Understand outcomes', scope: '', freshness: '', searchQueries: [], sections: [
+    { heading: 'Measured outcomes', purpose: 'Assess measured outcomes and reported effects' },
+    { heading: 'Limitations', purpose: 'Assess limitations, caveats and uncertainty' },
+    { heading: 'Conclusion', purpose: 'Synthesize the findings and remaining questions' },
+  ], assumptions: [] };
+  const pack = buildSectionEvidencePack(sources, 'Explain the research findings', brief.sections[0]);
+  assert.ok(pack.length > 0);
+  assert.ok(pack.length <= 16_000);
+  assert.match(pack, /\\[S1\\]|\\[S2\\]/);
+  const writerCalls: string[] = [];
+  const writer: AiProvider = { id: 'writer-fixture', model: 'fixture', async complete(_system, user) {
+    writerCalls.push(user);
+    const heading = /exact section heading "## ([^"]+)"/.exec(user)?.[1] ?? 'Section';
+    const index = writerCalls.length;
+    return JSON.stringify({
+      title: index === 1 ? 'Evidence review' : '',
+      summary: index === 1 ? 'A concise evidence-led summary.' : '',
+      markdown: `## ${heading}\\n\\nThe available evidence describes the ${heading.toLowerCase()} and its limitations. [S1] ${'Further analysis considers the reported evidence and uncertainty. '.repeat(3)}`,
+      caveats: [],
+    });
+  } };
+  const auditor: AiProvider = { id: 'auditor-fixture', model: 'fixture', async complete() { return JSON.stringify({ approved: true, issues: [], caveats: [] }); } };
+  const out = await buildResearchArticle(writer, 'Explain the research findings', async () => sources, {
+    brief, mode: 'draft', providers: { writer, auditor },
+  });
+  assert.equal(writerCalls.length, brief.sections.length);
+  assert.ok(writerCalls.every((call) => call.length < 22_000));
+  assert.match(out.markdown, /## Measured outcomes/);
+  assert.match(out.markdown, /## Limitations/);
+  assert.match(out.markdown, /## Conclusion/);
+  assert.equal(out.title, 'Evidence review');
 });
 
 test('golden research benchmark covers varied evidence challenges and a complete quality rubric', () => {
