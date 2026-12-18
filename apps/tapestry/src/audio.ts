@@ -82,7 +82,7 @@ export function unlockAudio() {
 }
 
 interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url: string; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -238,7 +238,7 @@ class Player {
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         const ps = await loadPassage(it.key, trId).catch(() => null);
         const offsets = ps && ps.text === it.text ? verseOffsets(ps.verses) : null;
-        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
+        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
@@ -257,23 +257,26 @@ class Player {
     let p = n.parts.get(i);
     if (!p) {
       const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
-      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then(async (part) => {
-        // A narration URL is not a prefetched audio file. Resolve and cache its bytes
-        // before the promise is considered ready, so lookahead can hand playback a
-        // local object URL rather than making the next passage wait for a second fetch.
-        try {
-          const res = await fetch(part.url);
-          if (res.ok) {
-            const url = URL.createObjectURL(await res.blob());
-            (n.blobUrls ??= []).push(url);
-            part.url = url;
+      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then((part) => {
+        // Start downloading the actual audio bytes as soon as narration metadata
+        // arrives, but don't hold up the first spoken chunk. Lookahead awaits this
+        // separate promise for the next passage so it is truly ready before handoff.
+        const ready = (async () => {
+          try {
+            const res = await fetch(part.url);
+            if (res.ok) {
+              const url = URL.createObjectURL(await res.blob());
+              (n.blobUrls ??= []).push(url);
+              part.url = url;
+            }
+          } catch {
+            // Keep the signed URL as a fallback if the byte-cache request fails.
           }
-        } catch {
-          // Keep the signed URL as a fallback if the byte-cache request fails.
-        }
+        })();
+        n.audioReady.set(i, ready);
         return part;
       });
-      n.parts.set(i, p); p.catch(() => n.parts.delete(i));
+      n.parts.set(i, p); p.catch(() => { n.parts.delete(i); n.audioReady.delete(i); });
     }
     return p;
   }
@@ -288,7 +291,7 @@ class Player {
     this.ahead = this.ahead.then(async () => {
       for (const it of upcoming) {
         if (my !== this.token || !this.s.playing) return;
-        try { const n = await this.prepare(it); if (my === this.token) await this.fetchPart(n, 0); } catch { return; } // the real start will report any problem
+        try { const n = await this.prepare(it); if (my === this.token) { await this.fetchPart(n, 0); await n.audioReady.get(0); } } catch { return; } // the real start will report any problem
       }
     });
   }
