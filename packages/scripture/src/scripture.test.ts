@@ -45,6 +45,7 @@ test('feelings map to the right starter wells without AI', () => {
   assert.equal(wellsForText('Scriptures for when I feel worried')[0].wellId, 'peace-when-worried');
   assert.equal(wellsForText("I can't sleep tonight")[0].wellId, 'evening-reflection');
   assert.equal(wellsForText('my dad passed away')[0].wellId, 'grief-and-comfort');
+  assert.equal(wellsForText('I need revelation, knowledge and understanding')[0].wellId, 'revelation-and-knowledge');
   assert.deepEqual(wellsForText('zzz qqq'), []);
 });
 test('starter wells: 17, every reference real, ordered, no duplicates inside a well, sensitive items carry notes', () => {
