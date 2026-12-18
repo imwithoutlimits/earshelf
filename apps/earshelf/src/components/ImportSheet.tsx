@@ -9,7 +9,7 @@ import { saveImport, type Imported } from '../pipeline';
 import { MODE_LABELS, useHasFeature, usePlan, useSetting } from '../hooks';
 import { CleanupPanel } from './CleanupPanel';
 import { Sheet } from './Sheet';
-import { ocrUsed } from '../importers/ocr';
+import { ocrUsed } from '../importers/ocrUsage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Select } from '@wells/ui';
 type Tab = 'file' | 'paste' | 'link';
