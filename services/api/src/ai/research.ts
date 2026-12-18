@@ -268,7 +268,7 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
     return baseline.map((source) => {
       const row = byId.get(source.id);
       if (!row) return source;
-      const host = new URL(source.url).hostname.toLowerCase();
+      const host = safeHostname(source.url).toLowerCase();
       const verifiedDate = source.publishedDate && !Number.isNaN(Date.parse(source.publishedDate)) && Date.parse(source.publishedDate) <= Date.now() + 86_400_000 ? new Date(source.publishedDate).toISOString().slice(0, 10) : null;
       const journalSignals = /peer[- ]reviewed|journal article|published in|volume \d+|doi:10\./i.test(source.title + ' ' + source.content.slice(0, 1800)) && /pubmed|ncbi|nature\.com|sciencedirect|springer|wiley|tandfonline|journals\.|frontiersin|plos\.org/i.test(host);
       const officialSignals = /\.gov(?:\.|$)|\.gov\.|\.go\.|who\.int|worldbank\.org|unesco\.org|unicef\.org|oecd\.org/i.test(host);
@@ -322,7 +322,7 @@ export function rankResearchSources(sources: ResearchSource[]): ResearchSource[]
   const deferred: ResearchSource[] = [];
   const domains = new Map<string, number>();
   for (const source of sorted) {
-    const domain = new URL(source.url).hostname.toLowerCase().replace(/^www\./, '');
+    const domain = safeHostname(source.url).toLowerCase().replace(/^www\./, '');
     const count = domains.get(domain) ?? 0;
     if (count >= 3 && selected.length < Math.min(12, sorted.length)) deferred.push(source);
     else { selected.push(source); domains.set(domain, count + 1); }
@@ -398,7 +398,8 @@ type ResearchAuditReview = { claimIndex: number; status: 'verified' | 'qualified
 function validateResearchAuditOutput(out: string, claims: Array<{ index: number }>, allowed: Set<string>, strict: boolean): boolean {
   const value = parseJson<{ approved?: unknown; issues?: unknown; caveats?: unknown; claimReviews?: unknown }>(out);
   if (!value || typeof value.approved !== 'boolean' || !Array.isArray(value.issues) || !Array.isArray(value.caveats ?? [])) return false;
-  if (!Array.isArray(value.claimReviews)) return !strict;
+  if (value.claimReviews === undefined || value.claimReviews === null) return !strict;
+  if (!Array.isArray(value.claimReviews)) return false;
   // In claim-local mode, malformed or omitted individual reviews are handled as
   // qualified units downstream; one bad review must not invalidate all others.
   if (!strict) return true;
