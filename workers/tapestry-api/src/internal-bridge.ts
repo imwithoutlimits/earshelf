@@ -169,19 +169,29 @@ async function rpcRoute(request: Request, db: D1Database, name: string, env: Bri
     }
     // Idempotent refund: ledger row per refund_key, claimed by a per-call token in
     // one D1 batch (transactional), so replaying a failed refund never double-credits.
-    // Canonical schema: d1/*-complete.sql + d1/migrations/0004_usage_refunds.sql (SHARED_DB). Runtime CREATE kept only as a fallback so refunds survive code deploying before the migration runs.
-    await db.prepare(`CREATE TABLE IF NOT EXISTS usage_refunds(refund_key TEXT PRIMARY KEY,user_id TEXT,product TEXT,metric TEXT,amount REAL,period_start TEXT,applied INTEGER NOT NULL DEFAULT 0,claim_token TEXT,created_at TEXT)`).run();
-    const token=crypto.randomUUID();
-    const results=await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO usage_refunds(refund_key,user_id,product,metric,amount,period_start,applied,claim_token,created_at) VALUES(?,?,?,?,?,?,0,?,?)`).bind(refundKey,p.p_user,p.p_product,p.p_metric,amount,start,token,now),
-      db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? AND EXISTS(SELECT 1 FROM usage_refunds WHERE refund_key=? AND claim_token=? AND applied=0) RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start,refundKey,token),
-      db.prepare(`UPDATE usage_refunds SET applied=1 WHERE refund_key=? AND claim_token=?`).bind(refundKey,token),
-    ]);
-    const row=(results[1]?.results||[])[0] as {used:number}|undefined;
-    if(row)return json([{total_used:Number(row.used)}]);
-    // Already refunded (or no counter row for that period): report current total, no double credit.
-    const current=await db.prepare('SELECT used FROM usage_counters WHERE user_id=? AND product=? AND metric=? AND period_start=?').bind(p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
-    return json(current?[{total_used:Number(current.used)}]:[]);
+    // Provisioning is canonical schema (d1/*-complete.sql) + d1/migrations/0004_usage_refunds.sql
+    // applied to SHARED_DB before/with bridge deploy; normal refunds issue no DDL.
+    const keyedRefund=async()=>{
+      const token=crypto.randomUUID();
+      const results=await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO usage_refunds(refund_key,user_id,product,metric,amount,period_start,applied,claim_token,created_at) VALUES(?,?,?,?,?,?,0,?,?)`).bind(refundKey,p.p_user,p.p_product,p.p_metric,amount,start,token,now),
+        db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? AND EXISTS(SELECT 1 FROM usage_refunds WHERE refund_key=? AND claim_token=? AND applied=0) RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start,refundKey,token),
+        db.prepare(`UPDATE usage_refunds SET applied=1 WHERE refund_key=? AND claim_token=?`).bind(refundKey,token),
+      ]);
+      const row=(results[1]?.results||[])[0] as {used:number}|undefined;
+      if(row)return json([{total_used:Number(row.used)}]);
+      // Already refunded (or no counter row for that period): report current total, no double credit.
+      const current=await db.prepare('SELECT used FROM usage_counters WHERE user_id=? AND product=? AND metric=? AND period_start=?').bind(p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
+      return json(current?[{total_used:Number(current.used)}]:[]);
+    };
+    try{return await keyedRefund();}
+    catch(error){
+      // Exceptional fallback only: bridge deployed before migration 0004 reached
+      // SHARED_DB. Create the ledger once and retry the (transactional) refund once.
+      if(!/no such table:?\s*usage_refunds/i.test(String((error as Error)?.message||error)))throw error;
+      await db.prepare(`CREATE TABLE IF NOT EXISTS usage_refunds(refund_key TEXT PRIMARY KEY,user_id TEXT,product TEXT,metric TEXT,amount REAL,period_start TEXT,applied INTEGER NOT NULL DEFAULT 0,claim_token TEXT,created_at TEXT)`).run();
+      return keyedRefund();
+    }
   }
   if(name==='record_learning_day'){
     if(p.p_product!=='earshelf')return json({error:'unsupported_product'},400);
