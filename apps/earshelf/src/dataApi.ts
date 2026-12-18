@@ -41,13 +41,11 @@ export const dataApiPost = <T = any>(path: string, body?: unknown, init: Request
 export const dataApiPut = <T = any>(path: string, body?: unknown, init: RequestInit = {}) => dataFetch<T>(path, {
   ...init, method: 'PUT', body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
 });
-export const dataApiUpload = (path: string, file: Blob | File) => {
-  // Earshelf's R2 upload route streams the raw request body; do not wrap it in multipart FormData.
-  return dataFetch<unknown>(path, {
-    method: 'POST',
-    headers: { 'Content-Type': file.type || 'application/octet-stream' },
-    body: file,
-  });
+export const dataApiUpload = (path: string, file: Blob | File, contentEncoding?: 'gzip') => {
+  // R2 upload streams the raw body; do not wrap it in multipart FormData.
+  const headers: Record<string, string> = { 'Content-Type': file.type || 'application/octet-stream' };
+  if (contentEncoding) headers['Content-Encoding'] = contentEncoding;
+  return dataFetch<unknown>(path, { method: 'POST', headers, body: file });
 };
 export async function dataApiDownload(path: string): Promise<Blob> {
   const headers = new Headers({ 'X-App-Source': 'earshelf' });
