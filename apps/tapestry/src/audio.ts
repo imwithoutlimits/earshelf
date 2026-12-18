@@ -140,6 +140,20 @@ class Player {
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
+  /** Adds a whole Well to the end of the current listening session. If the old queue has finished, the new Well starts automatically. */
+  enqueue(queue: QItem[]) {
+    if (!queue.length) return;
+    if (!this.s.queue.length) { this.play(queue); return; }
+    const finished = !this.s.playing && !this.s.waiting && !this.resumeAdvance &&
+      this.s.progress >= 1 && this.s.index >= this.s.queue.length - 1;
+    const before = this.s.queue.length;
+    this.append(queue);
+    if (finished && this.s.queue.length > before) {
+      this.set({ index: before, elapsed: 0, progress: 0, charPos: 0 });
+      this.start(0);
+    }
+  }
+
   // ---- starting a passage: the natural voice when chosen and possible, otherwise the phone's own ----
   private start(fromChar: number) {
     const it = this.item; if (!it) return; const my = ++this.token; this.startChar = fromChar; this.resumeAdvance = false;
