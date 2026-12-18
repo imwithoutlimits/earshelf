@@ -169,6 +169,7 @@ async function rpcRoute(request: Request, db: D1Database, name: string, env: Bri
     }
     // Idempotent refund: ledger row per refund_key, claimed by a per-call token in
     // one D1 batch (transactional), so replaying a failed refund never double-credits.
+    // Canonical schema: d1/*-complete.sql + d1/migrations/0004_usage_refunds.sql (SHARED_DB). Runtime CREATE kept only as a fallback so refunds survive code deploying before the migration runs.
     await db.prepare(`CREATE TABLE IF NOT EXISTS usage_refunds(refund_key TEXT PRIMARY KEY,user_id TEXT,product TEXT,metric TEXT,amount REAL,period_start TEXT,applied INTEGER NOT NULL DEFAULT 0,claim_token TEXT,created_at TEXT)`).run();
     const token=crypto.randomUUID();
     const results=await db.batch([

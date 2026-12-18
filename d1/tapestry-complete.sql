@@ -704,6 +704,18 @@ CREATE TABLE "usage_counters" (
   primary key (user_id, product, metric, period_start)
 );
 
+CREATE TABLE "usage_refunds" (
+  refund_key TEXT primary key,
+  user_id TEXT,
+  product TEXT,
+  metric TEXT,
+  amount REAL,
+  period_start TEXT,
+  applied INTEGER not null default 0,
+  claim_token TEXT,
+  created_at TEXT
+);
+
 CREATE TABLE "usage_events" (
   id INTEGER  primary key,
   user_id TEXT not null,

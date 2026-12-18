@@ -80,3 +80,12 @@ test('replayed keyed refund does not decrement again', async () => {
   assert.equal(res?.status, 200);
   assert.deepEqual(await res?.json(), [{ total_used: 3 }]);
 });
+
+test('usage_refunds is in canonical D1 schemas and migration 0004', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const path of ['d1/earshelf-complete.sql', 'd1/tapestry-complete.sql', 'd1/migrations/0004_usage_refunds.sql']) {
+    const sql = await readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    assert.match(sql, /CREATE TABLE (IF NOT EXISTS )?"?usage_refunds"?/, `${path} defines usage_refunds`);
+    assert.match(sql, /refund_key TEXT (primary key|PRIMARY KEY)/i, `${path} keys ledger by refund_key`);
+  }
+});

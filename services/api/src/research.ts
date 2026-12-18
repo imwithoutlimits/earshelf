@@ -5,6 +5,7 @@ import { getAiProvider } from './ai/provider.ts';
 import { isRetryableProviderError } from './ai/rotation.ts';
 import { refundUsage, usagePeriodStart } from './entitlements.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
+import { queueResearchUpdate, isActiveJobConflict, activeJobConflict } from './research-update.ts';
 
 export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
 interface ResearchProjectRow { id: string; document_id?: string | null; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
@@ -22,10 +23,10 @@ const stampedUnits = (instructions: string | null | undefined) => { const m = /\
 const stampedPeriod = (instructions: string | null | undefined, fallbackAt?: string) => { const m = /\[research-units:\d+@(\d{4}-\d{2}-\d{2})\]/.exec(instructions ?? ''); if (m) return m[1]; const at = fallbackAt ? new Date(fallbackAt) : new Date(); return usagePeriodStart('ai_requests', Number.isNaN(at.getTime()) ? new Date() : at); };
 const withUnitsStamp = (instructions: string, units?: number) => units && units > 0 ? `[research-units:${units}@${usagePeriodStart('ai_requests')}]\n${instructions.replace(/\[research-units:\d+(?:@\d{4}-\d{2}-\d{2})?\]\s*/g, '')}`.trim() : instructions;
 // The DB enforces one active job per project (unique partial index
-// research_jobs_one_active_per_project in canonical D1 + PG 0057 + prod). Map its
-// violation to the same conflict the pre-checks raise, instead of leaking a raw DB error.
-export const isActiveJobConflict = (error: unknown) => /research_jobs_one_active_per_project|unique constraint failed: research_jobs\.project_id|duplicate key.*research_jobs/i.test(error instanceof Error ? error.message : String(error ?? ''));
-const activeJobConflict = () => new Error('research_update_conflict: This research project is already running. Wait for it to finish before retrying.');
+// research_jobs_one_active_per_project in canonical D1 + PG 0057 + prod).
+// isActiveJobConflict/activeJobConflict live in research-update.ts with the
+// CAS queueing logic; re-exported for existing callers/tests.
+export { isActiveJobConflict };
 const safeDomain = (raw: string) => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 const workerId = randomUUID();
 
@@ -70,10 +71,12 @@ export async function updateResearchProject(userId: string, projectId: string, u
   const mergedInstructions = [`Research update requested ${new Date().toISOString()}: ${updateInstructions.trim().slice(0, 1200)}. Preserve established findings where still valid, prioritise changes since the previous research date, and explicitly identify what changed.`, `Previous revision summary: ${project.article.summary}. Previous revision number: ${project.active_revision}.`, project.instructions].filter(Boolean).join('\n\n').slice(0, 2400);
   const stampedMerged = withUnitsStamp(mergedInstructions, units);
   const jobId = randomUUID();
-  await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { instructions: stampedMerged, brief: null, status: 'queued', stage: 'queued', progress: 0, error: null }, prefer: 'return=minimal' });
-  try { await rest('research_jobs', { method: 'POST', body: { id: jobId, project_id: projectId, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null }, prefer: 'return=minimal' }); }
-  catch (error) { if (isActiveJobConflict(error)) throw activeJobConflict(); await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: project.status, stage: project.stage, progress: project.progress, brief: project.brief, instructions: project.instructions, error: project.error }, prefer: 'return=minimal' }).catch(() => {}); throw error; }
-  return { projectId, jobId };
+  // CAS patch + conditional restore on job-insert failure: a concurrent update
+  // losing the one-active-job race must not leave the project stuck queued.
+  return queueResearchUpdate(rest, {
+    userId, project, stampedInstructions: stampedMerged,
+    jobBody: { id: jobId, project_id: projectId, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null },
+  });
 }
 
 export async function getResearchJob(userId: string, id: string) {
