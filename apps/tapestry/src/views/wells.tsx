@@ -6,7 +6,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
 import { api, currentSession } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItem, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -114,7 +114,7 @@ export function WellDetail({ id }: { id: string }) {
         nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
         return;
       }
-      player.setMode({ silence: true });
+      player.setMode({ silence: false });
       player.play([{
         key: first.key, title: first.title, text: first.text,
         wellId: w.id, wellName: w.name, index: 0,

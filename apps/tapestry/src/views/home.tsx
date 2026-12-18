@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db, getSetting, setSetting } from '../db';
-import { wellView, loadPassage, lastListenedWellId, verseOfWell, type WellView, type Passage } from '../data';
+import { wellView, loadPassage, lastListenedWellId, verseOfWell, deleteWell, type WellView, type Passage } from '../data';
 import { usePinned } from '../pins';
 import { useJourneys, useVisibleJourneys } from '../journeys';
 import { useDueReminder } from '../reminders';
@@ -49,9 +49,63 @@ export function Home() {
   const [one, setOne] = useState<{ key: string; text: string; label: string } | null>(null);
   const { pinned } = usePinned(); const [pins, setPins] = useState<WellView[]>([]);
   const journeys = useVisibleJourneys(); const jstate = useJourneys(); const reminder = useDueReminder();
-  const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('reflect'); const [prompt, setPrompt] = useState('');
+  const [after, setAfter] = useState<'scripture' | 'reflect' | 'journal'>('scripture'); const [prompt, setPrompt] = useState('');
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
+  const savedWells = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []);
+  const [savedWellViews, setSavedWellViews] = useState<WellView[]>([]);
+  const [savedWellOrder, setSavedWellOrder] = useState<string[]>([]);
+  const [draggingSavedWell, setDraggingSavedWell] = useState<string | null>(null);
+  const [dragOverSavedWell, setDragOverSavedWell] = useState<string | null>(null);
+  const [revealedDeleteWell, setRevealedDeleteWell] = useState<string | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggered = useRef(false);
+  useEffect(() => { void getSetting<string[]>('playlistOrder', []).then(setSavedWellOrder); }, []);
+  useEffect(() => () => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }, []);
+  const orderedSavedWellViews = [...savedWellViews].sort((a, b) => {
+    const ai = savedWellOrder.indexOf(a.id), bi = savedWellOrder.indexOf(b.id);
+    return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+  });
+  useEffect(() => {
+    if (!draggingSavedWell) return;
+    const move = (event: PointerEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-home-well]');
+      setDragOverSavedWell(target?.dataset.homeWell ?? null);
+    };
+    const finish = (event: PointerEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-home-well]');
+      const targetId = target?.dataset.homeWell;
+      if (targetId && targetId !== draggingSavedWell) {
+        const ids = orderedSavedWellViews.map((view) => view.id);
+        const from = ids.indexOf(draggingSavedWell), to = ids.indexOf(targetId);
+        if (from >= 0 && to >= 0) {
+          const [moved] = ids.splice(from, 1);
+          ids.splice(to, 0, moved);
+          setSavedWellOrder(ids);
+          void setSetting('playlistOrder', ids);
+        }
+      }
+      setDraggingSavedWell(null); setDragOverSavedWell(null);
+    };
+    const cancel = () => { setDraggingSavedWell(null); setDragOverSavedWell(null); };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', cancel, true);
+    return () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', cancel, true);
+    };
+  }, [draggingSavedWell, orderedSavedWellViews.map((view) => view.id).join('|')]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(savedWells.map((saved) => wellView(saved.id))).then((views) => {
+      if (!cancelled) setSavedWellViews(views.filter((view): view is WellView => !!view && !view.starter));
+    });
+    return () => { cancelled = true; };
+  }, [savedWells]);
+
   const plan = usePlan(); const memos = useLiveQuery(() => db.memo.toArray(), [], []);
   useEffect(() => {
     let cancelled = false;
@@ -167,7 +221,7 @@ export function Home() {
       <div style={{ marginTop: 14 }}>
         {one ? <button style={{ all: 'unset', cursor: 'pointer', display: 'block' }} onClick={() => nav.go({ t: 'passage', key: one.key, wellId: well.id })}><h1 className="verse" style={{ viewTransitionName: sharedTransitionName('passage-title', one.key) }}>{one.text}</h1></button> : <h1 className="verse">{ref ? formatReference(ref) : '—'}</h1>}
         <p className="mut" style={{ marginTop: 10, fontWeight: 500, fontSize: 15 }}>{one ? one.label : ref ? formatReference(ref) : ''} · {tr.name}{!one && ' · text not loaded yet'}</p>
-        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : 'Listen, then silence'}</button>
+        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : after === 'scripture' ? 'Listen to Scripture' : after === 'reflect' ? 'Listen, then reflect' : 'Listen, then journal'}</button>
         <div className="label" style={{ margin: '16px 0 6px' }}>After the passage</div>
         <Seg label="After the passage" value={after} options={[['scripture', 'Scripture only'], ['reflect', '+ Reflection'], ['journal', '+ Journal']]} onChange={async (v) => { setAfter(v); setPrompt(v === 'scripture' ? '' : (well.prompts[idx % Math.max(1, well.prompts.length)] ?? 'What phrase stands out to you?')); await setSetting('after', v); }} />
         {after !== 'scripture' && <div className="sec" style={{ border: 0 }}><div className="sm tx">Editorial prompt</div><div className="serif" style={{ fontSize: 20, lineHeight: 1.35, marginTop: 2 }}>{prompt || well.prompts[0] || 'What phrase stands out to you?'}</div>{after === 'journal' && p && <button className="btn" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'passage', key: p.key, wellId: well.id })}>Write a note</button>}</div>}
@@ -204,6 +258,28 @@ export function Home() {
           </div>
         );
       })()}
+      <section style={{ marginTop: 22 }} aria-label="Your playlists">
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <span className="b">Your playlists</span>
+          <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => nav.tab('wells')}>See all</button>
+        </div>
+        {orderedSavedWellViews.length === 0 && <p className="sm mut">Wells you save become your Scripture playlists. Find them in the Wells tab.</p>}
+        {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id} className="item" style={{ position: 'relative', alignItems: 'center', outline: dragOverSavedWell === saved.id ? '2px dashed var(--acc)' : draggingSavedWell === saved.id ? '2px dashed var(--acc)' : 'none', opacity: draggingSavedWell === saved.id ? 0.65 : 1 }}>
+          <button type="button" className="row grow" style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1, textAlign: 'left' }}
+            onPointerDown={() => { longPressTriggered.current = false; if (longPressTimer.current) clearTimeout(longPressTimer.current); longPressTimer.current = setTimeout(() => { longPressTriggered.current = true; setRevealedDeleteWell(saved.id); }, 550); }}
+            onPointerUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
+            onPointerLeave={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
+            onPointerCancel={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={() => { if (longPressTriggered.current) { longPressTriggered.current = false; return; } if (revealedDeleteWell) { setRevealedDeleteWell(null); return; } nav.go({ t: 'well', id: saved.id }); }}>
+            <span className="no" aria-hidden><Icon n="book" s={18} /></span>
+            <span className="grow" style={{ minWidth: 0 }}><span className="t" style={{ display: 'block' }}>{saved.name}</span><span className="sm mut">{saved.items.length} passages · {saved.minutes} min</span></span>
+            <Icon n="right" s={18} />
+          </button>
+          <button type="button" className="icon-btn plain" aria-label={`Drag to reorder ${saved.name}`} title="Hold and drag to reorder" onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); setDraggingSavedWell(saved.id); setRevealedDeleteWell(null); }} style={{ touchAction: 'none', cursor: 'grab', flex: 'none', opacity: draggingSavedWell === saved.id ? 1 : 0.65 }}><Icon n="grip-vertical" s={20} /></button>
+          {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={(event) => { event.stopPropagation(); if (confirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void deleteWell(saved.id).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
+        </div>)}
+      </section>
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
         <div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Pinned wells</div>
         {pins.length === 0 && <p className="sm mut">Pin a well in the Wells tab and it will be here, one tap away.</p>}

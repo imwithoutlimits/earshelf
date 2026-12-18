@@ -997,7 +997,6 @@ h1 { letter-spacing: -.01em; }
 }
 @media (max-width:380px) { .auth-screen--earshelf .auth-card-v2 { padding:20px 14px 16px; } }
 
-
 /* Compact, inline queue builder: keep the listening list as the primary surface. */
 .queue-builder-inline{margin:10px 0 4px;padding:10px;border-radius:var(--radius-md);background:var(--surface-2)}
 .queue-builder-controls{display:flex;align-items:center;gap:7px;min-width:0}

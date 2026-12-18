@@ -82,7 +82,7 @@ export function unlockAudio() {
 }
 
 interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url: string; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -107,7 +107,7 @@ export const MIN_RATE = 0.5, MAX_RATE = 2;
 export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 
 class Player {
-  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
+  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
   private subs = new Set<() => void>(); private timer: ReturnType<typeof setInterval> | null = null; private gap: ReturnType<typeof setTimeout> | null = null;
   private ahead: Promise<void> = Promise.resolve(); private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
@@ -160,10 +160,11 @@ class Player {
   moveWellGroup(sourceId: string, targetId: string) {
     if (!sourceId || !targetId || sourceId === targetId) return;
     const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
-    // Keep the current Well anchored while it is playing. Only upcoming Wells move,
-    // so the current passage and the rest of its Well remain in the expected order.
-    const past = this.s.queue.slice(0, this.s.index);
-    const upcoming = this.s.queue.slice(this.s.index);
+    // Keep the current Well anchored once playback has begun. Before playback,
+    // every Well can move, including the first one in the playlist.
+    const keepCurrent = this.s.playing || this.s.waiting || this.s.loading || this.s.elapsed > 0 || this.s.progress > 0;
+    const past = keepCurrent ? this.s.queue.slice(0, this.s.index) : [];
+    const upcoming = keepCurrent ? this.s.queue.slice(this.s.index) : this.s.queue;
     const groups = new Map<string, QItem[]>();
     const order: string[] = [];
     for (const item of upcoming) {
@@ -171,15 +172,32 @@ class Player {
       if (!groups.has(id)) { groups.set(id, []); order.push(id); }
       groups.get(id)!.push(item);
     }
-    const activeId = upcoming[0] ? groupId(upcoming[0]) : '';
+    const activeId = keepCurrent && upcoming[0] ? groupId(upcoming[0]) : '';
     if (sourceId === activeId) return;
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
     const [moving] = order.splice(from, 1);
-    const insertAt = targetId === activeId ? 1 : (from < to ? to - 1 : to);
+    // Drop on the active Well means "put immediately after now playing".
+    // For every other target, use its original index so dragging down as well
+    // as up produces the expected next-to-play order.
+    const insertAt = targetId === activeId ? 1 : to;
     order.splice(insertAt, 0, moving);
     const queue = [...past, ...order.flatMap((id) => groups.get(id) ?? [])];
-    this.set({ queue, index: past.length });
+    this.set({ queue, index: past.length, shuffle: false });
+    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+  }
+
+  /** Remove an upcoming Well from the listening queue. The active Well stays anchored so playback is never interrupted. */
+  removeWellGroup(removeId: string) {
+    if (!removeId) return;
+    const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    const activeId = this.s.queue[this.s.index] ? groupId(this.s.queue[this.s.index]) : '';
+    if (removeId === activeId) return;
+    const past = this.s.queue.slice(0, this.s.index);
+    const upcoming = this.s.queue.slice(this.s.index);
+    const kept = upcoming.filter((item) => groupId(item) !== removeId);
+    if (kept.length === upcoming.length) return;
+    this.set({ queue: [...past, ...kept], index: past.length });
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
@@ -221,7 +239,7 @@ class Player {
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         const ps = await loadPassage(it.key, trId).catch(() => null);
         const offsets = ps && ps.text === it.text ? verseOffsets(ps.verses) : null;
-        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
+        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
@@ -240,10 +258,26 @@ class Player {
     let p = n.parts.get(i);
     if (!p) {
       const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
-      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
-      n.parts.set(i, p); p.catch(() => n.parts.delete(i));
-      // Keep the audio itself ready in memory, so starting a part never waits on the network. If this fails the web address still works.
-      void p.then(async (part) => { try { const res = await fetch(part.url); if (!res.ok) return; const url = URL.createObjectURL(await res.blob()); (n.blobUrls ??= []).push(url); part.url = url; } catch { /* keep the web address */ } }).catch(() => {});
+      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then((part) => {
+        // Start downloading the actual audio bytes as soon as narration metadata
+        // arrives, but don't hold up the first spoken chunk. Lookahead awaits this
+        // separate promise for the next passage so it is truly ready before handoff.
+        const ready = (async () => {
+          try {
+            const res = await fetch(part.url);
+            if (res.ok) {
+              const url = URL.createObjectURL(await res.blob());
+              (n.blobUrls ??= []).push(url);
+              part.url = url;
+            }
+          } catch {
+            // Keep the signed URL as a fallback if the byte-cache request fails.
+          }
+        })();
+        n.audioReady.set(i, ready);
+        return part;
+      });
+      n.parts.set(i, p); p.catch(() => { n.parts.delete(i); n.audioReady.delete(i); });
     }
     return p;
   }
@@ -258,7 +292,7 @@ class Player {
     this.ahead = this.ahead.then(async () => {
       for (const it of upcoming) {
         if (my !== this.token || !this.s.playing) return;
-        try { const n = await this.prepare(it); if (my === this.token) await this.fetchPart(n, 0); } catch { return; } // the real start will report any problem
+        try { const n = await this.prepare(it); if (my === this.token) { await this.fetchPart(n, 0); await n.audioReady.get(0); } } catch { return; } // the real start will report any problem
       }
     });
   }
@@ -266,6 +300,9 @@ class Player {
     const n = this.nat; if (!n) return;
     this.set({ loading: true });
     const part = await this.fetchPart(n, i);
+    // Chunk zero may start immediately on its signed URL; later chunks wait for
+    // lookahead's byte download so the same voice never pauses at an internal seam.
+    if (i > 0) await n.audioReady.get(i);
     if (my !== this.token || this.nat !== n) return;
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
@@ -333,7 +370,7 @@ class Player {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
     el?.pause(); this.nat = null;
-    const gapMs = this.s.silence ? Math.min(5000, 3000 + words(it?.text ?? '') * 40) : 400; // the quiet after a passage: 3 to 5 seconds
+    const gapMs = this.s.silence ? 650 : 180; // a brief breath, not a long loading-like pause
     this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
   }
