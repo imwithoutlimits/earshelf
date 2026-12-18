@@ -38,7 +38,7 @@ function corsHeaders(origin: string | null): HeadersInit {
 
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-AI-Gemini-Consent, X-App-Source",
+    "Access-Control-Allow-Headers": "Content-Type, Content-Encoding, Authorization, X-AI-Gemini-Consent, X-App-Source",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Expose-Headers": "set-auth-token",
     "Access-Control-Max-Age": "86400",
