@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, sharedTransitionName } from '@wells/ui';
-import { player, usePlayer, SPEEDS } from '../audio';
+import { player, usePlayer, SPEEDS, type QItem } from '../audio';
 import { Icon, PauseGlyph, PlayGlyph, fmt } from '../ui';
 import { LiveWave } from '../livewave';
 import { useNav } from '../nav';
@@ -21,6 +21,7 @@ function useAfter(flag: boolean, ms: number): boolean {
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const p = usePlayer(); const it = p.queue[p.index]; const slow = useAfter(p.loading, 1200);
   const [readyPulse, setReadyPulse] = useState(false);
+  const [draggingQueueGroup, setDraggingQueueGroup] = useState<string | null>(null);
   useEffect(() => {
     if (!it || !p.playing || pulsedPassages.has(it.key)) return;
     if (pulsedPassages.size >= 256) pulsedPassages.clear();
@@ -36,6 +37,22 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
 }
 
 const pulsedPassages = new Set<string>();
+
+type QueueWellGroup = { id: string; name: string; items: QItem[] };
+function queueWellGroups(queue: QItem[]): QueueWellGroup[] {
+  const groups = new Map<string, QueueWellGroup>();
+  for (const item of queue) {
+    const id = item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = { id, name: item.wellName || item.title, items: [] };
+      groups.set(id, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
+
 
 const SLEEP_OPTIONS: Array<[string, number | null]> = [['Off', null], ['5 minutes', 5], ['10 minutes', 10], ['15 minutes', 15], ['30 minutes', 30], ['45 minutes', 45], ['60 minutes', 60]];
 
@@ -61,6 +78,24 @@ export function PlayerView() {
     const timer = window.setTimeout(() => setReadyPulse(false), 950);
     return () => window.clearTimeout(timer);
   }, [it?.key, p.playing]);
+  // Dragging the grip reorders complete Wells in the listening playlist. Pointer events support mouse and touch.
+  useEffect(() => {
+    if (!draggingQueueGroup) return;
+    const finish = (event: PointerEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-queue-well]');
+      const targetId = target?.dataset.queueWell;
+      if (targetId && targetId !== draggingQueueGroup) player.moveWellGroup(draggingQueueGroup, targetId);
+      setDraggingQueueGroup(null);
+    };
+    const cancel = () => setDraggingQueueGroup(null);
+    window.addEventListener('pointerup', finish, true);
+    window.addEventListener('pointercancel', cancel, true);
+    return () => {
+      window.removeEventListener('pointerup', finish, true);
+      window.removeEventListener('pointercancel', cancel, true);
+    };
+  }, [draggingQueueGroup]);
+  const queueGroups = queueWellGroups(p.queue);
   const marked = useLiveQuery(() => (it ? db.bookmarks.where('ref').equals(it.key).count() : Promise.resolve(0)), [it?.key], 0);
   const [sleepOpen, setSleepOpen] = useState(false); const mark = useRef<HTMLElement>(null); const slow = useAfter(p.loading, 1200);
   const cut = p.charPos;
@@ -138,6 +173,43 @@ export function PlayerView() {
         {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g wells-tabular">{b.glyph}</span>{b.label}</button>)}
       </div>
       {passageEnded && !reflecting && <button className="btn primary" onClick={() => nav.go({ t: 'passage', key: it.key, reflectOnOpen: true })}>Reflect on this passage</button>}
+      <section className="sec" aria-label="Listening queue" style={{ marginTop: 18, paddingTop: 12 }}>
+        <div className="row between" style={{ marginBottom: 6 }}>
+          <span className="b">Listening queue</span>
+          <span className="sm mut">{queueGroups.length} {queueGroups.length === 1 ? 'Well' : 'Wells'}</span>
+        </div>
+        {queueGroups.map((group) => {
+          const active = group.items.some((item) => item === it);
+          const currentPassage = active ? it.title : group.items[0]?.title;
+          return (
+            <div key={group.id} data-queue-well={group.id} className="item" style={{
+              alignItems: 'center',
+              outline: draggingQueueGroup === group.id ? '2px dashed var(--acc)' : active ? '1px solid var(--line)' : 'none',
+              opacity: draggingQueueGroup === group.id ? 0.65 : 1,
+            }}>
+              <span className="no" aria-hidden>{active ? <Icon n="volume" s={18} /> : <Icon n="book" s={18} />}</span>
+              <span className="grow" style={{ minWidth: 0 }}>
+                <span className="well-name" style={{ display: 'block' }}>{group.name}</span>
+                <span className="sm mut" style={{ display: 'block' }}>
+                  {active ? `Now playing · ${currentPassage}` : currentPassage}
+                  {group.items.length > 1 ? ` · ${group.items.length} passages` : ''}
+                </span>
+              </span>
+              <button
+                className="icon-btn plain"
+                aria-label={`Drag to reorder ${group.name} in the listening queue`}
+                title="Drag to reorder"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.preventDefault();
+                  setDraggingQueueGroup(group.id);
+                }}
+                style={{ touchAction: 'none', cursor: 'grab', opacity: draggingQueueGroup === group.id ? 1 : 0.7, flex: 'none' }}
+              ><Icon n="grip-vertical" s={22} /></button>
+            </div>
+          );
+        })}
+      </section>
       <AmbientControls />
       {sleepOpen && <SleepSheet current={p.sleepAt} onClose={() => setSleepOpen(false)} />}
     </div>
