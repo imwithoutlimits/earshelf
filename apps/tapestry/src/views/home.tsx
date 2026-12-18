@@ -61,6 +61,7 @@ export function Home() {
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
   useEffect(() => { void getSetting<string[]>('playlistOrder', []).then(setSavedWellOrder); }, []);
+  useEffect(() => () => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }, []);
   const orderedSavedWellViews = [...savedWellViews].sort((a, b) => {
     const ai = savedWellOrder.indexOf(a.id), bi = savedWellOrder.indexOf(b.id);
     return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
@@ -269,6 +270,7 @@ export function Home() {
             onPointerUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
             onPointerLeave={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
             onPointerCancel={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
+            onContextMenu={(event) => event.preventDefault()}
             onClick={() => { if (longPressTriggered.current) { longPressTriggered.current = false; return; } if (revealedDeleteWell) { setRevealedDeleteWell(null); return; } nav.go({ t: 'well', id: saved.id }); }}>
             <span className="no" aria-hidden><Icon n="book" s={18} /></span>
             <span className="grow" style={{ minWidth: 0 }}><span className="t" style={{ display: 'block' }}>{saved.name}</span><span className="sm mut">{saved.items.length} passages · {saved.minutes} min</span></span>
