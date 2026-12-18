@@ -394,7 +394,7 @@ export async function buildResearchArticle(
     draftCaveats.push(`The evidence check did not fully approve the article; unsupported claims were removed or qualified. ${(verify.issues ?? []).slice(0, 3).join('; ')}`);
   }
   // Dedupe reviews (first wins); missing/duplicate/extra indices are caveats, not failures.
-  const reviews = new Map<number, NonNullable<typeof verify>['claimReviews'][number]>();
+  const reviews = new Map<number, NonNullable<NonNullable<typeof verify>['claimReviews']>[number]>();
   for (const review of verify?.claimReviews ?? []) if (!reviews.has(review.claimIndex)) reviews.set(review.claimIndex, review);
   const missingReviews = draftClaims.filter((claim) => !reviews.has(claim.index));
   if (missingReviews.length && verify) draftCaveats.push(`${missingReviews.length} cited claim(s) were not individually reviewed by the evidence verifier and are marked qualified.`);
