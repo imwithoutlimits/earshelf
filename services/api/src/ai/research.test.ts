@@ -260,7 +260,7 @@ test('research writer makes one bounded generation call per outline section', as
 });
 
 test('sentence audit can verify an uncited factual statement and attach its source', async () => {
-  const uncited = 'The evidence about the topic, including measured outcomes and limitations, is important for understanding the issue.';
+  const uncited = ('The evidence about the topic, including measured outcomes and limitations, is important for understanding the issue; the report explains the assumptions behind the measurements and describes the limits of the available data, ').repeat(4) + 'and this statement is supported by the retrieved report.';
   const markdown = `# A useful article\n\n${uncited}`;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
