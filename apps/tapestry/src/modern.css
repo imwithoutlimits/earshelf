@@ -174,7 +174,7 @@ body { font-size: var(--text-body); }
 .btn { min-height: 48px; padding: 0 20px; font-size: 15px; font-weight: 600; border: 0; border-radius: var(--radius-pill); }
 .btn.big { min-height: 52px; padding: 0 24px; }
 .pill { min-height: 44px; padding: 0 16px; border-radius: var(--radius-pill); }
-.item { min-height: 64px; border-radius: var(--radius-md); }
+.item { min-height: 64px; padding: 8px 4px; gap: 12px; border-radius: var(--radius-md); }
 .item .no { min-width: 28px; }
 .input, .ta, .field-sm select, .ui-select-trigger { min-height: 48px; }
 .input, .ta, .field-sm select { border-radius: var(--radius-sm); }
