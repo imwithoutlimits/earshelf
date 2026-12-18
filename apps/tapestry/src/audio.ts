@@ -156,6 +156,28 @@ class Player {
     this.append(queue);
   }
 
+  /** Reorder complete Well groups without interrupting the passage currently being read. */
+  moveWellGroup(sourceId: string, targetId: string) {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    const groups = new Map<string, QItem[]>();
+    const order: string[] = [];
+    for (const item of this.s.queue) {
+      const id = groupId(item);
+      if (!groups.has(id)) { groups.set(id, []); order.push(id); }
+      groups.get(id)!.push(item);
+    }
+    const from = order.indexOf(sourceId), to = order.indexOf(targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    const [moving] = order.splice(from, 1);
+    order.splice(to, 0, moving);
+    const queue = order.flatMap((id) => groups.get(id) ?? []);
+    const current = this.item;
+    const index = current ? queue.indexOf(current) : 0;
+    this.set({ queue, index: Math.max(0, index) });
+    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+  }
+
   // ---- starting a passage: the natural voice when chosen and possible, otherwise the phone's own ----
   private start(fromChar: number) {
     const it = this.item; if (!it) return; const my = ++this.token; this.startChar = fromChar; this.resumeAdvance = false;
