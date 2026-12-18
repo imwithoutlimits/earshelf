@@ -176,10 +176,27 @@ class Player {
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
     const [moving] = order.splice(from, 1);
-    const insertAt = targetId === activeId ? 1 : (from < to ? to - 1 : to);
+    // Drop on the active Well means "put immediately after now playing".
+    // For every other target, use its original index so dragging down as well
+    // as up produces the expected next-to-play order.
+    const insertAt = targetId === activeId ? 1 : to;
     order.splice(insertAt, 0, moving);
     const queue = [...past, ...order.flatMap((id) => groups.get(id) ?? [])];
     this.set({ queue, index: past.length });
+    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+  }
+
+  /** Remove an upcoming Well from the listening queue. The active Well stays anchored so playback is never interrupted. */
+  removeWellGroup(removeId: string) {
+    if (!removeId) return;
+    const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    const activeId = this.s.queue[this.s.index] ? groupId(this.s.queue[this.s.index]) : '';
+    if (removeId === activeId) return;
+    const past = this.s.queue.slice(0, this.s.index);
+    const upcoming = this.s.queue.slice(this.s.index);
+    const kept = upcoming.filter((item) => groupId(item) !== removeId);
+    if (kept.length === upcoming.length) return;
+    this.set({ queue: [...past, ...kept], index: past.length });
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
@@ -240,10 +257,23 @@ class Player {
     let p = n.parts.get(i);
     if (!p) {
       const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
-      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
+      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then(async (part) => {
+        // A narration URL is not a prefetched audio file. Resolve and cache its bytes
+        // before the promise is considered ready, so lookahead can hand playback a
+        // local object URL rather than making the next passage wait for a second fetch.
+        try {
+          const res = await fetch(part.url);
+          if (res.ok) {
+            const url = URL.createObjectURL(await res.blob());
+            (n.blobUrls ??= []).push(url);
+            part.url = url;
+          }
+        } catch {
+          // Keep the signed URL as a fallback if the byte-cache request fails.
+        }
+        return part;
+      });
       n.parts.set(i, p); p.catch(() => n.parts.delete(i));
-      // Keep the audio itself ready in memory, so starting a part never waits on the network. If this fails the web address still works.
-      void p.then(async (part) => { try { const res = await fetch(part.url); if (!res.ok) return; const url = URL.createObjectURL(await res.blob()); (n.blobUrls ??= []).push(url); part.url = url; } catch { /* keep the web address */ } }).catch(() => {});
     }
     return p;
   }
@@ -333,7 +363,7 @@ class Player {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
     el?.pause(); this.nat = null;
-    const gapMs = this.s.silence ? Math.min(5000, 3000 + words(it?.text ?? '') * 40) : 400; // the quiet after a passage: 3 to 5 seconds
+    const gapMs = this.s.silence ? 650 : 180; // a brief breath, not a long loading-like pause
     this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
   }
