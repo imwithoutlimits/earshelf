@@ -90,9 +90,10 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const load = () => { if (!cancelled) void import('@fontsource-variable/literata'); };
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(load, { timeout: 2500 });
-      return () => { cancelled = true; window.cancelIdleCallback(id); };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const id = idleWindow.requestIdleCallback(load, { timeout: 2500 });
+      return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
     }
     const id = window.setTimeout(load, 1400);
     return () => { cancelled = true; window.clearTimeout(id); };
@@ -102,9 +103,10 @@ export default function App() {
     if (look !== 'dark') return;
     let cancelled = false;
     const load = () => { if (!cancelled) void import('@fontsource/barlow-condensed/600.css'); };
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(load, { timeout: 2000 });
-      return () => { cancelled = true; window.cancelIdleCallback(id); };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const id = idleWindow.requestIdleCallback(load, { timeout: 2000 });
+      return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
     }
     const id = window.setTimeout(load, 1200);
     return () => { cancelled = true; window.clearTimeout(id); };
