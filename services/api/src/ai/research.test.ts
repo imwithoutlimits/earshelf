@@ -258,3 +258,24 @@ test('research writer makes one bounded generation call per outline section', as
   assert.match(out.markdown, /Section One/);
   assert.match(out.markdown, /Section Two/);
 });
+
+test('sentence audit can verify an uncited factual statement and attach its source', async () => {
+  const uncited = 'The evidence about the topic, including measured outcomes and limitations, is important for understanding the issue.';
+  const cited = 'The source also describes the measured outcomes and limitations of the topic. [S1]';
+  const markdown = `# A useful article\\n\\n${uncited}\\n\\n${cited}`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise summary.', markdown, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [
+      { claimIndex: 0, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 1, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 2, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 3, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 4, status: 'verified', note: 'Supported by the retrieved report.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] },
+      { claimIndex: 5, status: 'verified', note: 'Supported by the retrieved report.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] },
+    ] }),
+  ], false);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
+  assert.match(out.markdown, /important for understanding the issue\\. \\[S1\\]/);
+  assert.ok(out.claims.some((claim) => claim.text.includes('important for understanding') && claim.verificationStatus === 'verified'));
+});
