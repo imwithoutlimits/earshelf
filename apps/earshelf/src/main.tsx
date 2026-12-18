@@ -1,8 +1,4 @@
 import '@fontsource-variable/inter';
-import '@fontsource-variable/literata';
-import '@fontsource-variable/outfit';
-import '@fontsource/barlow-condensed/600.css';
-import '@fontsource/barlow-condensed/700.css';
 import '@wells/design-tokens/tokens.css';
 import './styles.css';
 import './look.css';
