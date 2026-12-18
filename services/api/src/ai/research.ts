@@ -394,6 +394,81 @@ function validateResearchAuditOutput(out: string, claims: Array<{ index: number 
   }) && (!strict || seen.size === claims.length);
 }
 
+/** Build a small, section-specific evidence pack so writer requests never carry the whole research corpus. */
+export function buildSectionEvidencePack(
+  sources: ResearchSource[], prompt: string, section: ResearchBrief['sections'][number], maxChars = 16_000,
+): string {
+  const ranked = rankResearchSources(sources);
+  const passages: Passage[] = [];
+  for (const source of ranked) {
+    const blocks = source.content.split(/\\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const chunks = blocks.flatMap((block) => block.length <= 1000 ? [block] : block.match(/[\\s\\S]{1,1000}(?:\\s|$)/g) ?? [block.slice(0, 1000)]);
+    chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
+  }
+  const selected = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, 10);
+  const chosen = selected.length ? selected : passages.slice(0, 8);
+  const grouped = new Map<string, Passage[]>();
+  for (const passage of chosen) {
+    const rows = grouped.get(passage.sectionId) ?? [];
+    if (rows.length < 2) rows.push(passage);
+    grouped.set(passage.sectionId, rows);
+  }
+  const byId = new Map(ranked.map((source) => [source.id, source]));
+  const entries: string[] = [];
+  let total = 0;
+  for (const [sourceId, rows] of grouped) {
+    const source = byId.get(sourceId);
+    if (!source) continue;
+    const entry = `[${source.id}] ${source.title}\\nURL: ${source.url}\\nPublished: ${source.publishedDate ?? 'date not supplied'}\\nRelevant passages:\\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\\n')}`;
+    if (total + entry.length > maxChars) continue;
+    entries.push(entry);
+    total += entry.length;
+  }
+  return entries.join('\\n\\n').slice(0, maxChars);
+}
+
+async function writeResearchArticleInSections(
+  writer: AiProvider, depth: ResearchDepth, mode: ResearchMode, prompt: string, brief: ResearchBrief,
+  sources: ResearchSource[], context: { instructions?: string; previousResearch?: string } | undefined,
+): Promise<{ title: string; summary: string; markdown: string; caveats: string[] }> {
+  const sections = brief.sections.slice(0, 12);
+  const allowed = new Set(sources.map((source) => source.id));
+  const maxTokens = depth === 'comprehensive' ? 3000 : depth === 'detailed' ? 2200 : 1600;
+  const results: Array<{ heading: string; markdown: string }> = [];
+  const caveats: string[] = [];
+  let title = brief.workingTitle;
+  let summary = '';
+  for (let index = 0; index < sections.length; index++) {
+    const section = sections[index];
+    const evidence = buildSectionEvidencePack(sources, prompt, section);
+    const intro = index === 0 ? 'Begin with a concise introduction that establishes the topic and scope. ' : '';
+    const conclusion = index === sections.length - 1 ? 'End this section with a concise conclusion that synthesizes the findings and limitations. ' : '';
+    const raw = await writer.complete(SYSTEM, `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\\n\\nSECTION-SPECIFIC EVIDENCE (bounded):\\n${evidence}`, {
+      maxTokens,
+      validate: (out) => {
+        const value = parseJson<{ title?: unknown; summary?: unknown; markdown?: unknown; caveats?: unknown }>(out);
+        if (!value || typeof value.markdown !== 'string' || value.markdown.trim().length < 80) return false;
+        if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
+        if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
+        const refs = [...value.markdown.matchAll(/\\[(S\\d+)\\]/g)].map((match) => match[1]);
+        return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
+      },
+    });
+    const value = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(raw);
+    if (!value?.markdown?.trim()) throw new Error(`The writer returned an incomplete section: ${section.heading}. Retry this section without repeating the research search.`);
+    if (index === 0) {
+      title = value.title?.trim() || title;
+      summary = value.summary?.trim() || '';
+    }
+    caveats.push(...(value.caveats ?? []));
+    const markdown = value.markdown.trim();
+    results.push({ heading: section.heading, markdown: /^##\\s+/m.test(markdown) ? markdown : `## ${section.heading}\\n\\n${markdown}` });
+  }
+  const markdown = results.map((result) => result.markdown).join('\\n\\n');
+  if (markdown.trim().length < (mode === 'draft' ? 180 : 450)) throw new Error('The assembled article was incomplete after section writing. Retry the writing stage; search results are retained.');
+  return { title, summary, markdown, caveats: [...new Set(caveats)] };
+}
+
 export async function buildResearchArticle(
   ai: AiProvider,
   prompt: string,
@@ -438,8 +513,8 @@ export async function buildResearchArticle(
   const allowed = new Set(evaluated.map((source) => source.id));
   await options.onStage?.('outlining', 50);
   await options.onStage?.('writing', 60);
-  const draftRaw = await writer.complete(SYSTEM, `Write the finished research article in rich Markdown. Target ${target.words} words when the evidence supports that depth; do not pad. Use the approved outline exactly as a guide, but adapt section titles if evidence requires it. Include a clear introduction, useful H2/H3 sections, concrete examples, differing perspectives where evidence exists, practical implications where relevant, limitations/unresolved questions and a conclusion. Cite factual claims inline as [S1] etc. Never use a source ID that is not supplied. If sources conflict or are weak, explain that. Audience: ${brief.audience}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. Thesis: ${brief.thesis}. Additional instructions: ${options.context?.instructions ?? ''}. Previous research to update (preserve findings that remain valid, clearly mark changed findings): ${options.context?.previousResearch?.slice(0, 14000) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}.\n\nUSER REQUEST: ${query}\n\nAPPROVED OUTLINE: ${JSON.stringify(brief.sections)}\n\nRESEARCH SOURCES:\n${evidence}\n\nReturn JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}.`, { maxTokens: depth === 'comprehensive' ? 15000 : depth === 'detailed' ? 8000 : 4500, validate: (out) => { const v = parseJson<{ title?: unknown; markdown?: unknown }>(out); if (typeof v?.title !== 'string' || !v.title.trim() || typeof v.markdown !== 'string') return false; const minBody = isDraft ? 180 : 450; if (v.markdown.trim().length < minBody) return false; const refs = [...v.markdown.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]); if (isDraft) return refs.every((id) => allowed.has(id)); return refs.length > 0 && refs.every((id) => allowed.has(id)); } });
-  const draft = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(draftRaw);
+  const draft = await writeResearchArticleInSections(writer, depth, mode, query, brief, rankedSources, options.context);
+  draftCaveats.push(...draft.caveats);
   const minLen = isDraft ? 280 : 450;
   if (!draft?.title?.trim() || !draft.markdown?.trim() || draft.markdown.length < minLen) {
     if (!isDraft) throw new Error('The article draft was incomplete. Please retry.');
