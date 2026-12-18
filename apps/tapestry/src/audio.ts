@@ -170,7 +170,7 @@ class Player {
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
     const [moving] = order.splice(from, 1);
-    order.splice(to, 0, moving);
+    order.splice(from < to ? to - 1 : to, 0, moving);
     const queue = order.flatMap((id) => groups.get(id) ?? []);
     const current = this.item;
     const index = current ? queue.indexOf(current) : 0;
