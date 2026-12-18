@@ -2,6 +2,8 @@ import { openPlans } from '@wells/ui';
 import type { ReactNode } from 'react';
 const P: Record<string, ReactNode> = {
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>, plus: <path d="M12 5v14M5 12h14" />, down: <path d="M6 9l6 6 6-6" />, left: <path d="M15 6l-6 6 6 6" />, right: <path d="M9 6l6 6-6 6" />, x: <path d="M6 6l12 12M18 6L6 18" />,
+  book: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22zM4 5.5v16.5M8 7h8M8 11h8" />,
+  volume: <><path d="M3 9v6h4l5 4V5L7 9H3z" /><path d="M16 9a5 5 0 0 1 0 6M18.5 6.5a9 9 0 0 1 0 11" /></>,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />, mark: <path d="M6 4h12v17l-6-4-6 4z" />, note: <path d="M5 4h14v12l-5 5H5zM14 21v-5h5" />, moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />,
   replay: <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5" />, back: <><path d="M5 12a7 7 0 1 0 2-5M5 3v4h4" /><text x="12" y="15" fontSize="7" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">15</text></>,
   fwd: <><path d="M19 12a7 7 0 1 1-2-5M19 3v4h-4" /><text x="12" y="15" fontSize="7" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">30</text></>, next: <path d="M7 5v14l9-7zM19 5v14" />, prev: <path d="M17 5v14l-9-7zM5 5v14" />,
