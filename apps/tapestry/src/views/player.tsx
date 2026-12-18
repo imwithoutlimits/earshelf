@@ -109,7 +109,7 @@ export function PlayerView() {
   useEffect(() => { if (p.playing) mark.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [cut, p.playing]);
   // The beat after a passage. When "After the passage" is Reflection: the passage softens, a reflection field rises and takes focus, and the
   // queue waits for the person (it never carries on over what they are writing). Choosing Continue, or saving, carries on.
-  const afterPref = useLiveQuery(() => getSetting<string>('after', 'reflect'), [], 'reflect');
+  const afterPref = useLiveQuery(() => getSetting<string>('after', 'scripture'), [], 'reflect');
   const seenEnd = useRef(p.ended);
   const field = useRef<HTMLTextAreaElement>(null);
   const [reflecting, setReflecting] = useState<{ key: string; last: boolean } | null>(null);
