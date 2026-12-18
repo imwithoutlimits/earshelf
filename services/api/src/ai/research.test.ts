@@ -198,11 +198,12 @@ test('missing claim review marks the claim qualified, not verified, and still de
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: `# Title\n\n${first}\n\n${second}`, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
-  ]);
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 3, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ], false);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
+  assert.ok(out.caveats.some((caveat) => /not individually reviewed/.test(caveat)));
 });
 
 test('excerpt mismatch is claim-local: qualified claim, article still delivered', async () => {
@@ -241,4 +242,19 @@ test('section evidence pack never invents source IDs when no passage matches', (
   const pack = buildSectionEvidencePack(rows, 'quantum computing semiconductor lithography', { heading: 'Quantum computing', purpose: 'Assess qubit error correction' }, 16000);
   assert.match(pack, /\[S1\]/);
   assert.doesNotMatch(pack, /\[S99\]/);
+});
+
+test('research writer makes one bounded generation call per outline section', async () => {
+  const first = '# Section One\\n\\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const second = '## Section Two\\n\\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown: first, caveats: [] }),
+    JSON.stringify({ title: '', summary: '', markdown: second, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain the evidence.', async () => sources);
+  assert.equal(ai.calls, 4);
+  assert.match(out.markdown, /Section One/);
+  assert.match(out.markdown, /Section Two/);
 });
