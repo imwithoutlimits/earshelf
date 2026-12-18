@@ -11,11 +11,13 @@ export interface BridgeEnv {
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const secureEqual = (a:string,b:string) => { let diff=a.length^b.length;const n=Math.max(a.length,b.length);for(let i=0;i<n;i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0; };
-const JSON_COLUMNS = new Set(['prefs','payload','detail','output','input_ref','facts','article','brief','search_queries','block_refs','embedding','tags','smart_rule','cleanup','report','sync_data','locator','supporting_evidence','authority_signals','words','metadata','result','options','config']);
+const JSON_COLUMNS = new Set(['prefs','payload','detail','output','input_ref','facts','article','brief','search_queries','block_refs','embedding','tags','smart_rule','cleanup','report','sync_data','locator','supporting_evidence','authority_signals','source_ids','words','metadata','result','options','config']);
 const dbValue = (v: unknown) => v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
 const decodeRow = (row: any) => { for (const key of Object.keys(row || {})) if (JSON_COLUMNS.has(key) && typeof row[key] === 'string') { try { row[key] = JSON.parse(row[key]); } catch {} } return row; };
 const ident = (s: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
 const SHARED_TABLES = new Set(['profiles','user_preferences','subscriptions','entitlements','usage_counters','usage_events','billing_events','trials','admins','admin_audit','admin_daily','admin_offers','admin_outreach','admin_settings','admin_user_seen']);
+// RPCs that read/write shared tables (usage_counters, trials) must route to SHARED_DB, like SHARED_TABLES db routes.
+const SHARED_RPCS = new Set(['consume_usage','consume_usage_daily','refund_usage','start_trial']);
 const enc = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 async function hmac(secret: string, value: string) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign','verify']);
@@ -144,15 +146,52 @@ async function rpcRoute(request: Request, db: D1Database, name: string, env: Bri
   if(name==='complete_research_job'){
     const completedAt=p.p_completed_at||now;
     const results=await db.batch([
-      db.prepare(`UPDATE research_jobs SET status='completed',stage='completed',progress=100,provider=?,model=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND project_id=? AND status='running' AND lease_owner=?`).bind(p.p_provider,p.p_model,completedAt,completedAt,p.p_job_id,p.p_project_id,p.p_worker_id),
+      db.prepare(`UPDATE research_jobs SET status='completed',stage='completed',progress=100,provider=?,model=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND project_id=? AND status='running' AND lease_owner=? AND cancel_requested=0`).bind(p.p_provider,p.p_model,completedAt,completedAt,p.p_job_id,p.p_project_id,p.p_worker_id),
       db.prepare(`UPDATE research_projects SET document_id=?,status='completed',stage='completed',progress=100,completed_at=?,updated_at=?,error=NULL WHERE id=? AND EXISTS(SELECT 1 FROM research_jobs WHERE id=? AND project_id=? AND status='completed' AND heartbeat_at=?)`).bind(p.p_document_id,completedAt,completedAt,p.p_project_id,p.p_job_id,p.p_project_id,completedAt)
     ]);
     return json((results[0].meta.changes||0)>0);
   }
   if(name==='reserve_research_provider_budget'){
     if(!['tavily','brave'].includes(String(p.p_provider))||Number(p.p_units)<1)return json(false);
-    const row=await db.prepare(`INSERT INTO research_provider_usage(provider,usage_day,units,updated_at) VALUES(?,?,?,?) ON CONFLICT(provider,usage_day) DO UPDATE SET units=research_provider_usage.units+excluded.units,updated_at=excluded.updated_at WHERE ?<0 OR research_provider_usage.units+excluded.units<=? RETURNING units`).bind(p.p_provider,p.p_usage_day,p.p_units,now,p.p_daily_limit,p.p_daily_limit).first();
+    const row=await db.prepare(`INSERT INTO research_provider_usage(provider,usage_day,units,updated_at) SELECT ?,?,?,? WHERE ?<0 OR ?<=? ON CONFLICT(provider,usage_day) DO UPDATE SET units=research_provider_usage.units+excluded.units,updated_at=excluded.updated_at WHERE ?<0 OR research_provider_usage.units+excluded.units<=? RETURNING units`).bind(p.p_provider,p.p_usage_day,p.p_units,now,p.p_daily_limit,p.p_units,p.p_daily_limit,p.p_daily_limit,p.p_daily_limit).first();
     return json(!!row);
+  }
+  if(name==='refund_usage'){
+    const daily=p.p_daily===true;
+    // Refund the period the units were consumed in when the caller supplies it;
+    // current period is only a fallback for legacy callers.
+    const start=/^\d{4}-\d{2}-\d{2}$/.test(String(p.p_period_start||''))?String(p.p_period_start):(daily?new Date().toISOString().slice(0,10):(()=>{const d=new Date();d.setUTCDate(1);return d.toISOString().slice(0,10)})());
+    const amount=Math.max(0,Number(p.p_amount)||0);if(!amount)return json([]);
+    const refundKey=String(p.p_refund_key||'').slice(0,200);
+    if(!refundKey){
+      const row=await db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
+      return json(row?[{total_used:Number(row.used)}]:[]);
+    }
+    // Idempotent refund: ledger row per refund_key, claimed by a per-call token in
+    // one D1 batch (transactional), so replaying a failed refund never double-credits.
+    // Provisioning is canonical schema (d1/*-complete.sql) + d1/migrations/0004_usage_refunds.sql
+    // applied to SHARED_DB before/with bridge deploy; normal refunds issue no DDL.
+    const keyedRefund=async()=>{
+      const token=crypto.randomUUID();
+      const results=await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO usage_refunds(refund_key,user_id,product,metric,amount,period_start,applied,claim_token,created_at) VALUES(?,?,?,?,?,?,0,?,?)`).bind(refundKey,p.p_user,p.p_product,p.p_metric,amount,start,token,now),
+        db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? AND EXISTS(SELECT 1 FROM usage_refunds WHERE refund_key=? AND claim_token=? AND applied=0) RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start,refundKey,token),
+        db.prepare(`UPDATE usage_refunds SET applied=1 WHERE refund_key=? AND claim_token=?`).bind(refundKey,token),
+      ]);
+      const row=(results[1]?.results||[])[0] as {used:number}|undefined;
+      if(row)return json([{total_used:Number(row.used)}]);
+      // Already refunded (or no counter row for that period): report current total, no double credit.
+      const current=await db.prepare('SELECT used FROM usage_counters WHERE user_id=? AND product=? AND metric=? AND period_start=?').bind(p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
+      return json(current?[{total_used:Number(current.used)}]:[]);
+    };
+    try{return await keyedRefund();}
+    catch(error){
+      // Exceptional fallback only: bridge deployed before migration 0004 reached
+      // SHARED_DB. Create the ledger once and retry the (transactional) refund once.
+      if(!/no such table:?\s*usage_refunds/i.test(String((error as Error)?.message||error)))throw error;
+      await db.prepare(`CREATE TABLE IF NOT EXISTS usage_refunds(refund_key TEXT PRIMARY KEY,user_id TEXT,product TEXT,metric TEXT,amount REAL,period_start TEXT,applied INTEGER NOT NULL DEFAULT 0,claim_token TEXT,created_at TEXT)`).run();
+      return keyedRefund();
+    }
   }
   if(name==='record_learning_day'){
     if(p.p_product!=='earshelf')return json({error:'unsupported_product'},400);
@@ -222,7 +261,7 @@ export async function handleInternalBridge(request: Request, env: BridgeEnv, pro
   const productDb=(env as any)[product==='earshelf'?'EARSHELF_DB':'TAPESTRY_DB'] as D1Database|undefined;
   const rpcName=url.pathname.split('/').pop()||'';
   const table=url.pathname.split('/').filter(Boolean)[3]||'';
-  const db=(url.pathname.startsWith('/internal/v1/db/')&&SHARED_TABLES.has(table))||(url.pathname.startsWith('/internal/v1/rpc/')&&['consume_usage','consume_usage_daily'].includes(rpcName))?(env.SHARED_DB||productDb):productDb;
+  const db=(url.pathname.startsWith('/internal/v1/db/')&&SHARED_TABLES.has(table))||(url.pathname.startsWith('/internal/v1/rpc/')&&SHARED_RPCS.has(rpcName))?(env.SHARED_DB||productDb):productDb;
   if(!db||!env.MEDIA)return json({error:'bridge_misconfigured'},503);
   if(url.pathname.startsWith('/internal/v1/db/'))return dbRoute(request,db,url);
   if(url.pathname.startsWith('/internal/v1/rpc/'))return rpcRoute(request,db,rpcName,env);

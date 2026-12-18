@@ -15,7 +15,7 @@ const embedOllama = !e('EMBED_API_KEY') && !e('EMBED_BASE_URL') && !!ollama;
 
 // Cloud AI providers. Only configured providers are eligible; Gemini is additionally gated by explicit per-user consent.
 const aiPool = [
-  { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: e('GROQ_API_KEY'), model: e('GROQ_MODEL', 'openai/gpt-oss-120b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GROQ_TIMEOUT_MS', 45000))) },
+  { id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: e('GROQ_API_KEY'), model: e('GROQ_MODEL', 'openai/gpt-oss-120b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GROQ_TIMEOUT_MS', 120000))) },
   { id: 'gemini', label: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: e('GOOGLE_AI_API_KEY') || e('GEMINI_API_KEY'), model: e('GOOGLE_AI_MODEL') || e('GEMINI_MODEL', 'gemini-3.8-flash'), timeoutMs: Math.max(5_000, Math.min(180_000, num('GOOGLE_AI_TIMEOUT_MS', 60000))) },
   { id: 'cloudflare', label: 'Cloudflare Workers AI', base: e('CLOUDFLARE_ACCOUNT_ID') ? `https://api.cloudflare.com/client/v4/accounts/${e('CLOUDFLARE_ACCOUNT_ID')}/ai/v1` : '', key: e('CLOUDFLARE_AI_TOKEN') || e('CLOUDFLARE_API_TOKEN'), model: e('CLOUDFLARE_AI_MODEL', '@cf/qwen/qwen3.8-27b'), timeoutMs: Math.max(5_000, Math.min(180_000, num('CLOUDFLARE_AI_TIMEOUT_MS', 60000))) },
   { id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: e('OPENROUTER_API_KEY'), model: e('OPENROUTER_MODEL', 'openrouter/free'), timeoutMs: Math.max(5_000, Math.min(180_000, num('OPENROUTER_TIMEOUT_MS', 60000))) },
@@ -97,7 +97,7 @@ export const config = {
     pool: aiPool,
     rotation: (e('AI_ROTATION') === 'failover' ? 'failover' : 'round-robin') as 'round-robin' | 'failover',
     maxDailyUsd: Math.max(0, num('AI_MAX_DAILY_USD', 2)),
-    maxOutputTokens: Math.max(64, Math.min(20_000, num('AI_MAX_OUTPUT_TOKENS', 6000))),
+    maxOutputTokens: Math.max(64, Math.min(20_000, num('AI_MAX_OUTPUT_TOKENS', 12000))),
     maxInputChars: Math.max(10_000, Math.min(500_000, num('AI_MAX_INPUT_CHARS', 180000))),
     maxConcurrent: Math.max(1, Math.min(32, num('AI_PROVIDER_CONCURRENCY', 4))),
     dailyRequests: { groq: Math.max(0, num('AI_GROQ_DAILY_REQUESTS', 500)), gemini: Math.max(0, num('AI_GEMINI_DAILY_REQUESTS', 100)), cloudflare: Math.max(0, num('AI_CLOUDFLARE_DAILY_REQUESTS', 25)), openrouter: Math.max(0, num('AI_OPENROUTER_DAILY_REQUESTS', 40)), ollama: Math.max(0, num('AI_OLLAMA_DAILY_REQUESTS', 0)), anthropic: Math.max(0, num('AI_ANTHROPIC_DAILY_REQUESTS', 100)), default: Math.max(0, num('AI_DEFAULT_DAILY_REQUESTS', 100)) },

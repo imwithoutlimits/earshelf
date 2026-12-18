@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, dedupeResearchSources, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
+import { buildResearchArticle, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -37,14 +37,14 @@ test('research article rejects citations that do not map to retrieved sources', 
   assert.equal(ai.calls, 2);
 });
 
-test('research article rejects an evidence audit that does not approve the draft', async () => {
+test('research article withholds when the audit leaves no claim with verifiable evidence', async () => {
   const markdown = `# A useful article\n\n${'Detailed article text. '.repeat(40)} [S1]`;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
     JSON.stringify({ approved: false, issues: ['Unsupported numerical claim.'], caveats: [] }),
   ]);
-  await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /did not pass its evidence check/);
+  await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /no cited claim with verifiable supporting evidence/);
 });
 
 test('evidence verification can reject a weak claim and retain a qualified claim with a note', async () => {
@@ -149,4 +149,51 @@ test('Firecrawl v2 category response shape is also normalized', () => {
   ] } });
   assert.equal(out.length, 1);
   assert.equal(out[0].title, 'Research paper');
+});
+
+test('approved=false with a verified claim delivers caveated instead of withholding', async () => {
+  const markdown = `# A useful article\n\n${'Detailed article text with evidence. '.repeat(30)} [S1]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
+    JSON.stringify({ approved: false, issues: ['One overstatement elsewhere.'], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
+  assert.equal(out.claims[0].verificationStatus, 'verified');
+  assert.ok(out.caveats.some((c) => /did not fully approve/.test(c)));
+});
+
+test('excerpt matching normalises curly quotes, whitespace and markdown', () => {
+  assert.equal(excerptMatchesSource('the  study\u2019s **measured** outcomes were clear', 'Results: the study\'s measured outcomes were clear and replicated.'), true);
+  assert.equal(excerptMatchesSource('a completely invented quotation here', 'Results: the study outcomes were clear.'), false);
+});
+
+test('missing claim review marks the claim qualified, not verified, and still delivers', async () => {
+  const first = `${'First supported finding with enough detail. '.repeat(10)} [S1]`;
+  const second = `${'Second finding that the verifier skipped entirely. '.repeat(10)} [S2]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: `# Title\n\n${first}\n\n${second}`, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
+  assert.equal(out.claims.length, 2);
+  assert.equal(out.claims[0].verificationStatus, 'verified');
+  assert.equal(out.claims[1].verificationStatus, 'qualified');
+});
+
+test('excerpt mismatch is claim-local: qualified claim, article still delivered', async () => {
+  const first = `${'First supported finding with enough detail. '.repeat(10)} [S1]`;
+  const second = `${'Second finding with a paraphrased excerpt. '.repeat(10)} [S2]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: `# Title\n\n${first}\n\n${second}`, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [
+      { claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] },
+      { claimIndex: 1, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'This sentence was paraphrased and does not appear verbatim anywhere.' }] },
+    ] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
+  assert.equal(out.claims[1].verificationStatus, 'qualified');
+  assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
 });

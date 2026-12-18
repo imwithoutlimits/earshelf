@@ -27,6 +27,27 @@ export interface ApiConfig {
   fetchImpl?: typeof fetch;
 }
 
+
+/**
+ * Read the per-user Gemini consent choice the Settings toggle writes
+ * (`<appName>-gemini-consent:<userId|device>` = "yes"|"no"). Every API
+ * client must attach this as X-AI-Gemini-Consent; the EarShelf/Tapestry
+ * app-local clients previously omitted it, so consent never reached the
+ * server even with the toggle on.
+ */
+export function geminiConsentHeader(
+  appName: string,
+  userId: string | null,
+  storage?: { getItem(key: string): string | null } | null,
+): "yes" | "no" {
+  try {
+    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    return store?.getItem(`${appName}-gemini-consent:${userId ?? "device"}`) === "yes" ? "yes" : "no";
+  } catch {
+    return "no";
+  }
+}
+
 export function makeApi(cfg: ApiConfig) {
   const apiUrl = cfg.apiUrl.replace(/\/$/, "");
   const doFetch = cfg.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
@@ -57,14 +78,7 @@ export function makeApi(cfg: ApiConfig) {
   }
 
   function geminiConsent(userId: string | null): "yes" | "no" {
-    try {
-      return typeof localStorage !== "undefined" &&
-        localStorage.getItem(`${cfg.appName}-gemini-consent:${userId ?? "device"}`) === "yes"
-        ? "yes"
-        : "no";
-    } catch {
-      return "no";
-    }
+    return geminiConsentHeader(cfg.appName, userId);
   }
 
   async function call(path: string, init: RequestInit): Promise<Response> {

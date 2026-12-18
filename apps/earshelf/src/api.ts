@@ -1,4 +1,4 @@
-import { createAppAuthClient } from "@wells/auth";
+import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
 const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
@@ -24,6 +24,13 @@ export async function currentSession(): Promise<any> {
   } catch {
     return { session: null, user: null };
   }
+}
+
+async function sessionUserId(): Promise<string | null> {
+  try {
+    const data = await currentSession();
+    return data?.user?.id ?? data?.session?.user?.id ?? null;
+  } catch { return null; }
 }
 
 export class ApiError extends Error {
@@ -63,6 +70,9 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   }
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "earshelf");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", geminiConsentHeader("earshelf", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
@@ -166,6 +176,9 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "earshelf");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", geminiConsentHeader("earshelf", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);

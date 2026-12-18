@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openAiMember } from './provider.ts';
+import { isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, openAiMember } from './provider.ts';
 
 test('Groq GPT-OSS requests use max_completion_tokens and return content', async () => {
   const sent: { body?: Record<string, unknown> } = {};
@@ -23,4 +23,21 @@ test('OpenAI-compatible adapters preserve model-specific request and auth header
   assert.equal(await member.complete('s', 'u'), 'OK');
   assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions');
   assert.equal(new Headers(headers).get('authorization'), 'Bearer cf-token');
+});
+
+test('legacy config mismatch: hosted model name on a local base is detected', () => {
+  assert.equal(isLocalAiBase('http://ollama:11434/v1'), true);
+  assert.equal(isLocalAiBase('https://api.anthropic.com'), false);
+  assert.equal(isMismatchedLegacyConfig({ provider: 'openai-compatible', base: 'http://ollama:11434/v1', model: 'claude-haiku-4-5-20251001' }), true);
+  assert.equal(isMismatchedLegacyConfig({ provider: 'openai-compatible', base: 'http://ollama:11434/v1', model: 'qwen2.5:3b' }), false);
+  assert.equal(isMismatchedLegacyConfig({ provider: 'anthropic', base: '', model: 'claude-haiku-4-5-20251001' }), false);
+});
+
+test('research eligibility excludes free router and local models', () => {
+  assert.equal(isResearchEligibleMember({ id: 'openrouter', model: 'openrouter/free' }), false);
+  assert.equal(isResearchEligibleMember({ id: 'openrouter', model: 'meta-llama/llama-3.3-70b-instruct:free' }), false);
+  assert.equal(isResearchEligibleMember({ id: 'openrouter', model: 'anthropic/claude-sonnet-4' }), true);
+  assert.equal(isResearchEligibleMember({ id: 'ollama', model: 'qwen2.5:3b' }), false);
+  assert.equal(isResearchEligibleMember({ id: 'groq', model: 'openai/gpt-oss-120b' }), true);
+  assert.equal(isResearchEligibleMember({ id: 'gemini', model: 'gemini-3.8-flash' }), true);
 });

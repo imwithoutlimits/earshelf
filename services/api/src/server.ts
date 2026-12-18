@@ -6,7 +6,8 @@ import { hasFeature, type Feature, type Plan } from '../../../packages/billing/s
 import { config } from './config.ts';
 import { deleteUserContent, rest } from './persistence.ts';
 import { runWithProduct } from './cloudflare.ts';
-import { HttpError, consume, getPlan, getPlanInfo, requireFeature } from './entitlements.ts';
+import { randomUUID } from 'node:crypto';
+import { HttpError, consume, getPlan, getPlanInfo, refundUsage, requireFeature, usagePeriodStart } from './entitlements.ts';
 import { createCheckout, openPortal, processCreemWebhook, processWebhook } from './billing.ts';
 import { fetchArticle } from './article.ts';
 import { engineFor, enginesFor } from './tts/engines.ts';
@@ -19,7 +20,7 @@ import { explain } from './ai/explain.ts';
 import { indexDocument, makeEmbedder, realSearchRpc, replaceChunks, semanticPassages, semanticSearch } from './semantic.ts';
 import { askLibrary } from './ai/library.ts';
 import { answerResearchFollowup, exploreResearchTopic, hasResearchSearch, planResearchAssignment, researchDiagnostics, type ResearchBrief, type ResearchDepth } from './ai/research.ts';
-import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, listResearchRevisions, retryResearchProject, updateResearchProject, startResearchWorker } from './research.ts';
+import { cancelResearchJob, createResearchJob, ensureResearchLibraryDocument, getLatestResearchJob, getResearchJob, getResearchProject, listResearchProjects, listResearchRevisions, retryResearchProject, updateResearchProject, startResearchWorker, researchWorkerStatus } from './research.ts';
 import { MAX_BYTES, MAX_EPISODES, KEEP_DAYS, TOKEN_RE, addEpisode, buildFeedXml, deleteFeed, ensureFeed, episodeUrl, feedUrl, newToken, publicBase, startPodcastSweeper, supaPodcastStore } from './podcast.ts';
 import { signedUrl } from './persistence.ts';
 import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVault, leaveVault, listVaults, removeItem, removeMember, rotateCode, showCode, supaVaultStore, vaultDetail, type VaultProduct } from './vaults.ts';
@@ -179,7 +180,16 @@ const routes: Record<string, Route> = {
   'GET /v1/research/diagnostics': { auth: true, run: async (c) => {
     const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' });
     const report = researchDiagnostics(ai?.stats?.() as Array<Record<string, unknown>> | undefined);
-    return { ...report, geminiConsent: c.allowGemini === true, time: new Date().toISOString() };
+    const worker = researchWorkerStatus();
+    let database: { ok: boolean; queuedJobs?: number; oldestQueuedAt?: string | null; error?: string } = { ok: false };
+    try {
+      const queued = await rest<Array<{ created_at: string }>>('research_jobs?status=eq.queued&select=created_at&order=created_at.asc&limit=50');
+      database = { ok: true, queuedJobs: queued.length, oldestQueuedAt: queued[0]?.created_at ?? null };
+    } catch (e) { database = { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : 'database probe failed' }; }
+    const problems = [...report.problems];
+    if (!worker.started) problems.push('Research worker is not started in this API process.');
+    if (!database.ok) problems.push('Research database probe failed; research tables/RPCs may be missing.');
+    return { ...report, ok: problems.length === 0, problems, worker, database, geminiConsent: c.allowGemini === true, time: new Date().toISOString() };
   } },
   'POST /v1/research/outline': { auth: true, run: async (c) => {
     const prompt = String(c.body.prompt ?? '').trim();
@@ -211,10 +221,10 @@ const routes: Record<string, Route> = {
       const queries = Array.isArray(raw.searchQueries) ? raw.searchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length >= 5).slice(0, depth === 'quick' ? 3 : depth === 'detailed' ? 6 : 12) : [];
       if (sections.length && queries.length) brief = { workingTitle: String(raw.workingTitle ?? prompt.slice(0, 120)).slice(0, 180), audience: String(raw.audience ?? audience).slice(0, 120), thesis: String(raw.thesis ?? '').slice(0, 1000), scope: String(raw.scope ?? scope).slice(0, 500), freshness: String(raw.freshness ?? freshness).slice(0, 160), searchQueries: queries, sections: sections.map((s) => ({ heading: String(s.heading ?? '').slice(0, 140), purpose: String(s.purpose ?? '').slice(0, 300) })).filter((s) => s.heading), assumptions: Array.isArray(raw.assumptions) ? raw.assumptions.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] };
     }
-    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(depth, !!brief));
+    const units = researchAiUnits(depth, !!brief); await consume(c.user.id, plan, 'ai_requests', units);
     const mode = (String(c.body.mode ?? '') === 'draft' || depth === 'quick') ? 'draft' as const : 'strict' as const;
-    const created = await createResearchJob({ userId: c.user.id, prompt, depth, scope, audience, freshness, instructions, brief, allowGemini: c.allowGemini, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, mode });
-    return created;
+    try { return await createResearchJob({ userId: c.user.id, prompt, depth, scope, audience, freshness, instructions, brief, allowGemini: c.allowGemini, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, mode, units }); }
+    catch (e) { await refundUsage(c.user.id, 'ai_requests', units, 'earshelf', { periodStart: usagePeriodStart('ai_requests'), refundKey: `research-submit:${randomUUID()}` }); throw e; }
   } },
   'GET /v1/research/projects': { auth: true, run: async (c) => ({ projects: await listResearchProjects(c.user.id) }) },
   'GET /v1/research/revisions': { auth: true, run: async (c) => {
@@ -227,9 +237,9 @@ const routes: Record<string, Route> = {
     if (project.status === 'queued' || project.status === 'running') throw new HttpError(409, 'research_update_conflict', 'This research project is already running.');
     if (!project.active_revision) throw new HttpError(409, 'research_article_not_ready', 'Complete the first research article before requesting an update.');
     const plan = await c.plan(); requireFeature(plan, 'summaries'); const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
-    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(project.depth, false));
-    try { const created = await updateResearchProject(c.user.id, id, instructions, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created; }
-    catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(409, 'research_update_conflict', e instanceof Error ? e.message : 'Could not update this research project.'); }
+    const units = researchAiUnits(project.depth, false); await consume(c.user.id, plan, 'ai_requests', units);
+    try { const created = await updateResearchProject(c.user.id, id, instructions, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model, units); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created; }
+    catch (e) { await refundUsage(c.user.id, 'ai_requests', units, 'earshelf', { periodStart: usagePeriodStart('ai_requests'), refundKey: `research-submit:${randomUUID()}` }); throw new HttpError(409, 'research_update_conflict', e instanceof Error ? e.message.replace(/^research_update_conflict:\s*/, '') : 'Could not update this research project.'); }
   } },
   'POST /v1/research/explore': { auth: true, run: async (c) => {
     const topic = String(c.body.topic ?? '').trim(); if (topic.length < 2 || topic.length > 300) throw bad('Enter a topic between 2 and 300 characters.');
@@ -271,9 +281,11 @@ const routes: Record<string, Route> = {
     const id = String(c.body.projectId ?? ''); if (!UUID.test(id)) throw bad('Missing or invalid research project id.');
     const project = await getResearchProject(c.user.id, id); if (!project) throw new HttpError(404, 'research_not_found', 'That research project could not be found.');
     const plan = await c.plan(); requireFeature(plan, 'summaries');
+    if (project.status === 'queued' || project.status === 'running') throw new HttpError(409, 'research_update_conflict', 'This research project is already running. Wait for it to finish before retrying.');
     const ai = getAiProvider({ allowGemini: c.allowGemini, task: 'research' }); if (!ai) throw new HttpError(503, 'ai_unavailable', 'AI features are not switched on for this server.');
-    await consume(c.user.id, plan, 'ai_requests', researchAiUnits(project.depth, !!project.brief));
-    const created = await retryResearchProject(c.user.id, id, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created;
+    const units = researchAiUnits(project.depth, !!project.brief); await consume(c.user.id, plan, 'ai_requests', units);
+    try { const created = await retryResearchProject(c.user.id, id, c.allowGemini, ai.lastProvider ?? ai.id, ai.lastModel ?? ai.model, units); if (!created) throw new HttpError(404, 'research_not_found', 'That research project could not be found.'); return created; }
+    catch (e) { await refundUsage(c.user.id, 'ai_requests', units, 'earshelf', { periodStart: usagePeriodStart('ai_requests'), refundKey: `research-submit:${randomUUID()}` }); throw new HttpError(409, 'research_update_conflict', e instanceof Error ? e.message.replace(/^research_update_conflict:\s*/, '') : 'Could not retry this research project.'); }
   } },
 
   'POST /v1/ai/summary': { auth: true, run: (c) => {

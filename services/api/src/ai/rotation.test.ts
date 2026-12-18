@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeRotation, parseRetryAfter, ProviderError, restFor, type PoolMember } from './rotation.ts';
+import { isRetryableProviderError, makeRotation, parseRetryAfter, ProviderError, restFor, type PoolMember } from './rotation.ts';
 
 const member = (id: string, fn: () => Promise<string>): PoolMember & { calls: number } => { const m = { id, label: id, model: `${id}-m`, calls: 0, complete: async () => { m.calls++; return fn(); } }; return m; };
 const clock = () => { let t = 1_000_000; return { now: () => t, advance: (ms: number) => { t += ms; } }; };
@@ -82,4 +82,13 @@ test('invalid structured output skips same-provider repair and advances to the n
   const r = makeRotation([first, backup], { mode: 'failover' });
   assert.equal(await r.complete('system', 'user', { validate: (out) => { try { return typeof JSON.parse(out).backup === 'boolean'; } catch { return false; } } }), '{"backup":true}');
   assert.equal(first.calls, 1); assert.equal(backup.calls, 1);
+});
+
+test('structured retry classification uses provider status, not message digits', () => {
+  assert.equal(isRetryableProviderError(new ProviderError('groq daily request safeguard reached', 429)), true);
+  assert.equal(isRetryableProviderError(new ProviderError('Groq returned an invalid response format.', 502)), true);
+  assert.equal(isRetryableProviderError(new ProviderError('Groq returned 413', 413)), false);
+  assert.equal(isRetryableProviderError(new ProviderError('Groq returned 401', 401)), false);
+  assert.equal(isRetryableProviderError(Object.assign(new Error('aborted'), { name: 'TimeoutError' })), true);
+  assert.equal(isRetryableProviderError(new Error('The evidence check found no cited claim.')), false);
 });

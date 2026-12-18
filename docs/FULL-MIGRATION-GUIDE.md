@@ -40,7 +40,9 @@ Dashboard → D1 → `shared-auth-db` → Console → paste `d1/shared-auth-db.s
 
 ### earshelf-db
 
-Dashboard → D1 → `earshelf-db` → Console → paste **entire** `d1/earshelf-db.sql` → Execute.
+Dashboard → D1 → `earshelf-db` → Console → paste **entire** `d1/earshelf-complete.sql` → Execute.
+
+> Canonical schema: `d1/earshelf-complete.sql` (mirrors Supabase migrations 0057/0058/0061). Do NOT use the older `d1/earshelf-db.sql`: its research tables are incompatible with the Research Workstation engine (missing prompt/depth/stage/lease columns, different claims shape, no `research_provider_usage`). On an existing database, apply additive migrations instead of re-pasting the complete file (plain `CREATE TABLE` will fail on existing tables).
 
 Verify Tables tab shows: `documents`, `wells`, `user_preferences`, `entitlements`, `research_projects`, `vaults`, …
 

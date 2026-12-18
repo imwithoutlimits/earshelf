@@ -84,3 +84,12 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
     stats: () => members.map((m, i) => ({ id: m.id, label: m.label, model: m.model, ok: state[i].ok, failed: state[i].failed, restingMs: Math.max(0, state[i].until - now()), lastError: state[i].lastError, avgLatencyMs: state[i].samples ? Math.round(state[i].totalMs / state[i].samples) : 0, lastLatencyMs: state[i].lastLatencyMs })),
   };
 }
+
+/** Structured retry classification for job-level retries: provider status/code first, message only as fallback. Internal 429/502 errors (daily caps, empty/invalid output) carry a status even though their message has no status digits. */
+export function isRetryableProviderError(error: unknown): boolean {
+  if (error instanceof ProviderError) return [429, 500, 502, 503, 504].includes(error.status);
+  const e = error as { name?: string; code?: string; message?: string } | null;
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return true;
+  if (e?.code && ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET'].includes(e.code)) return true;
+  return /(?:\b429\b|\b500\b|\b502\b|\b503\b|\b504\b|timeout|timed out|fetch failed|network|socket)/i.test(e?.message ?? '');
+}
