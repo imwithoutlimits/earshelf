@@ -254,10 +254,23 @@ class Player {
     let p = n.parts.get(i);
     if (!p) {
       const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
-      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
+      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then(async (part) => {
+        // A narration URL is not a prefetched audio file. Resolve and cache its bytes
+        // before the promise is considered ready, so lookahead can hand playback a
+        // local object URL rather than making the next passage wait for a second fetch.
+        try {
+          const res = await fetch(part.url);
+          if (res.ok) {
+            const url = URL.createObjectURL(await res.blob());
+            (n.blobUrls ??= []).push(url);
+            part.url = url;
+          }
+        } catch {
+          // Keep the signed URL as a fallback if the byte-cache request fails.
+        }
+        return part;
+      });
       n.parts.set(i, p); p.catch(() => n.parts.delete(i));
-      // Keep the audio itself ready in memory, so starting a part never waits on the network. If this fails the web address still works.
-      void p.then(async (part) => { try { const res = await fetch(part.url); if (!res.ok) return; const url = URL.createObjectURL(await res.blob()); (n.blobUrls ??= []).push(url); part.url = url; } catch { /* keep the web address */ } }).catch(() => {});
     }
     return p;
   }
@@ -347,7 +360,7 @@ class Player {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
     el?.pause(); this.nat = null;
-    const gapMs = this.s.silence ? Math.min(5000, 3000 + words(it?.text ?? '') * 40) : 400; // the quiet after a passage: 3 to 5 seconds
+    const gapMs = this.s.silence ? 650 : 180; // a brief breath, not a long loading-like pause
     this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
   }
