@@ -366,9 +366,11 @@ export async function handleProductRoutes(
     if (!key || key.includes("..")) return bad("Missing or invalid key", 400);
     const fullKey = `originals/${uid}/${key.replace(/^\//, "")}`;
     const contentType = request.headers.get("Content-Type") ?? "application/octet-stream";
-    await env.MEDIA.put(fullKey, request.body, {
-      httpMetadata: { contentType },
-    });
+    const contentEncoding = request.headers.get("Content-Encoding");
+    const httpMetadata: R2HTTPMetadata = { contentType };
+    // Only preserve the encoding the client-side sync writer explicitly supports.
+    if (contentEncoding === "gzip") httpMetadata.contentEncoding = "gzip";
+    await env.MEDIA.put(fullKey, request.body, { httpMetadata });
     return json({ path: fullKey }, 200, cors);
   }
 
