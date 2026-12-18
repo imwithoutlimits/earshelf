@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { GripVertical, Play, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { GripVertical, Play, RotateCcw, Trash2, Undo2, WandSparkles, X } from 'lucide-react';
 import { activeItems, queueSummary, type SmartMode } from '@wells/core';
 import { db } from '../db';
 import { formatDuration, usePlayer } from '../hooks';
@@ -168,8 +168,11 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
               );
             })}
           </ol>
-          <button className="btn primary wide" onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" aria-hidden /> {q.currentId ? 'Continue the queue' : 'Play the queue'}</button>
-          <div className="row-end"><button className="btn" onClick={() => setConfirmClear(true)}><Trash2 size={16} aria-hidden /> Clear queue</button></div>
+          <div className="row-center" role="group" aria-label="Queue actions" style={{ gap: 12, marginTop: 10 }}>
+            <button type="button" className="icon-btn small" title={q.currentId ? 'Continue the queue' : 'Play the queue'} aria-label={q.currentId ? 'Continue the queue' : 'Play the queue'} onClick={() => { void queueStart(); onClose(); }}><Play size={18} fill="currentColor" /></button>
+            <button type="button" className="icon-btn small" title="Build a queue from the selected options" aria-label="Build a queue from the selected options" disabled={!canBuild} onClick={() => void build(true)}><WandSparkles size={18} /></button>
+            <button type="button" className="icon-btn small" title="Clear queue" aria-label="Clear queue" onClick={() => setConfirmClear(true)}><Trash2 size={18} /></button>
+          </div>
         </>
       )}
 
