@@ -52,10 +52,20 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
     }
 
     const chapterRequest = ref.verseStart === undefined;
-    const requiredCount = chapterRequest
-      ? await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)).then((row) => Number(row?.value) || 0)
-      : verseCount(ref);
-    const fullyDownloaded = await getSetting<boolean>(`downloaded:${tr}`, false);
+    let requiredCount = chapterRequest ? 0 : verseCount(ref);
+    let fullyDownloaded = false;
+    if (chapterRequest) {
+      try {
+        requiredCount = Number((await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)))?.value) || 0;
+      } catch {
+        // Cache metadata is optional; an online read can still recover the passage.
+      }
+    }
+    try {
+      fullyDownloaded = await getSetting<boolean>(`downloaded:${tr}`, false);
+    } catch {
+      // A settings-store failure must not prevent a public Scripture fetch.
+    }
     const localComplete = chapterRequest
       ? (requiredCount > 0
           ? hasExpectedVerses(local, 1, requiredCount)
@@ -94,7 +104,7 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
       if (selected.length) {
         throw new Error(`The Scripture service returned an incomplete passage (${selected.length} of ${expected || 'an unknown number'} verses).`);
       }
-      return local.length ? null : null;
+      return null;
     }
 
     // Playback uses the successful network response immediately. Local persistence
