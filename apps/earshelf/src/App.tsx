@@ -87,6 +87,16 @@ export default function App() {
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => { if (!cancelled) void import('@fontsource-variable/literata'); };
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(load, { timeout: 2500 });
+      return () => { cancelled = true; window.cancelIdleCallback(id); };
+    }
+    const id = window.setTimeout(load, 1400);
+    return () => { cancelled = true; window.clearTimeout(id); };
+  }, []);
   // Barlow is only used by the Dark look's short display headings; load it after the first paint.
   useEffect(() => {
     if (look !== 'dark') return;
