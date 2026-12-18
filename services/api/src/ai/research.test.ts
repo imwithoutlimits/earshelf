@@ -225,7 +225,7 @@ test('strict research audit reviews uncited factual blocks and attaches only ver
 
 
 test('section evidence packs stay bounded and writing makes one focused call per outline section', async () => {
-  const brief = { workingTitle: 'Evidence review', audience: 'General reader', thesis: 'Understand outcomes', scope: '', freshness: '', searchQueries: [], sections: [
+  const brief = { workingTitle: 'Evidence review', audience: 'General reader', thesis: 'Understand outcomes', scope: '', freshness: '', searchQueries: ['research findings and reported outcomes'], sections: [
     { heading: 'Measured outcomes', purpose: 'Assess measured outcomes and reported effects' },
     { heading: 'Limitations', purpose: 'Assess limitations, caveats and uncertainty' },
     { heading: 'Conclusion', purpose: 'Synthesize the findings and remaining questions' },
