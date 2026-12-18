@@ -104,7 +104,7 @@
   --radius-panel: var(--radius-md);
 }
 
-/* EarShelf: the blue Poster is the first-run/default look.
+/* EarShelf: Dark is the first-run/default look; Poster blue remains selectable.
    Contrast: --ink-2 is 4.5:1 or better on all three surfaces, --ink-3 on the page background (see contrast.test.ts). */
 :root[data-app="earshelf"] {
   --ground: #0B34B5;
