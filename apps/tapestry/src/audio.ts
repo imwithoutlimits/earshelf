@@ -160,10 +160,11 @@ class Player {
   moveWellGroup(sourceId: string, targetId: string) {
     if (!sourceId || !targetId || sourceId === targetId) return;
     const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
-    // Keep the current Well anchored while it is playing. Only upcoming Wells move,
-    // so the current passage and the rest of its Well remain in the expected order.
-    const past = this.s.queue.slice(0, this.s.index);
-    const upcoming = this.s.queue.slice(this.s.index);
+    // Keep the current Well anchored once playback has begun. Before playback,
+    // every Well can move, including the first one in the playlist.
+    const keepCurrent = this.s.playing || this.s.waiting || this.s.loading || this.s.elapsed > 0 || this.s.progress > 0;
+    const past = keepCurrent ? this.s.queue.slice(0, this.s.index) : [];
+    const upcoming = keepCurrent ? this.s.queue.slice(this.s.index) : this.s.queue;
     const groups = new Map<string, QItem[]>();
     const order: string[] = [];
     for (const item of upcoming) {
@@ -171,7 +172,7 @@ class Player {
       if (!groups.has(id)) { groups.set(id, []); order.push(id); }
       groups.get(id)!.push(item);
     }
-    const activeId = upcoming[0] ? groupId(upcoming[0]) : '';
+    const activeId = keepCurrent && upcoming[0] ? groupId(upcoming[0]) : '';
     if (sourceId === activeId) return;
     const from = order.indexOf(sourceId), to = order.indexOf(targetId);
     if (from < 0 || to < 0 || from === to) return;
@@ -182,7 +183,7 @@ class Player {
     const insertAt = targetId === activeId ? 1 : to;
     order.splice(insertAt, 0, moving);
     const queue = [...past, ...order.flatMap((id) => groups.get(id) ?? [])];
-    this.set({ queue, index: past.length });
+    this.set({ queue, index: past.length, shuffle: false });
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
