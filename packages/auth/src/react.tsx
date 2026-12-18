@@ -153,7 +153,7 @@ export function SignIn({
   }
 
   return (
-    <main className={`auth-screen ${isTapestry ? 'auth-screen--tapestry' : 'auth-screen--earshelf'}`}>
+    <div className={`auth-screen ${isTapestry ? 'auth-screen--tapestry' : 'auth-screen--earshelf'}`} role={isTapestry ? undefined : 'main'}>
       <div className="auth-layout">
         <section className="auth-story" aria-label={isTapestry ? 'About Tapestry' : 'About EarShelf'}>
           <BrandMark brand={brand} />
@@ -268,7 +268,7 @@ export function SignIn({
         </div>
         </form>
       </div>
-    </main>
+    </div>
   );
 }
 
