@@ -330,32 +330,6 @@ export function rankResearchSources(sources: ResearchSource[]): ResearchSource[]
   return [...selected, ...deferred];
 }
 
-export function buildResearchEvidencePack(sources: ResearchSource[], prompt: string, brief: ResearchBrief): { sources: ResearchSource[]; text: string } {
-  const ranked = rankResearchSources(sources);
-  const passages: Passage[] = [];
-  for (const source of ranked) {
-    const blocks = source.content.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
-    const chunks = blocks.flatMap((block) => block.length <= 1100 ? [block] : block.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [block.slice(0, 1000)]);
-    chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
-  }
-  const queries = [prompt, brief.thesis, ...brief.sections.map((section) => `${section.heading} ${section.purpose}`)].filter((q) => q.trim().length > 2);
-  const chosen = new Set<string>();
-  for (const query of queries) for (const passage of retrieve(passages, query, Math.max(3, Math.min(8, ranked.length)))) chosen.add(passage.id);
-  const byId = new Map(passages.map((passage) => [passage.id, passage]));
-  const entries: string[] = [];
-  let total = 0;
-  for (const source of ranked) {
-    const selected = passages.filter((p) => p.sectionId === source.id && chosen.has(p.id)).slice(0, 3);
-    const excerpts = selected.length ? selected : passages.filter((p) => p.sectionId === source.id).slice(0, 1);
-    const body = excerpts.map((p) => `[${p.id}] ${p.text}`).join('\n');
-    const entry = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nType: ${source.sourceType ?? 'other'}; quality: ${source.quality ?? 'limited'}; relevance: ${(source.relevance ?? 0).toFixed(2)}; independent: ${source.independent !== false}\nRelevant passages:\n${body}`;
-    if (total + entry.length > 95_000) continue;
-    entries.push(entry); total += entry.length;
-  }
-  void byId;
-  return { sources: ranked, text: entries.join('\n\n') };
-}
-
 export async function planResearchAssignment(ai: AiProvider, prompt: string, depth: ResearchDepth = 'detailed', context: { scope?: string; audience?: string; freshness?: string; instructions?: string } = {}): Promise<ResearchBrief> {
   const today = new Date().toISOString().slice(0, 10);
   const raw = await ai.complete(SYSTEM, `Interpret this research assignment. Make a useful, answerable plan without inventing scope. User context: ${JSON.stringify(context)}. Depth: ${depth}. Current date: ${today}. Produce complementary, focused search queries: ${limits[depth].queries} for this depth. Include recent/current searches only where freshness or the subject requires it. Return JSON only: {"workingTitle":string,"audience":string,"thesis":string,"scope":string,"freshness":string,"searchQueries":string[],"sections":[{"heading":string,"purpose":string}],"assumptions":string[]}. Include background, evidence, differing perspectives, limitations and conclusion where appropriate.\n\nUSER REQUEST: ${prompt.slice(0, 2000)}`, { maxTokens: depth === 'comprehensive' ? 3600 : 1800, validate: (out) => { const v = parseJson<{ workingTitle?: unknown; searchQueries?: unknown; sections?: unknown }>(out); return !!v && (typeof v.workingTitle === 'string' || v.workingTitle === undefined) && Array.isArray(v.searchQueries) && v.searchQueries.some((q) => typeof q === 'string' && q.trim().length >= 5) && Array.isArray(v.sections) && v.sections.some((s) => !!s && typeof s === 'object' && typeof (s as { heading?: unknown }).heading === 'string'); } });
