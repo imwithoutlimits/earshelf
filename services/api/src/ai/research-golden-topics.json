@@ -1,0 +1,62 @@
+[
+  {
+    "id": "history-01",
+    "category": "history",
+    "prompt": "How did the trans-Saharan trade networks shape political power, urban life and cultural exchange in West Africa between the eighth and sixteenth centuries?"
+  },
+  {
+    "id": "current-01",
+    "category": "current-affairs",
+    "prompt": "What are the most consequential recent developments in global AI regulation, and how do the approaches of the European Union, United States and African Union differ?"
+  },
+  {
+    "id": "science-01",
+    "category": "science",
+    "prompt": "What does the strongest current evidence say about the effectiveness and limitations of mRNA vaccines beyond COVID-19?"
+  },
+  {
+    "id": "conflict-01",
+    "category": "conflicting-evidence",
+    "prompt": "What does research establish, and what remains disputed, about the effects of school smartphone restrictions on student learning and wellbeing?"
+  },
+  {
+    "id": "statistics-01",
+    "category": "official-statistics",
+    "prompt": "How have youth unemployment and labour-force participation changed in Nigeria over the last decade, and what do official statistics say about regional and gender differences?"
+  },
+  {
+    "id": "policy-01",
+    "category": "african-policy",
+    "prompt": "How has the implementation of the African Continental Free Trade Area progressed, and what evidence exists about its effects on intra-African trade?"
+  },
+  {
+    "id": "controversy-01",
+    "category": "contested-claims",
+    "prompt": "What is the evidence for and against claims that ultra-processed foods independently increase long-term health risks, and what are the major methodological limitations?"
+  },
+  {
+    "id": "comparative-01",
+    "category": "comparison",
+    "prompt": "Compare the energy reliability, cost and emissions trade-offs of grid-scale solar-plus-storage, natural gas and nuclear power for rapidly growing economies."
+  },
+  {
+    "id": "scarce-01",
+    "category": "evidence-scarcity",
+    "prompt": "What reliable evidence is available about the long-term economic effects of community-based digital literacy programmes in rural West Africa, and where are the evidence gaps?"
+  },
+  {
+    "id": "primary-01",
+    "category": "primary-sources",
+    "prompt": "What do the primary documents and official records reveal about the negotiations that led to Ghanaian independence, and how do historians interpret their significance?"
+  },
+  {
+    "id": "methods-01",
+    "category": "methodology",
+    "prompt": "How do randomized controlled trials, natural experiments and longitudinal observational studies differ when evaluating education interventions?"
+  },
+  {
+    "id": "technology-01",
+    "category": "technology",
+    "prompt": "What are the technical, economic and environmental constraints on green hydrogen becoming a major industrial energy source by 2040?"
+  }
+]

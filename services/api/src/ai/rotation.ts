@@ -9,8 +9,9 @@
  */
 export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean }): Promise<string> }
 export interface PoolMember { id: string; label: string; model: string; complete: Completion }
-export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[]; lastProvider?: string; lastModel?: string }
-export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string; avgLatencyMs?: number; lastLatencyMs?: number; inputTokens?: number; outputTokens?: number; estimatedUsd?: number; requestsToday?: number }
+export interface ProviderCallRecord { provider: string; model: string; latencyMs: number; completedAt: string; success: boolean; error?: string }
+export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[]; lastProvider?: string; lastModel?: string; calls: ProviderCallRecord[] }
+export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string; avgLatencyMs?: number; lastLatencyMs?: number; inputTokens?: number; outputTokens?: number; estimatedUsd?: number; requestsToday?: number; usageEstimated?: boolean }
 
 /** Thrown by a member so the rotation knows why it failed. */
 export class ProviderError extends Error {
@@ -41,6 +42,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
   const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
   let cursor = 0;
   let lastProvider = ''; let lastModel = '';
+  const calls: ProviderCallRecord[] = [];
 
   const complete: Completion = async (system, user, opts) => {
     if (!members.length) throw new Error('No AI provider is set up.');
@@ -64,10 +66,12 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
         }
         lastProvider = members[i].id; lastModel = members[i].model;
         state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;
+        calls.push({ provider: members[i].id, model: members[i].model, latencyMs: state[i].lastLatencyMs, completedAt: new Date(now()).toISOString(), success: true });
         return out;
       } catch (e) {
         last = e;
         state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
+        calls.push({ provider: members[i].id, model: members[i].model, latencyMs: state[i].lastLatencyMs, completedAt: new Date(now()).toISOString(), success: false, error: state[i].lastError });
         const rest = restFor(e);
         if (rest > 0) state[i].until = now() + rest;
       }
@@ -81,6 +85,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
     get lastModel() { return lastModel; },
     get model() { return members.map((m) => m.model).join(' | '); },
     complete,
+    calls,
     stats: () => members.map((m, i) => ({ id: m.id, label: m.label, model: m.model, ok: state[i].ok, failed: state[i].failed, restingMs: Math.max(0, state[i].until - now()), lastError: state[i].lastError, avgLatencyMs: state[i].samples ? Math.round(state[i].totalMs / state[i].samples) : 0, lastLatencyMs: state[i].lastLatencyMs })),
   };
 }
