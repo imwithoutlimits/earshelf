@@ -197,3 +197,25 @@ test('excerpt mismatch is claim-local: qualified claim, article still delivered'
   assert.equal(out.claims[1].verificationStatus, 'qualified');
   assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
 });
+
+test('BM25-backed section evidence selects relevant passages and respects the character bound', () => {
+  const rows: ResearchSource[] = [
+    { id: 'S1', title: 'General overview', url: 'https://example.org/overview', publishedDate: null, content: 'General background and unrelated introductory material. '.repeat(20) + '\n\n' + 'Nigeria youth employment labour-force participation survey unemployment statistics. '.repeat(18) },
+    { id: 'S2', title: 'Independent context', url: 'https://example.net/context', publishedDate: null, content: 'Different context and methodological limitations for labour market measurement. '.repeat(15) },
+  ];
+  const ranked = rankResearchSources(rows);
+  assert.equal(ranked.length, 2);
+  const pack = buildSectionEvidencePack(rows, 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 2400);
+  assert.ok(pack.length <= 2400);
+  assert.match(pack, /Nigeria youth employment labour-force participation survey unemployment statistics/);
+  assert.match(pack, /S1/);
+});
+
+test('section evidence pack never invents source IDs when no passage matches', () => {
+  const rows: ResearchSource[] = [
+    { id: 'S1', title: 'Source', url: 'https://example.org/source', publishedDate: null, content: 'The report discusses agricultural production and rainfall patterns. '.repeat(12) },
+  ];
+  const pack = buildSectionEvidencePack(rows, 'quantum computing semiconductor lithography', { heading: 'Quantum computing', purpose: 'Assess qubit error correction' }, 16000);
+  assert.match(pack, /\[S1\]/);
+  assert.doesNotMatch(pack, /\[S99\]/);
+});
