@@ -399,8 +399,11 @@ function validateResearchAuditOutput(out: string, claims: Array<{ index: number 
   const value = parseJson<{ approved?: unknown; issues?: unknown; caveats?: unknown; claimReviews?: unknown }>(out);
   if (!value || typeof value.approved !== 'boolean' || !Array.isArray(value.issues) || !Array.isArray(value.caveats ?? [])) return false;
   if (!Array.isArray(value.claimReviews)) return !strict;
+  // In claim-local mode, malformed or omitted individual reviews are handled as
+  // qualified units downstream; one bad review must not invalidate all others.
+  if (!strict) return true;
   const reviews = value.claimReviews as unknown[];
-  if (strict && reviews.length !== claims.length) return false;
+  if (reviews.length !== claims.length) return false;
   const seen = new Set<number>();
   return reviews.every((raw) => {
     if (!raw || typeof raw !== 'object') return false;
@@ -408,11 +411,8 @@ function validateResearchAuditOutput(out: string, claims: Array<{ index: number 
     if (!Number.isInteger(review.claimIndex) || review.claimIndex < 0 || review.claimIndex >= claims.length || seen.has(review.claimIndex)) return false;
     seen.add(review.claimIndex);
     if (!['verified', 'qualified', 'rejected', 'needs_research'].includes(review.status) || typeof review.note !== 'string') return false;
-    const evidence = review.supportingEvidence ?? [];
-    if (!Array.isArray(evidence) || !evidence.every((item) => !!item && typeof item.sourceId === 'string' && allowed.has(item.sourceId) && typeof item.excerpt === 'string' && item.excerpt.trim().length >= 20)) return false;
-    if (['verified', 'qualified'].includes(review.status) && review.note !== 'NON_FACTUAL' && evidence.length === 0) return false;
     return true;
-  }) && (!strict || seen.size === claims.length);
+  }) && seen.size === claims.length;
 }
 
 /** Build a small, section-specific evidence pack so writer requests never carry the whole research corpus. */
@@ -587,7 +587,15 @@ export async function buildResearchArticle(
     draftCaveats.push(`The evidence check did not fully approve the article; unsupported claims were removed or qualified. ${(verify.issues ?? []).slice(0, 3).join('; ')}`);
   }
   // Dedupe reviews (first wins); missing/duplicate/extra indices are caveats, not failures.
-  const reviews = new Map((verify?.claimReviews ?? []).map((r) => [r.claimIndex, r]));
+  const reviews = new Map<number, ResearchAuditReview>();
+  for (const raw of verify?.claimReviews ?? []) {
+    if (!raw || !Number.isInteger(raw.claimIndex) || raw.claimIndex < 0 || raw.claimIndex >= draftClaims.length ||
+      !['verified', 'qualified', 'rejected', 'needs_research'].includes(raw.status) || typeof raw.note !== 'string' || reviews.has(raw.claimIndex)) continue;
+    const supportingEvidence = Array.isArray(raw.supportingEvidence)
+      ? raw.supportingEvidence.filter((item) => !!item && typeof item.sourceId === 'string' && typeof item.excerpt === 'string')
+      : [];
+    reviews.set(raw.claimIndex, { ...raw, supportingEvidence });
+  }
   const missingReviews = draftClaims.filter((claim) => !reviews.has(claim.index));
   if (missingReviews.length) draftCaveats.push(`${missingReviews.length} content unit(s) were not individually reviewed and are retained as qualified.`);
   const exactEvidence = (review: ResearchAuditReview | undefined) => (review?.supportingEvidence ?? []).filter((item) => evaluated.some((source) => source.id === item.sourceId && item.excerpt.trim().length >= 20 && excerptMatchesSource(item.excerpt, source.content))).map((item) => ({ sourceId: item.sourceId, excerpt: item.excerpt.trim().slice(0, 500) }));
