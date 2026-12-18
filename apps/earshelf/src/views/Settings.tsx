@@ -163,16 +163,12 @@ export function Settings() {
     if (!user) return;
     setBusy(true);
     setNote(null);
+    // Logout must never wait for document uploads or a full sync cycle.
+    // Stop scheduling new work immediately and preserve the account-scoped
+    // database/outbox so pending changes can resume on the next sign-in.
+    player.pause();
+    stopSync();
     try {
-      // Make one best-effort sync attempt, but never trap the person in their account.
-      await syncNow(false);
-      const remaining = await pendingChanges();
-      player.pause();
-      stopSync();
-      // Keep account-scoped local data and its outbox when sync is incomplete.
-      // startSync resumes it for this same account; a different account is cleared
-      // by startSync's existing sync:user ownership check.
-      if (remaining === 0) await deleteAllUserContent();
       await signOutUser();
       location.reload();
     } catch (error) {
