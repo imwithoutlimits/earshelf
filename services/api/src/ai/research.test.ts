@@ -245,8 +245,8 @@ test('section evidence pack never invents source IDs when no passage matches', (
 });
 
 test('research writer makes one bounded generation call per outline section', async () => {
-  const first = '# Section One\\n\\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
-  const second = '## Section Two\\n\\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
+  const first = '# Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const second = '## Section Two\n\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown: first, caveats: [] }),
@@ -262,7 +262,7 @@ test('research writer makes one bounded generation call per outline section', as
 test('sentence audit can verify an uncited factual statement and attach its source', async () => {
   const uncited = 'The evidence about the topic, including measured outcomes and limitations, is important for understanding the issue.';
   const cited = 'The source also describes the measured outcomes and limitations of the topic. [S1]';
-  const markdown = `# A useful article\\n\\n${uncited}\\n\\n${cited}`;
+  const markdown = `# A useful article\n\n${uncited}\n\n${cited}`;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'A concise summary.', markdown, caveats: [] }),
@@ -276,6 +276,6 @@ test('sentence audit can verify an uncited factual statement and attach its sour
     ] }),
   ], false);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
-  assert.match(out.markdown, /important for understanding the issue\\. \\[S1\\]/);
+  assert.match(out.markdown, /important for understanding the issue\. \[S1\]/);
   assert.ok(out.claims.some((claim) => claim.text.includes('important for understanding') && claim.verificationStatus === 'verified'));
 });
