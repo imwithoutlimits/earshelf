@@ -69,7 +69,8 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
     const localComplete = chapterRequest
       ? (requiredCount > 0
           ? hasExpectedVerses(local, 1, requiredCount)
-          : fullyDownloaded && local.length > 0 && local.every((row, index) => row.verse === index + 1))
+          : local.length > 0 && local.every((row, index) => row.verse === index + 1) &&
+            (fullyDownloaded || !navigator.onLine))
       : hasExpectedVerses(local, from, requiredCount);
     if (localComplete) return build(key, ref, local);
 
