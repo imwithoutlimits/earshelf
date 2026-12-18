@@ -157,10 +157,30 @@ async function rpcRoute(request: Request, db: D1Database, name: string, env: Bri
     return json(!!row);
   }
   if(name==='refund_usage'){
-    const daily=p.p_daily===true;const start=daily?new Date().toISOString().slice(0,10):(()=>{const d=new Date();d.setUTCDate(1);return d.toISOString().slice(0,10)})();
+    const daily=p.p_daily===true;
+    // Refund the period the units were consumed in when the caller supplies it;
+    // current period is only a fallback for legacy callers.
+    const start=/^\d{4}-\d{2}-\d{2}$/.test(String(p.p_period_start||''))?String(p.p_period_start):(daily?new Date().toISOString().slice(0,10):(()=>{const d=new Date();d.setUTCDate(1);return d.toISOString().slice(0,10)})());
     const amount=Math.max(0,Number(p.p_amount)||0);if(!amount)return json([]);
-    const row=await db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
-    return json(row?[{total_used:Number(row.used)}]:[]);
+    const refundKey=String(p.p_refund_key||'').slice(0,200);
+    if(!refundKey){
+      const row=await db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
+      return json(row?[{total_used:Number(row.used)}]:[]);
+    }
+    // Idempotent refund: ledger row per refund_key, claimed by a per-call token in
+    // one D1 batch (transactional), so replaying a failed refund never double-credits.
+    await db.prepare(`CREATE TABLE IF NOT EXISTS usage_refunds(refund_key TEXT PRIMARY KEY,user_id TEXT,product TEXT,metric TEXT,amount REAL,period_start TEXT,applied INTEGER NOT NULL DEFAULT 0,claim_token TEXT,created_at TEXT)`).run();
+    const token=crypto.randomUUID();
+    const results=await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO usage_refunds(refund_key,user_id,product,metric,amount,period_start,applied,claim_token,created_at) VALUES(?,?,?,?,?,?,0,?,?)`).bind(refundKey,p.p_user,p.p_product,p.p_metric,amount,start,token,now),
+      db.prepare(`UPDATE usage_counters SET used=MAX(0,used-?) WHERE user_id=? AND product=? AND metric=? AND period_start=? AND EXISTS(SELECT 1 FROM usage_refunds WHERE refund_key=? AND claim_token=? AND applied=0) RETURNING used`).bind(amount,p.p_user,p.p_product,p.p_metric,start,refundKey,token),
+      db.prepare(`UPDATE usage_refunds SET applied=1 WHERE refund_key=? AND claim_token=?`).bind(refundKey,token),
+    ]);
+    const row=(results[1]?.results||[])[0] as {used:number}|undefined;
+    if(row)return json([{total_used:Number(row.used)}]);
+    // Already refunded (or no counter row for that period): report current total, no double credit.
+    const current=await db.prepare('SELECT used FROM usage_counters WHERE user_id=? AND product=? AND metric=? AND period_start=?').bind(p.p_user,p.p_product,p.p_metric,start).first<{used:number}>();
+    return json(current?[{total_used:Number(current.used)}]:[]);
   }
   if(name==='record_learning_day'){
     if(p.p_product!=='earshelf')return json({error:'unsupported_product'},400);

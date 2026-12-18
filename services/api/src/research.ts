@@ -3,7 +3,7 @@ import { rest, storageUpload } from './persistence.ts';
 import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure } from '../../../packages/core/src/index.ts';
 import { getAiProvider } from './ai/provider.ts';
 import { isRetryableProviderError } from './ai/rotation.ts';
-import { refundUsage } from './entitlements.ts';
+import { refundUsage, usagePeriodStart } from './entitlements.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
 
 export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
@@ -16,8 +16,16 @@ export function researchWorkerStatus() {
   return { started: workerStarted, busy: workerBusy, workerId, lastPollAt, lastClaimAt };
 }
 const logResearch = (event: string, fields: Record<string, unknown> = {}) => console.info(JSON.stringify({ event, workerId, ...fields }));
-const stampedUnits = (instructions: string | null | undefined) => { const m = /\[research-units:(\d+)\]/.exec(instructions ?? ''); return m ? Number(m[1]) : 0; };
-const withUnitsStamp = (instructions: string, units?: number) => units && units > 0 ? `[research-units:${units}]\n${instructions.replace(/\[research-units:\d+\]\s*/g, '')}`.trim() : instructions;
+// Units + the usage period they were consumed in, stamped at submit so a later
+// terminal-failure refund credits the original period even across a month boundary.
+const stampedUnits = (instructions: string | null | undefined) => { const m = /\[research-units:(\d+)(?:@\d{4}-\d{2}-\d{2})?\]/.exec(instructions ?? ''); return m ? Number(m[1]) : 0; };
+const stampedPeriod = (instructions: string | null | undefined, fallbackAt?: string) => { const m = /\[research-units:\d+@(\d{4}-\d{2}-\d{2})\]/.exec(instructions ?? ''); if (m) return m[1]; const at = fallbackAt ? new Date(fallbackAt) : new Date(); return usagePeriodStart('ai_requests', Number.isNaN(at.getTime()) ? new Date() : at); };
+const withUnitsStamp = (instructions: string, units?: number) => units && units > 0 ? `[research-units:${units}@${usagePeriodStart('ai_requests')}]\n${instructions.replace(/\[research-units:\d+(?:@\d{4}-\d{2}-\d{2})?\]\s*/g, '')}`.trim() : instructions;
+// The DB enforces one active job per project (unique partial index
+// research_jobs_one_active_per_project in canonical D1 + PG 0057 + prod). Map its
+// violation to the same conflict the pre-checks raise, instead of leaking a raw DB error.
+export const isActiveJobConflict = (error: unknown) => /research_jobs_one_active_per_project|unique constraint failed: research_jobs\.project_id|duplicate key.*research_jobs/i.test(error instanceof Error ? error.message : String(error ?? ''));
+const activeJobConflict = () => new Error('research_update_conflict: This research project is already running. Wait for it to finish before retrying.');
 const safeDomain = (raw: string) => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 const workerId = randomUUID();
 
@@ -64,7 +72,7 @@ export async function updateResearchProject(userId: string, projectId: string, u
   const jobId = randomUUID();
   await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { instructions: stampedMerged, brief: null, status: 'queued', stage: 'queued', progress: 0, error: null }, prefer: 'return=minimal' });
   try { await rest('research_jobs', { method: 'POST', body: { id: jobId, project_id: projectId, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null }, prefer: 'return=minimal' }); }
-  catch (error) { await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: project.status, stage: project.stage, progress: project.progress, brief: project.brief, instructions: project.instructions, error: project.error }, prefer: 'return=minimal' }).catch(() => {}); throw error; }
+  catch (error) { if (isActiveJobConflict(error)) throw activeJobConflict(); await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: project.status, stage: project.stage, progress: project.progress, brief: project.brief, instructions: project.instructions, error: project.error }, prefer: 'return=minimal' }).catch(() => {}); throw error; }
   return { projectId, jobId };
 }
 
@@ -79,7 +87,7 @@ export async function cancelResearchJob(userId: string, id: string) {
   if (queued.length) {
     const project = one(await rest<Array<{ instructions: string }>>(`research_projects?id=eq.${queued[0].project_id}&user_id=eq.${userId}&select=instructions`));
     await rest(`research_projects?id=eq.${queued[0].project_id}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: 'cancelled', stage: 'cancelled', error: 'Research cancelled before it began.' }, prefer: 'return=minimal' });
-    await refundUsage(userId, 'ai_requests', stampedUnits(project?.instructions));
+    await refundUsage(userId, 'ai_requests', stampedUnits(project?.instructions), 'earshelf', { periodStart: stampedPeriod(project?.instructions, queued[0].created_at), refundKey: `research-job:${queued[0].id}` });
     return queued;
   }
   return rest<ResearchJobRow[]>(`research_jobs?id=eq.${id}&user_id=eq.${userId}&status=eq.running`, { method: 'PATCH', body: { cancel_requested: true }, prefer: 'return=representation' });
@@ -89,7 +97,8 @@ export async function retryResearchProject(userId: string, projectId: string, al
   if (!project) return null;
   if (project.status === 'queued' || project.status === 'running') throw new Error('research_update_conflict: This research project is already running. Wait for it to finish before retrying.');
   const jobId = randomUUID();
-  await rest('research_jobs', { method: 'POST', body: { id: jobId, project_id: project.id, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null }, prefer: 'return=minimal' });
+  try { await rest('research_jobs', { method: 'POST', body: { id: jobId, project_id: project.id, user_id: userId, product: 'earshelf', status: 'queued', stage: 'queued', progress: 0, error: null, cancel_requested: false, allow_gemini: allowGemini, provider: provider ?? null, model: model ?? null }, prefer: 'return=minimal' }); }
+  catch (error) { if (isActiveJobConflict(error)) throw activeJobConflict(); throw error; }
   await rest(`research_projects?id=eq.${projectId}&user_id=eq.${userId}`, { method: 'PATCH', body: { status: 'queued', stage: 'queued', progress: 0, error: null, instructions: withUnitsStamp(project.instructions ?? '', units) }, prefer: 'return=minimal' });
   return { projectId, jobId };
 }
@@ -190,7 +199,7 @@ async function pollResearchQueue() {
         logResearch(shouldRetry ? 'research_retry_queued' : cancelled ? 'research_cancelled' : 'research_failed', { jobId: job.id, projectId: job.project_id, attempts: job.attempts ?? null, error: message.slice(0, 300) });
         if (!shouldRetry) {
           const project = one(await rest<Array<{ instructions: string }>>(`research_projects?id=eq.${job.project_id}&select=instructions`).catch(() => []));
-          await refundUsage(job.user_id, 'ai_requests', stampedUnits(project?.instructions));
+          await refundUsage(job.user_id, 'ai_requests', stampedUnits(project?.instructions), 'earshelf', { periodStart: stampedPeriod(project?.instructions, job.created_at), refundKey: `research-job:${job.id}` });
           void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: job.user_id, product: 'earshelf', kind: 'research-article-failed', provider: null, model: null, prompt_version: 'research-v2', input_ref: { projectId: job.project_id, jobId: job.id }, output: { error: message.slice(0, 500), attempts: job.attempts ?? null, cancelled } } }).catch((e) => console.error(JSON.stringify({ event: 'research_failure_log_failed', jobId: job.id, error: e instanceof Error ? e.message.slice(0, 200) : 'unknown' })));
         }
       }
