@@ -247,7 +247,8 @@ test('section evidence packs stay bounded and writing makes one focused call per
       caveats: [],
     });
   } };
-  const auditor: AiProvider = { id: 'auditor-fixture', model: 'fixture', async complete() { return JSON.stringify({ approved: true, issues: [], caveats: [] }); } };
+  let auditorPromptLength = 0;
+  const auditor: AiProvider = { id: 'auditor-fixture', model: 'fixture', async complete(_system, user) { auditorPromptLength = user.length; return JSON.stringify({ approved: true, issues: [], caveats: [] }); } };
   let searchCalls = 0;
   const out = await buildResearchArticle(writer, 'Explain the research findings', async () => { searchCalls++; return sources; }, {
     brief, mode: 'draft', providers: { writer, auditor },
@@ -256,6 +257,7 @@ test('section evidence packs stay bounded and writing makes one focused call per
   assert.equal(searchCalls, 1);
   assert.equal(writerCalls[0].match(/This is section (\d+)/)?.[1], writerCalls[1].match(/This is section (\d+)/)?.[1]);
   assert.ok(writerCalls.every((call) => call.length < 22_000));
+  assert.ok(auditorPromptLength < 30_000);
   assert.match(out.markdown, /## Measured outcomes/);
   assert.match(out.markdown, /## Limitations/);
   assert.match(out.markdown, /## Conclusion/);
