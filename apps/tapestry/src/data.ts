@@ -107,7 +107,7 @@ export async function addToWell(wellId: string, key: string): Promise<boolean> {
   await db.items.add({ id: uid(), wellId, ref: key, position: here.length, updatedAt: Date.now() }); await db.wells.update(wellId, { updatedAt: Date.now() });
   await award(elsewhere ? 'add_to_well' : 'save_passage', key); return true;
 }
-export const removeItem = async (id: string) => { const it = await db.items.get(id); await db.items.delete(id); if (it) { const rest = (await db.items.where('wellId').equals(it.wellId).toArray()).sort((a, b) => a.position - b.position); await Promise.all(rest.map((r, i) => db.items.update(r.id, { position: i }))); } };
+export const removeItem = async (id: string) => { const it = await db.items.get(id); if (!it) return; const now = Date.now(); await db.transaction('rw', db.items, db.wells, async () => { await db.items.delete(id); const rest = (await db.items.where('wellId').equals(it.wellId).toArray()).sort((a, b) => a.position - b.position); await Promise.all(rest.map((r, i) => db.items.update(r.id, { position: i, updatedAt: now }))); await db.wells.update(it.wellId, { updatedAt: now }); }); };
 /** Re-ordering a well is "structuring": it earns XP once per well per day. */
 export async function moveItem(wellId: string, id: string, dir: -1 | 1) {
   const list = (await db.items.where('wellId').equals(wellId).toArray()).sort((a, b) => a.position - b.position); const i = list.findIndex((x) => x.id === id), j = i + dir;
