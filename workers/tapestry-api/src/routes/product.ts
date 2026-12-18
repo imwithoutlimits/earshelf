@@ -166,7 +166,14 @@ export async function handleProductRoutes(
     query += ` ORDER BY book, chapter, verse LIMIT ? OFFSET ?`;
     bindings.push(limit, offset);
     const { results } = await db.prepare(query).bind(...bindings).all();
-    return json({ verses: results ?? [] }, 200, cors);
+    let expectedVerseCount: number | null = null;
+    if (book > 0 && chapter > 0) {
+      const chapterRow = await db.prepare(
+        "SELECT verses FROM bible_chapters WHERE book = ? AND chapter = ?"
+      ).bind(book, chapter).first<{ verses: number }>();
+      expectedVerseCount = chapterRow?.verses ?? null;
+    }
+    return json({ verses: results ?? [], expectedVerseCount }, 200, cors);
   }
 
   if (path === "/v1/search/verses" && request.method === "GET") {
