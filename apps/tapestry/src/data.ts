@@ -55,8 +55,11 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
     const requiredCount = chapterRequest
       ? await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)).then((row) => Number(row?.value) || 0)
       : verseCount(ref);
+    const fullyDownloaded = await getSetting<boolean>(`downloaded:${tr}`, false);
     const localComplete = chapterRequest
-      ? requiredCount > 0 && hasExpectedVerses(local, 1, requiredCount)
+      ? (requiredCount > 0
+          ? hasExpectedVerses(local, 1, requiredCount)
+          : fullyDownloaded && local.length > 0 && local.every((row, index) => row.verse === index + 1))
       : hasExpectedVerses(local, from, requiredCount);
     if (localComplete) return build(key, ref, local);
 
@@ -75,8 +78,11 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
         Number.isInteger(row.verse) && row.verse > 0 && typeof row.text === 'string')
       .sort((a, b) => a.verse - b.verse);
     const selected = fetched.filter(inRange);
+    // Older deployed Workers do not include expectedVerseCount yet. A
+    // chapter query is unpaginated, so a contiguous result starting at verse 1
+    // is still usable; newer Workers also let us detect missing trailing verses.
     const expected = chapterRequest
-      ? Number(response.expectedVerseCount) || 0
+      ? Number(response.expectedVerseCount) || fetched.length
       : verseCount(ref);
     const complete = chapterRequest
       ? expected > 0 && hasExpectedVerses(fetched, 1, expected)
