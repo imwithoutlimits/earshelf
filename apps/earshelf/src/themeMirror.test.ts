@@ -5,7 +5,7 @@ import { DEFAULT_THEME, THEME_MIRROR_KEY, readThemeMirror, themeAttribute, write
 test('nothing chosen yet means the warm Dark look', () => {
   assert.equal(DEFAULT_THEME, 'dark');
   assert.equal(readThemeMirror({ getItem: () => null }), 'dark');
-  assert.equal(readThemeMirror(undefined), 'blue');
+  assert.equal(readThemeMirror(undefined), 'dark');
 });
 test('a saved choice is read back; junk and a blocked store fall back to the default', () => {
   for (const t of ['system', 'light', 'dark', 'blue']) assert.equal(readThemeMirror({ getItem: (k) => (k === THEME_MIRROR_KEY ? t : null) }), t);
