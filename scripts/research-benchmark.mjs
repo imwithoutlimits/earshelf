@@ -11,11 +11,35 @@ const allowGemini = process.env.RESEARCH_ALLOW_GEMINI === 'true';
 const timeoutMs = Number(process.env.RESEARCH_BENCHMARK_TIMEOUT_MS ?? 45 * 60_000);
 const args = process.argv.slice(2);
 const runAll = args.includes('--all');
+const allowProduction = args.includes('--allow-production');
 const topicArg = args.find((arg) => arg.startsWith('--topic='))?.slice('--topic='.length) ?? args.find((arg) => !arg.startsWith('--'));
 const selected = runAll ? topics : topics.filter((topic) => topic.id === (topicArg ?? 'history-01'));
 
-if (!base || !token) {
-  console.error('Set RESEARCH_API_URL to an isolated preview API and RESEARCH_AUTH_TOKEN to a test-user bearer token.');
+// Exact production hosts used by the deployed EarShelf/Tapestry API routes.
+// Keep this list explicit: unknown hosts are not silently assumed to be previews.
+const PRODUCTION_HOSTS = new Set([
+  'earshelf-api.buildingsaasapps.workers.dev',
+  'tapestry-api.buildingsaasapps.workers.dev',
+  'earshelf-api-tapestry.duckdns.org',
+]);
+
+function isProductionHost(value) {
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  return PRODUCTION_HOSTS.has(url.hostname.toLowerCase());
+}
+
+if (!base) {
+  console.error('Set RESEARCH_API_URL to an isolated preview API.');
+  process.exit(2);
+}
+if (isProductionHost(base) && !allowProduction) {
+  console.error('Refusing to run the research benchmark against a known production host: ' + new URL(base).hostname);
+  console.error('Use an isolated preview API. To deliberately override this protection, pass --allow-production.');
+  process.exit(2);
+}
+if (!token) {
+  console.error('Set RESEARCH_AUTH_TOKEN to a test-user bearer token.');
   process.exit(2);
 }
 if (!['quick', 'detailed', 'comprehensive'].includes(depth)) {
@@ -33,6 +57,9 @@ if (!selected.length) {
 if (runAll) {
   console.error('Running all 12 topics creates 12 research projects and consumes the test account AI/search budget.');
   console.error('Use --all only against an isolated preview and a dedicated test account.');
+}
+if (allowProduction) {
+  console.error('WARNING: --allow-production disables the production-host safety guard. Requests may create billable research projects.');
 }
 
 async function api(path, options = {}) {
