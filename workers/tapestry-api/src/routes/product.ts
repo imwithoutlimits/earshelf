@@ -166,19 +166,7 @@ export async function handleProductRoutes(
     query += ` ORDER BY book, chapter, verse LIMIT ? OFFSET ?`;
     bindings.push(limit, offset);
     const { results } = await db.prepare(query).bind(...bindings).all();
-    let expectedVerseCount: number | null = null;
-    if (book > 0 && chapter > 0) {
-      try {
-        const chapterRow = await db.prepare(
-          "SELECT verses FROM bible_chapters WHERE book = ? AND chapter = ?"
-        ).bind(book, chapter).first<{ verses: number }>();
-        expectedVerseCount = chapterRow?.verses ?? null;
-      } catch {
-        // Older installations may not have the chapter catalogue table.
-        // The verse query remains valid; the client can still validate continuity.
-      }
-    }
-    return json({ verses: results ?? [], expectedVerseCount }, 200, cors);
+    return json({ verses: results ?? [] }, 200, cors);
   }
 
   if (path === "/v1/search/verses" && request.method === "GET") {
