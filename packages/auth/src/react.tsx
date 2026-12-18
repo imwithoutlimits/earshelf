@@ -91,6 +91,7 @@ export function SignIn({
   google?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("in");
+  const isTapestry = /tapestry/i.test(brand);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -152,14 +153,25 @@ export function SignIn({
   }
 
   return (
-    <main className="auth-screen">
-      <form className="auth-card auth-card-v2 stack" onSubmit={(e) => void submit(e)}>
-        <BrandMark brand={brand} />
-        <div className="auth-hero">
-          <h1 className="auth-title">{title}</h1>
-          <p className="auth-sub">{subtitle}</p>
-          <p className="hint auth-blurb">{blurb}</p>
-        </div>
+    <main className={`auth-screen ${isTapestry ? 'auth-screen--tapestry' : 'auth-screen--earshelf'}`}>
+      <div className="auth-layout">
+        <section className="auth-story" aria-label={isTapestry ? 'About Tapestry' : 'About EarShelf'}>
+          <BrandMark brand={brand} />
+          <p className="auth-eyebrow">{isTapestry ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
+          <h2 className="auth-story-title">{isTapestry ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
+          <p className="auth-story-copy">{blurb}</p>
+          <div className="auth-story-notes">
+            <span>{isTapestry ? 'Gather passages into wells' : 'Bring your reading together'}</span>
+            <span>{isTapestry ? 'Keep reflections close' : 'Read or listen, your way'}</span>
+            <span>Continue across your devices</span>
+          </div>
+        </section>
+        <form className="auth-card auth-card-v2 stack" onSubmit={(e) => void submit(e)}>
+          <div className="auth-hero">
+            <p className="auth-form-kicker">{mode === 'up' ? 'GET STARTED' : mode === 'link' ? 'PASSWORDLESS ACCESS' : 'YOUR SPACE IS READY'}</p>
+            <h1 className="auth-title">{title}</h1>
+            <p className="auth-sub">{subtitle}</p>
+          </div>
 
         {google && auth && (
           <>
@@ -254,7 +266,8 @@ export function SignIn({
             </button>
           )}
         </div>
-      </form>
+        </form>
+      </div>
     </main>
   );
 }
