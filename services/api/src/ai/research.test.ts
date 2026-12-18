@@ -233,17 +233,17 @@ test('section evidence packs stay bounded and writing makes one focused call per
   const pack = buildSectionEvidencePack(sources, 'Explain the research findings', brief.sections[0]);
   assert.ok(pack.length > 0);
   assert.ok(pack.length <= 16_000);
-  assert.match(pack, /\\[S1\\]|\\[S2\\]/);
+  assert.match(pack, /\[S1\]|\[S2\]/);
   const writerCalls: string[] = [];
   const writer: AiProvider = { id: 'writer-fixture', model: 'fixture', async complete(_system, user) {
     writerCalls.push(user);
     if (writerCalls.length === 1) throw new Error('temporary provider timeout');
     const heading = /exact section heading "## ([^"]+)"/.exec(user)?.[1] ?? 'Section';
-    const index = writerCalls.length;
+    const isFirstSection = user.includes('This is section 1 of');
     return JSON.stringify({
-      title: index === 1 ? 'Evidence review' : '',
-      summary: index === 1 ? 'A concise evidence-led summary.' : '',
-      markdown: `## ${heading}\\n\\nThe available evidence describes the ${heading.toLowerCase()} and its limitations. [S1] ${'Further analysis considers the reported evidence and uncertainty. '.repeat(3)}`,
+      title: isFirstSection ? 'Evidence review' : '',
+      summary: isFirstSection ? 'A concise evidence-led summary.' : '',
+      markdown: `## ${heading}\n\nThe available evidence describes the ${heading.toLowerCase()} and its limitations. [S1] ${'Further analysis considers the reported evidence and uncertainty. '.repeat(3)}`,
       caveats: [],
     });
   } };
@@ -254,7 +254,7 @@ test('section evidence packs stay bounded and writing makes one focused call per
   });
   assert.equal(writerCalls.length, brief.sections.length + 1);
   assert.equal(searchCalls, 1);
-  assert.equal(writerCalls[0].match(/This is section (\\d+)/)?.[1], writerCalls[1].match(/This is section (\\d+)/)?.[1]);
+  assert.equal(writerCalls[0].match(/This is section (\d+)/)?.[1], writerCalls[1].match(/This is section (\d+)/)?.[1]);
   assert.ok(writerCalls.every((call) => call.length < 22_000));
   assert.match(out.markdown, /## Measured outcomes/);
   assert.match(out.markdown, /## Limitations/);
