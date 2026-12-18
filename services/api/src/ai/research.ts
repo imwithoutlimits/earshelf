@@ -617,14 +617,14 @@ export async function buildResearchArticle(
     const review = reviews.get(i + 1);
     if (!review) {
       draftCaveats.push('The evidence verifier omitted a summary sentence; it is retained as qualified.');
-      const clean = part.replace(/\\s*\\[(S\\d+)\\]/g, '').trim();
+      const clean = part.replace(/\s*\[(S\d+)\]/g, '').trim();
       summaryPartsReviewed.push(clean);
       claims.push({ text: clean, sourceIds: [], verificationStatus: 'qualified', verificationNote: 'The evidence verifier did not review this sentence.', supportingEvidence: [] });
       continue;
     }
     if (review.status === 'rejected' || review.status === 'needs_research') {
       draftCaveats.push('A summary sentence contains an unresolved evidence gap and is marked qualified.');
-      const clean = part.replace(/\\s*\\[(S\\d+)\\]/g, '').trim();
+      const clean = part.replace(/\s*\[(S\d+)\]/g, '').trim();
       summaryPartsReviewed.push(clean);
       claims.push({ text: clean, sourceIds: [], verificationStatus: 'qualified', verificationNote: review.note, supportingEvidence: [] });
       continue;
@@ -652,8 +652,8 @@ export async function buildResearchArticle(
     };
     if (!review) {
       draftCaveats.push('The evidence verifier omitted an article sentence or table row; it is retained as qualified.');
-      keep(unit.text.replace(/\\s*\\[(S\\d+)\\]/g, '').trim());
-      claims.push({ text: unit.text.replace(/\\s*\\[(S\\d+)\\]/g, '').trim().slice(0, 1200), sourceIds: [], verificationStatus: 'qualified', verificationNote: 'The evidence verifier did not review this content unit.', supportingEvidence: [] });
+      keep(unit.text.replace(/\s*\[(S\d+)\]/g, '').trim());
+      claims.push({ text: unit.text.replace(/\s*\[(S\d+)\]/g, '').trim().slice(0, 1200), sourceIds: [], verificationStatus: 'qualified', verificationNote: 'The evidence verifier did not review this content unit.', supportingEvidence: [] });
       continue;
     }
     if (review.status === 'rejected') continue;
