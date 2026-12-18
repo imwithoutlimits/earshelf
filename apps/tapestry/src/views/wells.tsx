@@ -114,7 +114,7 @@ export function WellDetail({ id }: { id: string }) {
         nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
         return;
       }
-      player.setMode({ silence: true });
+      player.setMode({ silence: false });
       player.play([{
         key: first.key, title: first.title, text: first.text,
         wellId: w.id, wellName: w.name, index: 0,
