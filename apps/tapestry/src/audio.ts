@@ -107,7 +107,7 @@ export const MIN_RATE = 0.5, MAX_RATE = 2;
 export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 
 class Player {
-  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: true, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
+  s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
   private subs = new Set<() => void>(); private timer: ReturnType<typeof setInterval> | null = null; private gap: ReturnType<typeof setTimeout> | null = null;
   private ahead: Promise<void> = Promise.resolve(); private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
