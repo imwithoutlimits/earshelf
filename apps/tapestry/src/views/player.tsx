@@ -207,6 +207,7 @@ export function PlayerView() {
                 }}
                 style={{ touchAction: 'none', cursor: active ? 'default' : 'grab', opacity: active ? 0.3 : draggingQueueGroup === group.id ? 1 : 0.7, flex: 'none' }}
               ><Icon n="grip-vertical" s={22} /></button>
+              {!active && <button className="icon-btn plain" aria-label={`Remove ${group.name} from listening queue`} title="Remove from queue" onClick={() => player.removeWellGroup(group.id)} style={{ flex: 'none', opacity: 0.62 }}><Icon n="trash" s={18} /></button>}
             </div>
           );
         })}
