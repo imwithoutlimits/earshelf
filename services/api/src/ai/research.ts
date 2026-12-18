@@ -478,6 +478,7 @@ async function writeResearchArticleInSections(
       const evidence = buildSectionEvidencePack(sources, prompt, section, attempt === 0 ? 16_000 : 10_000);
       try {
         raw = await writer.complete(SYSTEM, makePrompt(evidence), { maxTokens: attempt === 0 ? maxTokens : Math.max(900, Math.floor(maxTokens * 0.75)), validate: validateSection });
+        if (!validateSection(raw)) throw new Error('The section response failed JSON, citation, or content validation.');
         break;
       } catch (error) {
         lastError = error;
@@ -485,7 +486,6 @@ async function writeResearchArticleInSections(
       }
     }
     if (!raw) throw new Error(`Research section "${section.heading}" did not return content: ${lastError instanceof Error ? lastError.message : 'empty response'}`);
-    if (!validateSection(raw)) throw new Error(`Research section "${section.heading}" returned invalid JSON, citations, or content after its bounded retry.`);
     const value = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(raw);
     if (!value?.markdown?.trim()) throw new Error(`The writer returned an incomplete section: ${section.heading}. Retry this section without repeating the research search.`);
     if (index === 0) {
