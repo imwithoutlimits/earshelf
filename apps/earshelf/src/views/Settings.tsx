@@ -44,7 +44,7 @@ import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
 import { ApiError, apiPost, authClient, signOutUser } from '../api';
 import { dataApiDownload, dataApiPut, dataApiUpload } from '../dataApi';
-import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
+import { stopSync, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
 import {
   PlanSummary,
