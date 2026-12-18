@@ -64,13 +64,17 @@ export async function searchLocal(q: string, limit = 25): Promise<string[]> {
 }
 
 export interface WellView { id: string; name: string; description: string; intro?: string; starter: boolean; items: Array<{ key: string; link?: string; note?: string; id?: string }>; prompts: string[]; minutes: number; memorize?: string; source?: StarterWell }
+/** Uses the same slow-listening estimate as curated starter Wells for personal and AI-created collections. */
+export function estimateItemsMinutes(items: Array<{ ref: string }>): number {
+  const secs = items.reduce((n, item) => { const r = parseRefKey(item.ref); return n + Math.max(1, r ? verseCount(r) : 1) * 10 + 4; }, 0);
+  return Math.max(1, Math.round(secs / 60));
+}
 const starterView = (w: StarterWell): WellView => ({ id: w.id, name: w.name, description: w.description, intro: w.intro, starter: true, items: w.items.map((i) => ({ key: i.ref, link: i.link, note: i.note })), prompts: w.prompts, minutes: estimateMinutes(w), memorize: w.memorize, source: w });
 export async function wellView(id: string): Promise<WellView | null> {
   const s = STARTER_WELLS.find((w) => w.id === id); if (s) return starterView(s);
   const w = await db.wells.get(id); if (!w || w.deleted) return null;
   const items = (await db.items.where('wellId').equals(id).toArray()).sort((a, b) => a.position - b.position);
-  const secs = items.reduce((n, i) => { const r = parseRefKey(i.ref); return n + Math.max(1, r ? verseCount(r) : 1) * 10 + 4; }, 0);
-  return { id, name: w.name, description: w.description, starter: false, items: items.map((i) => ({ key: i.ref, link: i.link, note: i.note, id: i.id })), prompts: [], minutes: Math.max(1, Math.round(secs / 60)) };
+  return { id, name: w.name, description: w.description, starter: false, items: items.map((i) => ({ key: i.ref, link: i.link, note: i.note, id: i.id })), prompts: [], minutes: estimateItemsMinutes(items) };
 }
 
 export async function createWell(name: string, description = '', keys: string[] = [], kind: WellRow['kind'] = 'mine', sourceId?: string): Promise<string> {
