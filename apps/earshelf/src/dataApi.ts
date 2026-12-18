@@ -1,4 +1,5 @@
 import { getAuthBearerToken, resolveAuthBaseUrl } from '../../../packages/shared/src/authClient';
+import { getGeminiConsentHeader } from '@wells/auth';
 import { ApiError, authClient } from './api';
 
 const DEFAULT_DATA_API_URL = 'https://earshelf-api.buildingsaasapps.workers.dev';
@@ -16,6 +17,7 @@ async function dataFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!headers.has('X-App-Source')) headers.set('X-App-Source', 'earshelf');
+  if (!headers.has('X-AI-Gemini-Consent')) headers.set('X-AI-Gemini-Consent', await getGeminiConsentHeader(authClient, 'earshelf'));
   if (!headers.has('Authorization')) {
     const token = await getAuthBearerToken(authClient);
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -49,6 +51,7 @@ export const dataApiUpload = (path: string, file: Blob | File, contentEncoding?:
 };
 export async function dataApiDownload(path: string): Promise<Blob> {
   const headers = new Headers({ 'X-App-Source': 'earshelf' });
+  headers.set('X-AI-Gemini-Consent', await getGeminiConsentHeader(authClient, 'earshelf'));
   const token = await getAuthBearerToken(authClient);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(dataApiUrl(path), { headers, credentials: 'include' });
