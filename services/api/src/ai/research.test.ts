@@ -245,7 +245,7 @@ test('section evidence pack never invents source IDs when no passage matches', (
 });
 
 test('research writer makes one bounded generation call per outline section', async () => {
-  const first = '# Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const first = '## Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
   const second = '## Section Two\n\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
