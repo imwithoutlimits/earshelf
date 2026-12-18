@@ -24,20 +24,100 @@ export async function enabledTranslations(): Promise<string[]> {
 export interface Passage { key: string; ref: Ref; title: string; verses: Array<{ n: number; text: string }>; text: string }
 const build = (key: string, ref: Ref, rows: Array<{ verse: number; text: string }>): Passage => { const verses = rows.map((r) => ({ n: r.verse, text: r.text })); return { key, ref, title: formatReference(ref), verses, text: verses.map((v) => v.text).join(' ') }; };
 
+// Share concurrent requests for the same passage/translation. Home can pre-load a
+// Well while a tap starts playback; both callers must await one fetch/cache operation.
+const passageLoads = new Map<string, Promise<Passage | null>>();
+const chapterCountKey = (tr: string, book: number, chapter: number) => `scripture-chapter-count:${tr}:${book}:${chapter}`;
+const hasExpectedVerses = (rows: Array<{ verse: number }>, from: number, count: number) =>
+  rows.length === count && rows.every((row, index) => row.verse === from + index);
+
 /** Text comes from this device first, then the server (and is kept for offline), so a passage read once is always available. */
 export async function loadPassage(key: string, trId?: string): Promise<Passage | null> {
   const ref = parseRefKey(key); if (!ref) return null;
   const tr = trId ?? await getTranslation();
-  const from = ref.verseStart ?? 1, to = ref.verseEnd ?? ref.verseStart ?? 999;
-  const inRange = (r: { verse: number }) => r.verse >= from && r.verse <= to;
-  const local = (await db.verses.where('[tr+book+chapter]').equals([tr, ref.book.n, ref.chapter]).toArray()).filter(inRange).sort((a, b) => a.verse - b.verse);
-  const need = ref.verseStart === undefined ? 1 : verseCount(ref);
-  if (local.length >= need) return build(key, ref, local);
-  if (navigator.onLine) {
-    const { verses } = await publicApiGet<{ verses: Array<{ book: number; chapter: number; verse: number; text: string }> }>(`/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`);
-    if (verses.length) { await db.verses.bulkPut(verses.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text }))); return build(key, ref, verses.filter(inRange)); }
+  const requestKey = `${tr}:${key}`;
+  const existing = passageLoads.get(requestKey);
+  if (existing) return existing;
+
+  const pending = (async (): Promise<Passage | null> => {
+    const from = ref.verseStart ?? 1, to = ref.verseEnd ?? ref.verseStart ?? 999;
+    const inRange = (r: { verse: number }) => r.verse >= from && r.verse <= to;
+    let local: VerseRow[] = [];
+    try {
+      local = (await db.verses.where('[tr+book+chapter]').equals([tr, ref.book.n, ref.chapter]).toArray())
+        .filter(inRange).sort((a, b) => a.verse - b.verse);
+    } catch (error) {
+      // A broken/unavailable local cache must not block a network read.
+      if (!navigator.onLine) throw error;
+    }
+
+    const chapterRequest = ref.verseStart === undefined;
+    const requiredCount = chapterRequest
+      ? await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)).then((row) => Number(row?.value) || 0)
+      : verseCount(ref);
+    const localComplete = chapterRequest
+      ? requiredCount > 0 && hasExpectedVerses(local, 1, requiredCount)
+      : hasExpectedVerses(local, from, requiredCount);
+    if (localComplete) return build(key, ref, local);
+
+    if (!navigator.onLine) return localComplete ? build(key, ref, local) : null;
+
+    const response = await publicApiGet<{
+      verses: Array<{ book: number; chapter: number; verse: number; text: string }>;
+      expectedVerseCount?: number | null;
+    }>(`/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`);
+    if (!response || !Array.isArray(response.verses)) {
+      throw new Error('The Scripture service returned an invalid passage response.');
+    }
+
+    const fetched = response.verses
+      .filter((row) => row.book === ref.book.n && row.chapter === ref.chapter &&
+        Number.isInteger(row.verse) && row.verse > 0 && typeof row.text === 'string')
+      .sort((a, b) => a.verse - b.verse);
+    const selected = fetched.filter(inRange);
+    const expected = chapterRequest
+      ? Number(response.expectedVerseCount) || 0
+      : verseCount(ref);
+    const complete = chapterRequest
+      ? expected > 0 && hasExpectedVerses(fetched, 1, expected)
+      : hasExpectedVerses(selected, from, expected);
+
+    if (!complete) {
+      // Never present a silently truncated chapter or verse range as complete.
+      if (localComplete) return build(key, ref, local);
+      if (selected.length) {
+        throw new Error(`The Scripture service returned an incomplete passage (${selected.length} of ${expected || 'an unknown number'} verses).`);
+      }
+      return local.length ? null : null;
+    }
+
+    // Playback uses the successful network response immediately. Local persistence
+    // is best-effort: an IndexedDB quota/transaction failure must not discard Scripture
+    // that D1 has already returned.
+    try {
+      await db.verses.bulkPut(fetched.map((row) => ({
+        key: `${tr}:${row.book}:${row.chapter}:${row.verse}`,
+        tr, book: row.book, chapter: row.chapter, verse: row.verse, text: row.text,
+      })));
+      if (chapterRequest && expected > 0) {
+        await db.settings.put({
+          key: chapterCountKey(tr, ref.book.n, ref.chapter),
+          value: expected,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // The passage remains usable for this session; a later request can retry caching.
+    }
+    return build(key, ref, selected);
+  })();
+
+  passageLoads.set(requestKey, pending);
+  try {
+    return await pending;
+  } finally {
+    if (passageLoads.get(requestKey) === pending) passageLoads.delete(requestKey);
   }
-  return local.length ? build(key, ref, local) : null;
 }
 /** The whole chapter around a passage, for context. */
 export async function loadChapter(key: string): Promise<Passage | null> { const r = parseRefKey(key); return r ? loadPassage(`${r.book.code}.${r.chapter}`) : null; }
