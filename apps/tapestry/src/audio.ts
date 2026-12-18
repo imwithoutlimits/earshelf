@@ -183,6 +183,20 @@ class Player {
     if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
   }
 
+  /** Remove an upcoming Well from the listening queue. The active Well stays anchored so playback is never interrupted. */
+  removeWellGroup(removeId: string) {
+    if (!removeId) return;
+    const groupId = (item: QItem) => item.wellId ? `well:${item.wellId}` : `passage:${item.key}`;
+    const activeId = this.s.queue[this.s.index] ? groupId(this.s.queue[this.s.index]) : '';
+    if (removeId === activeId) return;
+    const past = this.s.queue.slice(0, this.s.index);
+    const upcoming = this.s.queue.slice(this.s.index);
+    const kept = upcoming.filter((item) => groupId(item) !== removeId);
+    if (kept.length === upcoming.length) return;
+    this.set({ queue: [...past, ...kept], index: past.length });
+    if (this.s.playing && this.s.engine === 'natural') this.lookahead(this.token);
+  }
+
   // ---- starting a passage: the natural voice when chosen and possible, otherwise the phone's own ----
   private start(fromChar: number) {
     const it = this.item; if (!it) return; const my = ++this.token; this.startChar = fromChar; this.resumeAdvance = false;
