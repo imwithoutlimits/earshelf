@@ -401,8 +401,8 @@ export function buildSectionEvidencePack(
   const ranked = rankResearchSources(sources);
   const passages: Passage[] = [];
   for (const source of ranked) {
-    const blocks = source.content.split(/\\n{2,}/).map((part) => part.trim()).filter(Boolean);
-    const chunks = blocks.flatMap((block) => block.length <= 1000 ? [block] : block.match(/[\\s\\S]{1,1000}(?:\\s|$)/g) ?? [block.slice(0, 1000)]);
+    const blocks = source.content.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const chunks = blocks.flatMap((block) => block.length <= 1000 ? [block] : block.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [block.slice(0, 1000)]);
     chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
   }
   const selected = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, 10);
@@ -419,12 +419,12 @@ export function buildSectionEvidencePack(
   for (const [sourceId, rows] of grouped) {
     const source = byId.get(sourceId);
     if (!source) continue;
-    const entry = `[${source.id}] ${source.title}\\nURL: ${source.url}\\nPublished: ${source.publishedDate ?? 'date not supplied'}\\nRelevant passages:\\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\\n')}`;
+    const entry = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nRelevant passages:\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\n')}`;
     if (total + entry.length > maxChars) continue;
     entries.push(entry);
     total += entry.length;
   }
-  return entries.join('\\n\\n').slice(0, maxChars);
+  return entries.join('\n\n').slice(0, maxChars);
 }
 
 async function writeResearchArticleInSections(
@@ -443,14 +443,14 @@ async function writeResearchArticleInSections(
     const evidence = buildSectionEvidencePack(sources, prompt, section);
     const intro = index === 0 ? 'Begin with a concise introduction that establishes the topic and scope. ' : '';
     const conclusion = index === sections.length - 1 ? 'End this section with a concise conclusion that synthesizes the findings and limitations. ' : '';
-    const raw = await writer.complete(SYSTEM, `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\\n\\nSECTION-SPECIFIC EVIDENCE (bounded):\\n${evidence}`, {
+    const raw = await writer.complete(SYSTEM, `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\n\nSECTION-SPECIFIC EVIDENCE (bounded):\n${evidence}`, {
       maxTokens,
       validate: (out) => {
         const value = parseJson<{ title?: unknown; summary?: unknown; markdown?: unknown; caveats?: unknown }>(out);
         if (!value || typeof value.markdown !== 'string' || value.markdown.trim().length < 80) return false;
         if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
         if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
-        const refs = [...value.markdown.matchAll(/\\[(S\\d+)\\]/g)].map((match) => match[1]);
+        const refs = [...value.markdown.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
         return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
       },
     });
@@ -462,9 +462,9 @@ async function writeResearchArticleInSections(
     }
     caveats.push(...(value.caveats ?? []));
     const markdown = value.markdown.trim();
-    results.push({ heading: section.heading, markdown: /^##\\s+/m.test(markdown) ? markdown : `## ${section.heading}\\n\\n${markdown}` });
+    results.push({ heading: section.heading, markdown: /^##\s+/m.test(markdown) ? markdown : `## ${section.heading}\n\n${markdown}` });
   }
-  const markdown = results.map((result) => result.markdown).join('\\n\\n');
+  const markdown = results.map((result) => result.markdown).join('\n\n');
   if (markdown.trim().length < (mode === 'draft' ? 180 : 450)) throw new Error('The assembled article was incomplete after section writing. Retry the writing stage; search results are retained.');
   return { title, summary, markdown, caveats: [...new Set(caveats)] };
 }
