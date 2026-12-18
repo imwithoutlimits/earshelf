@@ -24,6 +24,7 @@ export async function enabledTranslations(): Promise<string[]> {
 export interface Passage { key: string; ref: Ref; title: string; verses: Array<{ n: number; text: string }>; text: string }
 const build = (key: string, ref: Ref, rows: Array<{ verse: number; text: string }>): Passage => { const verses = rows.map((r) => ({ n: r.verse, text: r.text })); return { key, ref, title: formatReference(ref), verses, text: verses.map((v) => v.text).join(' ') }; };
 
+// Scripture reads go through the public Tapestry Worker/D1 route in both preview and production.
 // Share concurrent requests for the same passage/translation. Home can pre-load a
 // Well while a tap starts playback; both callers must await one fetch/cache operation.
 const passageLoads = new Map<string, Promise<Passage | null>>();
