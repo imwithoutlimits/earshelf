@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { candidatesFor, recommend, reflect, draftWell, phraseInsight } from './ai.ts';
+import { STARTER_WELLS, estimateMinutes } from '../../../../packages/scripture/src/index.ts';
 import { buildSummary, listenedDays } from './activity.ts';
 import type { AiProvider } from '../ai/provider.ts';
 const fake = (out: string): AiProvider => ({ id: 'fake', model: 'fake', complete: async () => out });
@@ -8,7 +9,7 @@ const boom: AiProvider = { id: 'x', model: 'x', complete: async () => { throw ne
 
 test('candidates come only from matching curated wells', () => {
   const { candidates, wells } = candidatesFor('Scriptures for when I feel worried');
-  assert.equal(wells[0].id, 'peace-when-worried'); assert.ok(candidates.some((c) => c.ref === 'PHP.4.6-7')); assert.ok(candidates.length <= 40);
+  assert.equal(wells[0].id, 'peace-when-worried'); assert.ok(candidates.some((c) => c.ref === 'PHP.4.6-7')); assert.ok(candidates.length <= 80);
   assert.equal(candidatesFor('zzz qqq').candidates.length, 0);
 });
 test('recommend: with no AI it answers from curated wells and labels them so', async () => {
@@ -29,10 +30,19 @@ test('reflection prompts: bad ones are discarded and the fallback is labelled ed
   const none = await reflect(fake(JSON.stringify({ prompts: ['As your pastor I say you must trust.'] })), 'Psalm 23', 't'); assert.equal(none.source, 'editorial');
   assert.equal((await reflect(null, 'Psalm 23', 't')).label, 'Editorial prompt');
 });
-test('well drafts use only offered passages and fall back to the curated well', async () => {
-  const ok = await draftWell(fake(JSON.stringify({ name: 'Quiet minds', description: 'Passages for restless days.', refs: ['PHP.4.6-7', '1PE.5.7', 'ISA.26.3', 'JHN.99.9'] })), 'worried');
-  assert.equal(ok?.source, 'ai'); assert.deepEqual(ok?.refs, ['PHP.4.6-7', '1PE.5.7', 'ISA.26.3']);
-  const bad = await draftWell(fake(JSON.stringify({ name: 'Guaranteed healing', description: 'x', refs: ['PHP.4.6-7'] })), 'worried'); assert.equal(bad?.source, 'curated');
+test('AI-generated Wells contain at least 30 minutes and use only offered Scripture references', async () => {
+  const starter = STARTER_WELLS.find((w) => w.id === 'peace-when-worried')!;
+  const deepRefs = starter.items.map((i) => i.ref);
+  const ok = await draftWell(fake(JSON.stringify({ name: 'Quiet minds', description: 'Passages for restless days.', refs: deepRefs })), 'worried');
+  assert.equal(ok?.source, 'ai'); assert.deepEqual(ok?.refs, deepRefs);
+  const short = await draftWell(fake(JSON.stringify({ name: 'Too short', description: 'Only a few verses.', refs: deepRefs.slice(0, 3) })), 'worried');
+  assert.equal(short?.source, 'curated', 'a short AI selection falls back to the full curated listening set');
+  const curated = await draftWell(null, 'worried');
+  assert.equal(curated?.source, 'curated');
+  const measured = { ...starter, items: (curated?.refs ?? []).map((ref) => ({ ref, link: 'related' as const })) };
+  assert.ok(estimateMinutes(measured) >= 30);
+  const bad = await draftWell(fake(JSON.stringify({ name: 'Guaranteed healing', description: 'x', refs: ['PHP.4.6-7'] })), 'worried');
+  assert.equal(bad?.source, 'curated');
   assert.equal(await draftWell(null, 'zzz qqq'), null);
 });
 test('summary: thread, weekly target, level and next badge from plain data', () => {

@@ -45,22 +45,33 @@ test('feelings map to the right starter wells without AI', () => {
   assert.equal(wellsForText('Scriptures for when I feel worried')[0].wellId, 'peace-when-worried');
   assert.equal(wellsForText("I can't sleep tonight")[0].wellId, 'evening-reflection');
   assert.equal(wellsForText('my dad passed away')[0].wellId, 'grief-and-comfort');
+  assert.equal(wellsForText('I need revelation, knowledge and understanding')[0].wellId, 'revelation-and-knowledge');
   assert.deepEqual(wellsForText('zzz qqq'), []);
 });
-test('starter wells: 16, every reference real, ordered, no duplicates inside a well, sensitive items carry notes', () => {
-  assert.equal(STARTER_WELLS.length, 16);
-  assert.equal(new Set(STARTER_WELLS.map((w) => w.id)).size, 16);
+test('starter wells: 17, every reference real, ordered, no duplicates inside a well, sensitive items carry notes', () => {
+  assert.equal(STARTER_WELLS.length, 17);
+  assert.equal(new Set(STARTER_WELLS.map((w) => w.id)).size, 17);
   for (const w of STARTER_WELLS) {
-    assert.ok(w.items.length >= 8 && w.items.length <= 14, w.id);
-    assert.equal(new Set(w.items.map((i) => i.ref)).size, w.items.length, `${w.id} has a duplicate`);
-    for (const i of w.items) assert.ok(parseRefKey(i.ref) && bookByCode(refOf(i.ref).book.code), `${w.id} ${i.ref}`);
+    assert.ok(w.items.length >= 18 && w.items.length <= 40, `${w.id}: ${w.items.length} passages`);
+    assert.equal(new Set(w.items.map((i) => i.ref)).size, w.items.length, `${w.id} has a duplicate reference`);
+    const heard = new Set<string>();
+    for (const i of w.items) {
+      const ref = refOf(i.ref);
+      assert.ok(parseRefKey(i.ref) && bookByCode(ref.book.code), `${w.id} ${i.ref}`);
+      const first = ref.verseStart ?? 1, last = ref.verseEnd ?? first;
+      for (let verse = first; verse <= last; verse++) {
+        const key = `${ref.book.n}.${ref.chapter}.${verse}`;
+        assert.ok(!heard.has(key), `${w.id} repeats verse ${key} in ${i.ref}`);
+        heard.add(key);
+      }
+    }
     assert.ok(w.items.some((i) => i.ref === w.memorize) || true); assert.ok(parseRefKey(w.memorize), w.id);
-    assert.ok(w.prompts.length >= 2 && w.tags.length >= 2 && estimateMinutes(w) >= 2, w.id);
+    assert.ok(w.prompts.length >= 2 && w.tags.length >= 2 && estimateMinutes(w) >= 30, `${w.id}: only ${estimateMinutes(w)} minutes`);
     assert.equal(w.items[0].link, 'direct', `${w.id} should lead with a direct passage`);
   }
   const healing = STARTER_WELLS.find((w) => w.id === 'healing-and-comfort')!;
   assert.match(healing.intro, /do not replace medical care/);
-  for (const k of ['JER.29.11', 'PHP.4.19', 'PHP.1.6', 'EST.4.14', 'EXO.4.11-12']) { const it = STARTER_WELLS.flatMap((w) => w.items).find((i) => i.ref === k); assert.ok(it?.note, `${k} needs a context note`); }
+  for (const k of ['JER.29.11', 'PHP.4.19', 'PHP.1.6', 'EST.4.1-17', 'EXO.4.11-12']) { const it = STARTER_WELLS.flatMap((w) => w.items).find((i) => i.ref === k); assert.ok(it?.note, `${k} needs a context note`); }
 });
 test('eBible book codes that differ from USFM are recognised, and unknown codes are listed', () => {
   const lines = ['SOL 1:1 The Song of songs', 'PHI 1:1 Paul', 'JAM 1:1 James', '1JO 1:1 That which', '2JO 1:1 The elder', '3JO 1:1 The elder', 'TOB 1:1 Apocrypha line', 'WIS 1:1 Apocrypha line'].join('\n');
@@ -82,6 +93,6 @@ test('verse text is cleaned of Strong\'s tags and extra spaces', () => {
 test('validateStarter flags passages that run past the end of a chapter', () => {
   assert.equal(validateStarter(() => 200).length, 0);
   const bad = validateStarter((b, c) => (b === 50 && c === 4 ? 5 : 200)); // Philippians 4 pretend-short
-  assert.ok(bad.some((x) => x.includes('PHP.4.13')) && bad.some((x) => /chapter has 5 verses/.test(x)));
+  assert.ok(bad.some((x) => x.includes('PHP.4.11-13')) && bad.some((x) => /chapter has 5 verses/.test(x)));
   assert.ok(validateStarter(() => undefined).length > 100);
 });

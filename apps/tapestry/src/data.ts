@@ -64,13 +64,17 @@ export async function searchLocal(q: string, limit = 25): Promise<string[]> {
 }
 
 export interface WellView { id: string; name: string; description: string; intro?: string; starter: boolean; items: Array<{ key: string; link?: string; note?: string; id?: string }>; prompts: string[]; minutes: number; memorize?: string; source?: StarterWell }
+/** Uses the same slow-listening estimate as curated starter Wells for personal and AI-created collections. */
+export function estimateItemsMinutes(items: Array<{ ref: string }>): number {
+  const secs = items.reduce((n, item) => { const r = parseRefKey(item.ref); return n + Math.max(1, r ? verseCount(r) : 1) * 10 + 4; }, 0);
+  return Math.max(1, Math.round(secs / 60));
+}
 const starterView = (w: StarterWell): WellView => ({ id: w.id, name: w.name, description: w.description, intro: w.intro, starter: true, items: w.items.map((i) => ({ key: i.ref, link: i.link, note: i.note })), prompts: w.prompts, minutes: estimateMinutes(w), memorize: w.memorize, source: w });
 export async function wellView(id: string): Promise<WellView | null> {
   const s = STARTER_WELLS.find((w) => w.id === id); if (s) return starterView(s);
   const w = await db.wells.get(id); if (!w || w.deleted) return null;
   const items = (await db.items.where('wellId').equals(id).toArray()).sort((a, b) => a.position - b.position);
-  const secs = items.reduce((n, i) => { const r = parseRefKey(i.ref); return n + Math.max(1, r ? verseCount(r) : 1) * 10 + 4; }, 0);
-  return { id, name: w.name, description: w.description, starter: false, items: items.map((i) => ({ key: i.ref, link: i.link, note: i.note, id: i.id })), prompts: [], minutes: Math.max(1, Math.round(secs / 60)) };
+  return { id, name: w.name, description: w.description, starter: false, items: items.map((i) => ({ key: i.ref, link: i.link, note: i.note, id: i.id })), prompts: [], minutes: estimateItemsMinutes(items) };
 }
 
 export async function createWell(name: string, description = '', keys: string[] = [], kind: WellRow['kind'] = 'mine', sourceId?: string): Promise<string> {
@@ -103,12 +107,30 @@ export async function addToWell(wellId: string, key: string): Promise<boolean> {
   await db.items.add({ id: uid(), wellId, ref: key, position: here.length, updatedAt: Date.now() }); await db.wells.update(wellId, { updatedAt: Date.now() });
   await award(elsewhere ? 'add_to_well' : 'save_passage', key); return true;
 }
-export const removeItem = async (id: string) => { const it = await db.items.get(id); await db.items.delete(id); if (it) { const rest = (await db.items.where('wellId').equals(it.wellId).toArray()).sort((a, b) => a.position - b.position); await Promise.all(rest.map((r, i) => db.items.update(r.id, { position: i }))); } };
+export const removeItem = async (id: string) => { const it = await db.items.get(id); if (!it) return; const now = Date.now(); await db.transaction('rw', db.items, db.wells, async () => { await db.items.delete(id); const rest = (await db.items.where('wellId').equals(it.wellId).toArray()).sort((a, b) => a.position - b.position); await Promise.all(rest.map((r, i) => db.items.update(r.id, { position: i, updatedAt: now }))); await db.wells.update(it.wellId, { updatedAt: now }); }); };
 /** Re-ordering a well is "structuring": it earns XP once per well per day. */
 export async function moveItem(wellId: string, id: string, dir: -1 | 1) {
   const list = (await db.items.where('wellId').equals(wellId).toArray()).sort((a, b) => a.position - b.position); const i = list.findIndex((x) => x.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return;
   await db.items.update(list[i].id, { position: j }); await db.items.update(list[j].id, { position: i }); await db.wells.update(wellId, { updatedAt: Date.now() }); await award('order_well', wellId);
+}
+
+/** Move a passage to an exact position, used by touch and mouse drag-and-drop. */
+export async function moveItemTo(wellId: string, id: string, targetId: string): Promise<void> {
+  if (id === targetId) return;
+  const now = Date.now();
+  const changed = await db.transaction('rw', db.items, db.wells, async () => {
+    const list = (await db.items.where('wellId').equals(wellId).toArray()).sort((a, b) => a.position - b.position);
+    const from = list.findIndex((item) => item.id === id);
+    const to = list.findIndex((item) => item.id === targetId);
+    if (from < 0 || to < 0) return false;
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    await Promise.all(list.map((item, position) => db.items.update(item.id, { position, updatedAt: now })));
+    await db.wells.update(wellId, { updatedAt: now });
+    return true;
+  });
+  if (changed) await award('order_well', wellId);
 }
 export const deleteWell = async (id: string) => { await db.wells.update(id, { deleted: true, updatedAt: Date.now() }); await db.items.where('wellId').equals(id).delete(); };
 export const progressOf = async (wellId: string) => (await db.progress.get(wellId))?.index ?? 0;

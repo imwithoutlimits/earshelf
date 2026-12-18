@@ -21,6 +21,27 @@ import { sharedTransitionName } from '@wells/ui';
 export const queueFor = async (w: WellView, from = 0) => {
   const out = []; for (let i = from; i < w.items.length; i++) { const p = await loadPassage(w.items[i].key); if (p) out.push({ key: p.key, title: p.title, text: p.text, wellId: w.id, wellName: w.name, index: i }); } return out;
 };
+/** Starts a Well immediately when nothing is queued, or appends it after the current listening session. */
+export async function enqueueWell(w: WellView): Promise<number> {
+  if (!w.items.length) return 0;
+  const first = await loadPassage(w.items[0].key);
+  if (!first) return 0;
+  const firstItem = { key: first.key, title: first.title, text: first.text, wellId: w.id, wellName: w.name, index: 0 };
+  const anchor = player.get().queue[0]?.key ?? firstItem.key;
+  const beforeFirst = player.get().queue.length;
+  player.enqueue([firstItem]);
+  let added = player.get().queue.length - beforeFirst;
+  for (let i = 1; i < w.items.length; i++) {
+    try {
+      const p = await loadPassage(w.items[i].key);
+      if (!p) continue;
+      const before = player.get().queue.length;
+      player.append([{ key: p.key, title: p.title, text: p.text, wellId: w.id, wellName: w.name, index: i }], anchor);
+      if (player.get().queue.length > before) added++;
+    } catch { /* keep the passages already queued */ }
+  }
+  return added;
+}
 export function Home() {
   const nav = useNav(); const pl = usePlayer(); const tr = useTranslation();
   const [well, setWell] = useState<WellView | null>(null); const [idx, setIdx] = useState(0); const [p, setP] = useState<Passage | null>(null);

@@ -1,8 +1,19 @@
-import { STARTER_WELLS, GENERIC_PROMPTS, wellsForText, keepValidRefs, cleanPrompt, breaksBoundaries, type Link } from '../../../../packages/scripture/src/index.ts';
+import { STARTER_WELLS, GENERIC_PROMPTS, wellsForText, keepValidRefs, cleanPrompt, breaksBoundaries, type Link, parseRefKey, verseCount } from '../../../../packages/scripture/src/index.ts';
 import { insightText, cleanInsight, insightPrompt, type InsightFacts } from '../../../../packages/activity/src/index.ts';
 import { parseJson, type AiProvider } from '../ai/provider.ts';
 
-export const TAPESTRY_PROMPT_VERSION = 'tapestry-1';
+export const TAPESTRY_PROMPT_VERSION = 'tapestry-2-deep-wells';
+const MIN_WELL_SECONDS = 30 * 60;
+const secondsForRefs = (refs: string[]): number => refs.reduce((sum, key) => { const ref = parseRefKey(key); return sum + (ref ? verseCount(ref) * 10 + 4 : 0); }, 0);
+function minimumDepthRefs(candidates: Candidate[]): string[] {
+  const refs: string[] = []; let seconds = 0;
+  for (const candidate of candidates) {
+    const ref = parseRefKey(candidate.ref); if (!ref) continue;
+    refs.push(candidate.ref); seconds += verseCount(ref) * 10 + 4;
+    if (seconds >= MIN_WELL_SECONDS) break;
+  }
+  return seconds >= MIN_WELL_SECONDS ? refs : [];
+}
 const RULES = 'You help someone find Bible passages. You may only choose from the candidate list you are given. Never write, quote or paraphrase Scripture. Never invent references. Never interpret doctrine or speak with spiritual authority. Never give medical advice or promise healing, prosperity or outcomes. Reply with JSON only.';
 
 export interface Candidate { ref: string; link: Link; note?: string; from: string }
@@ -13,7 +24,7 @@ export interface Recommendation { source: 'ai' | 'curated' | 'none'; label: stri
 export function candidatesFor(text: string, extra: Candidate[] = []): { candidates: Candidate[]; wells: Array<{ id: string; name: string }> } {
   const hits = wellsForText(text).slice(0, 3);
   const out: Candidate[] = []; const seen = new Set<string>();
-  const add = (c: Candidate) => { if (!seen.has(c.ref) && out.length < 40) { seen.add(c.ref); out.push(c); } };
+  const add = (c: Candidate) => { if (!seen.has(c.ref) && out.length < 80) { seen.add(c.ref); out.push(c); } };
   for (const h of hits) { const w = STARTER_WELLS.find((x) => x.id === h.wellId)!; for (const i of w.items) add({ ref: i.ref, link: i.link, note: i.note, from: w.name }); }
   for (const x of extra) add(x);
   return { candidates: out, wells: hits.map((h) => ({ id: h.wellId, name: STARTER_WELLS.find((x) => x.id === h.wellId)!.name })) };
@@ -53,14 +64,16 @@ export interface WellDraft { source: 'ai' | 'curated'; label: string; name: stri
 export async function draftWell(ai: AiProvider | null, goal: string, extra: Candidate[] = []): Promise<WellDraft | null> {
   const { candidates, wells } = candidatesFor(goal, extra);
   if (!candidates.length) return null;
-  const fallback = (): WellDraft => { const w = STARTER_WELLS.find((x) => x.id === wells[0]?.id)!; return { source: 'curated', label: 'From curated wells', name: w.name, description: w.description, refs: candidates.slice(0, 8).map((c) => c.ref) }; };
+  const fallbackRefs = minimumDepthRefs(candidates);
+  if (!fallbackRefs.length) return null;
+  const fallback = (): WellDraft => { const w = STARTER_WELLS.find((x) => x.id === wells[0]?.id); return { source: 'curated', label: 'From curated passages', name: w?.name ?? 'Scripture for Your Theme', description: w?.description ?? 'A carefully selected collection of related Scripture passages.', refs: fallbackRefs }; };
   if (!ai) return fallback();
   try {
-    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Draft a personal well from the candidates: a title of at most 6 words, a one-sentence description of at most 140 characters, and 5 to 8 refs in a good listening order.', goal, candidates: candidates.map((c) => c.ref), format: { name: '', description: '', refs: [] } }), { maxTokens: 500, validate: (out) => { const v = parseJson<{ name?: unknown; description?: unknown; refs?: unknown }>(out); const refs = keepValidRefs(v?.refs, new Set(candidates.map((c) => c.ref))); const validText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 2 && value.length <= max && !breaksBoundaries(value); return refs.length >= 3 && validText(v?.name, 60) && validText(v?.description, 160); } });
+    const raw = await ai.complete(RULES, JSON.stringify({ task: 'Draft a personal well from the candidates: a title of at most 6 words, a one-sentence description of at most 140 characters, and an ordered selection of references that provides at least 30 minutes of Scripture listening. Prefer complete, contextually coherent passages. Do not pad the well with repeated or barely related references.', goal, candidates: candidates.map((c) => c.ref), minimum_listening_minutes: 30, format: { name: '', description: '', refs: [] } }), { maxTokens: 1800, validate: (out) => { const v = parseJson<{ name?: unknown; description?: unknown; refs?: unknown }>(out); const refs = keepValidRefs(v?.refs, new Set(candidates.map((c) => c.ref))); const validText = (value: unknown, max: number) => typeof value === 'string' && value.trim().length > 2 && value.length <= max && !breaksBoundaries(value); return refs.length >= 3 && secondsForRefs(refs) >= MIN_WELL_SECONDS && validText(v?.name, 60) && validText(v?.description, 160); } });
     const j = parseJson<{ name?: unknown; description?: unknown; refs?: unknown }>(raw);
-    const refs = keepValidRefs(j?.refs, new Set(candidates.map((c) => c.ref))).slice(0, 8);
+    const refs = keepValidRefs(j?.refs, new Set(candidates.map((c) => c.ref))).slice(0, 80);
     const ok = (s: unknown, max: number): s is string => typeof s === 'string' && s.trim().length > 2 && s.length <= max && !breaksBoundaries(s);
-    if (refs.length < 3 || !ok(j?.name, 60) || !ok(j?.description, 160)) return fallback();
+    if (refs.length < 3 || secondsForRefs(refs) < MIN_WELL_SECONDS || !ok(j?.name, 60) || !ok(j?.description, 160)) return fallback();
     return { source: 'ai', label: 'Suggested by AI', name: (j!.name as string).trim(), description: (j!.description as string).trim(), refs };
   } catch { return fallback(); }
 }

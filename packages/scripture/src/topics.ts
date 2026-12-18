@@ -1,7 +1,7 @@
 /** Feelings and situations (the words people actually type) mapped to starter wells. Works with no AI and no network, so discovery never depends on a model. */
-export const TOPIC_CHIPS = ['Peace', 'Courage', 'Hope', 'Wisdom', 'Strength', 'Healing', 'Gratitude', 'Forgiveness', 'Focus', 'Confidence', 'Comfort'] as const;
+export const TOPIC_CHIPS = ['Peace', 'Courage', 'Hope', 'Wisdom', 'Revelation', 'Strength', 'Healing', 'Gratitude', 'Forgiveness', 'Focus', 'Confidence', 'Comfort'] as const;
 export const CHIP_TO_WELL: Record<string, string> = {
-  Peace: 'peace-when-worried', Courage: 'courage-for-difficult-days', Hope: 'hope-when-discouraged', Wisdom: 'wisdom-and-direction', Strength: 'morning-strength',
+  Peace: 'peace-when-worried', Courage: 'courage-for-difficult-days', Hope: 'hope-when-discouraged', Wisdom: 'wisdom-and-direction', Revelation: 'revelation-and-knowledge', Strength: 'morning-strength',
   Healing: 'healing-and-comfort', Gratitude: 'gratitude', Forgiveness: 'forgiveness', Focus: 'purpose-and-calling', Confidence: 'faith-and-trust', Comfort: 'grief-and-comfort',
 };
 const LEX: Record<string, string[]> = {
@@ -11,6 +11,7 @@ const LEX: Record<string, string[]> = {
   'faith-and-trust': ['faith', 'trust', 'doubt', 'uncertain', 'unsure', 'believe', 'unknown', 'control'],
   'healing-and-comfort': ['sick', 'illness', 'pain', 'hurting', 'surgery', 'hospital', 'heal', 'recover', 'diagnos', 'suffer'],
   'wisdom-and-direction': ['decision', 'decide', 'choose', 'direction', 'guidance', 'guide', 'confus', 'wisdom', 'lost', 'crossroad', 'which way', 'advice'],
+  'revelation-and-knowledge': ['revelation', 'knowledge', 'discern', 'understand', 'insight', 'mystery', 'mysteries', 'hidden things', 'spiritual understanding'],
   'provision-and-contentment': ['money', 'bills', 'debt', 'provision', 'provide', 'afford', 'job', 'income', 'enough', 'content', 'jealous', 'envy', 'lack'],
   'gratitude': ['thank', 'grate', 'blessed', 'praise', 'appreciat'],
   'forgiveness': ['forgiv', 'resent', 'bitter', 'grudge', 'angry', 'anger', 'hurt me', 'apolog', 'guilt', 'ashamed', 'sorry', 'betray'],
