@@ -495,7 +495,8 @@ async function writeResearchArticleInSections(
     }
     caveats.push(...(value.caveats ?? []));
     const markdown = value.markdown.trim();
-    results.push({ heading: section.heading, markdown: /^##\s+/m.test(markdown) ? markdown : `## ${section.heading}\n\n${markdown}` });
+    const hasSectionHeading = markdown.split('\n').some((line) => line.trim() === `## ${section.heading}`);
+    results.push({ heading: section.heading, markdown: hasSectionHeading ? markdown : `## ${section.heading}\n\n${markdown}` });
   }
   const markdown = results.map((result) => result.markdown).join('\n\n');
   if (markdown.trim().length < (mode === 'draft' ? 180 : 450)) throw new Error('The assembled article was incomplete after section writing. Retry the writing stage; search results are retained.');
