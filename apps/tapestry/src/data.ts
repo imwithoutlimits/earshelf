@@ -28,8 +28,6 @@ const build = (key: string, ref: Ref, rows: Array<{ verse: number; text: string 
 // Well while a tap starts playback; both callers must await one fetch/cache operation.
 const passageLoads = new Map<string, Promise<Passage | null>>();
 const chapterCountKey = (tr: string, book: number, chapter: number) => `scripture-chapter-count:${tr}:${book}:${chapter}`;
-const hasExpectedVerses = (rows: Array<{ verse: number }>, from: number, count: number) =>
-  rows.length === count && rows.every((row, index) => row.verse === from + index);
 
 /** Text comes from this device first, then the server (and is kept for offline), so a passage read once is always available. */
 export async function loadPassage(key: string, trId?: string): Promise<Passage | null> {
@@ -42,45 +40,44 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
   const pending = (async (): Promise<Passage | null> => {
     const from = ref.verseStart ?? 1, to = ref.verseEnd ?? ref.verseStart ?? 999;
     const inRange = (r: { verse: number }) => r.verse >= from && r.verse <= to;
-    let local: VerseRow[] = [];
+    let localChapter: VerseRow[] = [];
     try {
-      local = (await db.verses.where('[tr+book+chapter]').equals([tr, ref.book.n, ref.chapter]).toArray())
-        .filter(inRange).sort((a, b) => a.verse - b.verse);
+      localChapter = (await db.verses.where('[tr+book+chapter]').equals([tr, ref.book.n, ref.chapter]).toArray())
+        .sort((a, b) => a.verse - b.verse);
     } catch (error) {
       // A broken/unavailable local cache must not block a network read.
       if (!navigator.onLine) throw error;
     }
 
-    const chapterRequest = ref.verseStart === undefined;
-    let requiredCount = chapterRequest ? 0 : verseCount(ref);
-    let fullyDownloaded = false;
-    if (chapterRequest) {
-      try {
-        requiredCount = Number((await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)))?.value) || 0;
-      } catch {
-        // Cache metadata is optional; an online read can still recover the passage.
-      }
+    let cachedCount = 0;
+    try {
+      cachedCount = Number((await db.settings.get(chapterCountKey(tr, ref.book.n, ref.chapter)))?.value) || 0;
+    } catch {
+      // Cache metadata is optional; an online read can still recover the passage.
     }
+    let fullyDownloaded = false;
     try {
       fullyDownloaded = await getSetting<boolean>(`downloaded:${tr}`, false);
     } catch {
       // A settings-store failure must not prevent a public Scripture fetch.
     }
-    const localComplete = chapterRequest
-      ? (requiredCount > 0
-          ? hasExpectedVerses(local, 1, requiredCount)
-          : local.length > 0 && local.every((row, index) => row.verse === index + 1) &&
-            (fullyDownloaded || !navigator.onLine))
-      : hasExpectedVerses(local, from, requiredCount);
-    if (localComplete) return build(key, ref, local);
 
-    if (!navigator.onLine) return localComplete ? build(key, ref, local) : null;
+    // Verse numbering is translation-specific. Some translations intentionally omit
+    // numbered verses or use a different versification, so compare against the actual
+    // chapter-row count saved from this translation, never the KJV chapter catalogue.
+    const localComplete = localChapter.length > 0 && (
+      (cachedCount > 0 && localChapter.length === cachedCount) ||
+      fullyDownloaded ||
+      !navigator.onLine // legacy cache entries were written as whole chapters
+    );
+    if (localComplete) {
+      const selected = localChapter.filter(inRange);
+      return selected.length ? build(key, ref, selected) : null;
+    }
+    if (!navigator.onLine) return null;
 
     const versesPath = `/v1/verses?translation=${encodeURIComponent(tr)}&book=${ref.book.n}&chapter=${ref.chapter}`;
-    type VerseResponse = {
-      verses: Array<{ book: number; chapter: number; verse: number; text: string }>;
-      expectedVerseCount?: number | null;
-    };
+    type VerseResponse = { verses: Array<{ book: number; chapter: number; verse: number; text: string }> };
     let response: VerseResponse;
     try {
       response = await publicApiGet<VerseResponse>(versesPath);
@@ -93,7 +90,17 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
       // This is a safe, read-only request. Retry one transient network/5xx failure
       // so a brief Worker or connection hiccup does not require a second user tap.
       await new Promise((resolve) => setTimeout(resolve, 250));
-      response = await publicApiGet<VerseResponse>(versesPath);
+      try {
+        response = await publicApiGet<VerseResponse>(versesPath);
+      } catch (retryError) {
+        // If a complete chapter was already cached by an earlier app version, keep
+        // it usable during a temporary outage rather than failing the playback tap.
+        if (localChapter.length) {
+          const selected = localChapter.filter(inRange);
+          return selected.length ? build(key, ref, selected) : null;
+        }
+        throw retryError;
+      }
     }
     if (!response || !Array.isArray(response.verses)) {
       throw new Error('The Scripture service returned an invalid passage response.');
@@ -101,28 +108,22 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
 
     const fetched = response.verses
       .filter((row) => row.book === ref.book.n && row.chapter === ref.chapter &&
-        Number.isInteger(row.verse) && row.verse > 0 && typeof row.text === 'string')
+        Number.isInteger(row.verse) && row.verse > 0 && typeof row.text === 'string' && row.text.trim().length > 0)
       .sort((a, b) => a.verse - b.verse);
-    const selected = fetched.filter(inRange);
-    // Older deployed Workers do not include expectedVerseCount yet. A
-    // chapter query is unpaginated, so a contiguous result starting at verse 1
-    // is still usable; newer Workers also let us detect missing trailing verses.
-    const expected = chapterRequest
-      ? Number(response.expectedVerseCount) || fetched.length
-      : verseCount(ref);
-    const complete = chapterRequest
-      ? expected > 0 && hasExpectedVerses(fetched, 1, expected)
-      : hasExpectedVerses(selected, from, expected);
-
-    if (!complete) {
-      // Never present a silently truncated chapter or verse range as complete.
-      if (localComplete) return build(key, ref, local);
-      if (selected.length) {
-        throw new Error(`The Scripture service returned an incomplete passage (${selected.length} of ${expected || 'an unknown number'} verses).`);
+    // A valid translation chapter starts at verse 1 and has strictly increasing
+    // verse numbers. Gaps are allowed because they can be intentional in that text.
+    const validChapter = fetched.length > 0 && fetched[0].verse === 1 &&
+      fetched.every((row, index) => index === 0 || row.verse > fetched[index - 1].verse);
+    if (!validChapter) {
+      if (localChapter.length) {
+        const selected = localChapter.filter(inRange);
+        return selected.length ? build(key, ref, selected) : null;
       }
+      if (fetched.length) throw new Error('The Scripture service returned an invalid verse sequence.');
       return null;
     }
 
+    const selected = fetched.filter(inRange);
     // Playback uses the successful network response immediately. Local persistence
     // is best-effort: an IndexedDB quota/transaction failure must not discard Scripture
     // that D1 has already returned.
@@ -131,17 +132,15 @@ export async function loadPassage(key: string, trId?: string): Promise<Passage |
         key: `${tr}:${row.book}:${row.chapter}:${row.verse}`,
         tr, book: row.book, chapter: row.chapter, verse: row.verse, text: row.text,
       })));
-      if (chapterRequest && expected > 0) {
-        await db.settings.put({
-          key: chapterCountKey(tr, ref.book.n, ref.chapter),
-          value: expected,
-          updatedAt: Date.now(),
-        });
-      }
+      await db.settings.put({
+        key: chapterCountKey(tr, ref.book.n, ref.chapter),
+        value: fetched.length,
+        updatedAt: Date.now(),
+      });
     } catch {
       // The passage remains usable for this session; a later request can retry caching.
     }
-    return build(key, ref, selected);
+    return selected.length ? build(key, ref, selected) : null;
   })();
 
   passageLoads.set(requestKey, pending);
