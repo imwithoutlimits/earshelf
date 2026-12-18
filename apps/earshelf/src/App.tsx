@@ -22,11 +22,9 @@ import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
-import { VoiceAssistant } from './components/VoiceAssistant';
 import { askLibrary, voiceChat } from './semantic';
 import { queueAddMany, queueReplaceWith } from './queue';
 import { PlayerBar } from './components/PlayerBar';
-import { ImportSheet } from './components/ImportSheet';
 
 import type { ResearchTab } from './views/ResearchWorkspace';
 
@@ -38,6 +36,8 @@ const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m
 const Reader = lazy(() => import('./views/Reader').then((m) => ({ default: m.Reader })));
 const Review = lazy(() => import('./views/Review').then((m) => ({ default: m.Review })));
 const ResearchWorkspace = lazy(() => import('./views/ResearchWorkspace').then((m) => ({ default: m.ResearchWorkspace })));
+const VoiceAssistant = lazy(() => import('./components/VoiceAssistant').then((m) => ({ default: m.VoiceAssistant })));
+const ImportSheet = lazy(() => import('./components/ImportSheet').then((m) => ({ default: m.ImportSheet })));
 
 // Search is not a tab. It opens from the icon at the top right of the library screen.
 type View = 'home' | 'wells' | 'activity' | 'settings';
@@ -407,7 +407,7 @@ export default function App() {
       </main>
 
       <SoundscapeHost />
-      {voiceOpen && <VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} />}
+      {voiceOpen && <Suspense fallback={<div className="view-loading" role="status">Preparing voice assistant…</div>}><VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} /></Suspense>}
       {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
@@ -422,7 +422,7 @@ export default function App() {
         ))}
       </nav>
 
-      {importing && <ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} />}
+      {importing && <Suspense fallback={<div className="view-loading" role="status">Preparing importer…</div>}><ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} /></Suspense>}
     </div>
     </AuthContext.Provider>
   );
