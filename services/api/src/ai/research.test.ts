@@ -15,7 +15,7 @@ function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: nu
     let units: Array<{ index: number; kind: string; blockIndex?: number; text: string; sourceIds: string[] }>;
     try {
       parsed = JSON.parse(reply);
-      const raw = user.split('NUMBERED CLAIM UNITS:\\n')[1]?.split('\\n\\nSOURCES:')[0] ?? '[]';
+      const raw = user.split('NUMBERED CLAIM UNITS:\n')[1]?.split('\n\nSOURCES:')[0] ?? '[]';
       units = JSON.parse(raw);
     } catch { return reply; }
     if (!Array.isArray(parsed.claimReviews)) return reply;
@@ -58,7 +58,7 @@ test('research article rejects citations that do not map to retrieved sources', 
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
   ]);
   await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /valid citations|citation.*validation/);
-  assert.equal(ai.calls, 2);
+  assert.equal(ai.calls, 3);
 });
 
 test('research article withholds when the audit leaves no claim with verifiable evidence', async () => {
