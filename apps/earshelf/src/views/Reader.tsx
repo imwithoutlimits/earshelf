@@ -29,6 +29,8 @@ const isFigure = (b: { type: string; text: string }) => b.type === 'caption' && 
 type Panel = null | 'contents' | 'search' | 'settings' | 'ai' | 'menu';
 
 export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: string; focusBlockId?: string; onBack: () => void; onOpenPlayer: () => void }) {
+  // The reading typeface is intentionally absent from the app's first-paint bundle.
+  useEffect(() => { void import('@fontsource-variable/literata'); }, []);
   const doc = useLiveQuery(() => db.docs.get(docId), [docId]);
   const utterances = useUtterances(doc);
   const style = useDocStyle(docId);
