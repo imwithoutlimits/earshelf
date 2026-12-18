@@ -554,7 +554,7 @@ export async function buildResearchArticle(
   }
   await options.onStage?.('verifying', 82);
   const bodyForAudit = draft.markdown.trim().replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim();
-  const bodyBlocks = bodyForAudit.split(/\n\s*\n/).map((text) => text.trim()).filter((text) => text && !/^\s*\[S\d+\]\s/.test(text));
+  const bodyBlocks = bodyForAudit.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean);
   const bodyUnits = bodyBlocks.flatMap((block, blockIndex) => splitResearchBlock(block, blockIndex));
   const summaryText = String(draft.summary ?? '').trim();
   const summaryParts = summaryText ? splitResearchSentences(summaryText) : [];
