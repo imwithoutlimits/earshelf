@@ -44,7 +44,7 @@ import { AiPrivacyConsent } from '../components/AiPrivacyConsent';
 import { useUser } from '../auth';
 import { ApiError, apiPost, authClient, signOutUser } from '../api';
 import { dataApiDownload, dataApiPut, dataApiUpload } from '../dataApi';
-import { pendingChanges, stopSync, syncNow, useSyncStatus } from '../sync';
+import { stopSync, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
 import {
   PlanSummary,
@@ -163,19 +163,18 @@ export function Settings() {
     if (!user) return;
     setBusy(true);
     setNote(null);
-    await syncNow(false);
-    if ((await pendingChanges()) > 0) {
-      setNote(
-        'Some changes have not reached the server yet. Connect to the internet and try again, so nothing is lost.',
-      );
-      setBusy(false);
-      return;
-    }
+    // Logout must never wait for document uploads or a full sync cycle.
+    // Stop scheduling new work immediately and preserve the account-scoped
+    // database/outbox so pending changes can resume on the next sign-in.
     player.pause();
     stopSync();
-    await deleteAllUserContent();
-    await signOutUser();
-    location.reload();
+    try {
+      await signOutUser();
+      location.reload();
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Could not sign out. Please try again.');
+      setBusy(false);
+    }
   };
 
   const wipe = async () => {
@@ -469,7 +468,7 @@ export function Settings() {
       {confirmSignOut && (
         <ConfirmSheet
           title="Sign out of earshelf?"
-          body="Your synced library will remain in your account. You can sign back in any time on this device or another."
+          body={pending > 0 ? "Your synced library will remain in your account. Any changes still waiting to sync will be kept safely on this device and retried when you sign back into this same account." : "Your synced library will remain in your account. You can sign back in any time on this device or another."}
           action="Sign out"
           onClose={() => setConfirmSignOut(false)}
           onYes={() => { setConfirmSignOut(false); void signOut(); }}

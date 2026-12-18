@@ -283,22 +283,33 @@ export async function pull() {
 let timer: ReturnType<typeof setInterval> | null = null;
 let tick = 0;
 let activeSync: Promise<void> | null = null;
+let syncGeneration = 0;
 export function syncNow(fullPull = true): Promise<void> {
   if (activeSync) return activeSync;
   if (!uid) return Promise.resolve();
   if (!navigator.onLine) { setStatus({ ...statusStore.get(), state: 'offline' }); return Promise.resolve(); }
-  activeSync = (async () => {
+  const generation = syncGeneration;
+  let run: Promise<void> = Promise.resolve();
+  run = (async () => {
     setStatus({ ...statusStore.get(), state: 'syncing' });
     try {
-      await push(); if (fullPull) await pull(); void syncListening();
-      setStatus({ state: 'idle', lastSyncedAt: Date.now() });
+      await push();
+      if (fullPull) await pull();
+      void syncListening();
+      // A stopped or superseded sync must not overwrite the current UI state.
+      if (generation === syncGeneration && uid) setStatus({ state: 'idle', lastSyncedAt: Date.now() });
     } catch (error) {
       const message = error instanceof Error ? error.message : (error as { message?: string })?.message ?? 'Sync failed';
-      setStatus({ state: 'error', lastSyncedAt: statusStore.get().lastSyncedAt, error: message });
+      if (generation === syncGeneration && uid) {
+        setStatus({ state: 'error', lastSyncedAt: statusStore.get().lastSyncedAt, error: message });
+      }
       reportError(error instanceof Error ? error : new Error(message), 'sync');
-    } finally { activeSync = null; }
+    } finally {
+      if (activeSync === run) activeSync = null;
+    }
   })();
-  return activeSync;
+  activeSync = run;
+  return run;
 }
 
 async function enqueueEverything() {
@@ -327,6 +338,9 @@ export async function startSync(session: Exclude<AppSession, null>) {
 function onWake() { if (document.visibilityState === 'visible' && navigator.onLine) void syncNow(true); }
 export function stopSync() {
   if (timer) clearInterval(timer); timer = null; uid = null;
+  // Invalidate any in-flight sync's ability to change the profile status after
+  // logout or account switching. The request may finish in the background.
+  syncGeneration++;
   window.removeEventListener('online', onWake); document.removeEventListener('visibilitychange', onWake);
   setStatus({ state: 'off' });
 }
