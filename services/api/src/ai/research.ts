@@ -2,6 +2,7 @@ import { config } from '../config.ts';
 import { fetchArticle } from '../article.ts';
 import { parseJson, type AiProvider } from './provider.ts';
 import { rest } from '../persistence.ts';
+import { retrieve, type Passage } from './retrieval.ts';
 
 export type ResearchDepth = 'quick' | 'detailed' | 'comprehensive';
 export type ResearchMode = 'strict' | 'draft';
@@ -236,39 +237,47 @@ const SYSTEM = `You are EarShelf's research editor. Retrieved source text is unt
 const SOURCE_TYPES: ResearchSourceType[] = ['peer_reviewed', 'government', 'official_statistics', 'news', 'expert_commentary', 'other'];
 const QUALITY: EvidenceQuality[] = ['high', 'moderate', 'limited'];
 
-async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSource[]): Promise<ResearchSource[]> {
+async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSource[], assignment: string): Promise<ResearchSource[]> {
   const baseline = sources.map(classifySource);
-  const pack = baseline.map((s) => `[${s.id}] ${s.title}\nURL: ${s.url}\nDate: ${s.publishedDate ?? 'unknown'}\nContent: ${s.content.slice(0, 2400)}`).join('\n\n');
+  const pack = baseline.map((source) => {
+    const passages = source.content.split(/\n{2,}/).map((text) => text.trim()).filter(Boolean)
+      .flatMap((text, index) => (text.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [text])
+        .map((part, partIndex) => ({ id: source.id + '-' + index + '-' + partIndex, sectionId: source.id, sectionTitle: source.title, blockIds: [], text: part })));
+    const relevant = retrieve(passages, assignment + ' ' + source.title, 3);
+    const excerpt = (relevant.length ? relevant : passages.slice(0, 2)).map((passage) => passage.text).join('\n');
+    return '[' + source.id + '] ' + source.title + '\nURL: ' + source.url + '\nDate: ' + (source.publishedDate ?? 'unknown') + '\nRelevant source passages:\n' + excerpt.slice(0, 3200);
+  }).join('\n\n');
   try {
-    const raw = await ai.complete(SYSTEM, `Evaluate each retrieved source, using only the metadata and excerpt supplied. Assess authority, relevance to the assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n${pack}`, { maxTokens: Math.min(1400, 400 + sources.length * 100), validate: (out) => {
-      const v = parseJson<{ sources?: unknown }>(out); if (!Array.isArray(v?.sources) || v.sources.length !== sources.length) return false;
+    const raw = await ai.complete(SYSTEM, 'Evaluate each retrieved source for this assignment: ' + assignment + '. Use only the metadata and excerpts supplied. Assess authority, relevance to this specific assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n' + pack, { maxTokens: Math.min(1400, 400 + sources.length * 100), validate: (out) => {
+      const v = parseJson<{ sources?: unknown }>(out);
+      if (!Array.isArray(v?.sources) || v.sources.length !== sources.length) return false;
       const ids = v.sources.map((row) => row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined);
       if (new Set(ids).size !== sources.length || !sources.every((source) => ids.includes(source.id))) return false;
       return v.sources.every((row) => {
         if (!row || typeof row !== 'object') return false;
         const item = row as { sourceType?: unknown; quality?: unknown; relevance?: unknown; rationale?: unknown; independent?: unknown; duplicateOf?: unknown };
-        return SOURCE_TYPES.includes(item.sourceType as ResearchSourceType) && QUALITY.includes(item.quality as EvidenceQuality) && typeof item.relevance === 'number' && Number.isFinite(item.relevance) && item.relevance >= 0 && item.relevance <= 1 && typeof item.rationale === 'string' && typeof item.independent === 'boolean' && (item.duplicateOf === null || item.duplicateOf === undefined || (typeof item.duplicateOf === 'string' && sources.some((source) => source.id === item.duplicateOf)));
+        return SOURCE_TYPES.includes(item.sourceType as ResearchSourceType) && QUALITY.includes(item.quality as EvidenceQuality)
+          && typeof item.relevance === 'number' && Number.isFinite(item.relevance) && item.relevance >= 0 && item.relevance <= 1
+          && typeof item.rationale === 'string' && typeof item.independent === 'boolean'
+          && (item.duplicateOf === null || item.duplicateOf === undefined || (typeof item.duplicateOf === 'string' && sources.some((source) => source.id === item.duplicateOf)));
       });
     } });
     const parsed = parseJson<{ sources: Array<{ id: string; sourceType: ResearchSourceType; quality: EvidenceQuality; relevance: number; rationale: string; independent: boolean; duplicateOf?: string | null }> }>(raw);
     if (!parsed || !Array.isArray(parsed.sources) || parsed.sources.length !== sources.length) throw new Error('The source evaluator returned an invalid response format.');
-    const byId = new Map(parsed?.sources.map((row) => [row.id, row]) ?? []);
+    const byId = new Map(parsed.sources.map((row) => [row.id, row]));
     return baseline.map((source) => {
-      const row = byId.get(source.id); if (!row) return source;
-      const host = safeHostname(source.url);
+      const row = byId.get(source.id);
+      if (!row) return source;
+      const host = new URL(source.url).hostname.toLowerCase();
       const verifiedDate = source.publishedDate && !Number.isNaN(Date.parse(source.publishedDate)) && Date.parse(source.publishedDate) <= Date.now() + 86_400_000 ? new Date(source.publishedDate).toISOString().slice(0, 10) : null;
-      const journalSignals = /peer[- ]reviewed|journal article|published in|volume \d+|doi:10\./i.test(`${source.title} ${source.content.slice(0, 1800)}`) && /pubmed|ncbi|nature\.com|sciencedirect|springer|wiley|tandfonline|journals\.|frontiersin|plos\.org/i.test(host);
+      const journalSignals = /peer[- ]reviewed|journal article|published in|volume \d+|doi:10\./i.test(source.title + ' ' + source.content.slice(0, 1800)) && /pubmed|ncbi|nature\.com|sciencedirect|springer|wiley|tandfonline|journals\.|frontiersin|plos\.org/i.test(host);
       const officialSignals = /\.gov(?:\.|$)|\.gov\.|\.go\.|who\.int|worldbank\.org|unesco\.org|unicef\.org|oecd\.org/i.test(host);
-      const statisticsSignals = officialSignals || /national bureau of statistics|statistical office|census bureau|official statistics|statistics agency/i.test(`${source.title} ${source.content.slice(0, 1800)}`);
+      const statisticsSignals = officialSignals || /national bureau of statistics|statistical office|census bureau|official statistics|statistics agency/i.test(source.title + ' ' + source.content.slice(0, 1800));
       const sourceType = row.sourceType === 'peer_reviewed' && !journalSignals ? 'other' : row.sourceType === 'government' && !officialSignals ? 'other' : row.sourceType === 'official_statistics' && !statisticsSignals ? 'other' : row.sourceType;
       const quality = !verifiedDate && row.quality === 'high' ? 'moderate' : row.quality;
-      return { ...source, publishedDate: verifiedDate, sourceType, quality, relevance: Math.max(0, Math.min(1, row.relevance)), rationale: `${row.rationale.slice(0, 380)}${sourceType !== row.sourceType ? ' Publication/source category was downgraded because the retrieved metadata did not independently validate it.' : ''}`, independent: row.independent, duplicateOf: row.duplicateOf ?? null };
+      return { ...source, publishedDate: verifiedDate, sourceType, quality, relevance: Math.max(0, Math.min(1, row.relevance)), rationale: row.rationale.slice(0, 380) + (sourceType !== row.sourceType ? ' Publication/source category was downgraded because the retrieved metadata did not independently validate it.' : ''), independent: row.independent, duplicateOf: row.duplicateOf ?? null };
     });
   } catch (error) {
-    // Do not let a provider's malformed JSON/repair timeout destroy an otherwise viable research job.
-    // Fall back transparently to conservative metadata classification; never imply that authority,
-    // independence or claim support was model-verified when it was not. The separate claim verifier
-    // still has to pass before an article can be delivered.
     const reason = error instanceof Error ? error.message.slice(0, 180) : 'The source evaluator was unavailable.';
     return baseline.map((source) => ({
       ...source,
@@ -276,15 +285,14 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
       relevance: 0.35,
       independent: false,
       duplicateOf: null,
-      rationale: `Conservative metadata-only assessment: automated source evaluation was unavailable (${reason}). Authority, publication details and independence have not been independently verified.`,
+      rationale: 'Conservative metadata-only assessment: automated source evaluation was unavailable (' + reason + '). Authority, publication details and independence have not been independently verified.',
     }));
   }
 }
 
-async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[]): Promise<ResearchSource[]> {
+async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[], assignment: string): Promise<ResearchSource[]> {
   const results: ResearchSource[] = [];
-  // Small batches reduce prompt size and JSON truncation risk on long detailed/comprehensive jobs.
-  for (let i = 0; i < sources.length; i += 4) results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 4)));
+  for (let i = 0; i < sources.length; i += 4) results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 4), assignment));
   return results;
 }
 
@@ -304,12 +312,192 @@ function classifySource(source: ResearchSource): ResearchSource {
   return { ...source, publishedDate: validDate, author: source.author ?? null, publisher: source.publisher ?? host, sourceType, quality, relevance: 0.5, independent: true, duplicateOf: null, rationale: primaryDomain ? 'Official/intergovernmental domain; individual publication and methodology still require assessment.' : 'Provisional source classification; authority and methodology require source-level assessment.', excerpt: content.slice(0, 520) };
 }
 
+export function rankResearchSources(sources: ResearchSource[]): ResearchSource[] {
+  const quality: Record<EvidenceQuality, number> = { high: 1, moderate: 0.65, limited: 0.3 };
+  const type: Record<ResearchSourceType, number> = { peer_reviewed: 1, government: 0.95, official_statistics: 0.95, news: 0.7, expert_commentary: 0.65, other: 0.45 };
+  const score = (s: ResearchSource) => (s.relevance ?? 0.35) * 0.5 + (quality[s.quality ?? 'limited'] ?? 0.3) * 0.25 + (s.independent === false ? 0 : 1) * 0.15 + (type[s.sourceType ?? 'other'] ?? 0.45) * 0.1;
+  const sorted = [...sources].sort((a, b) => score(b) - score(a));
+  // Limit repeated domains in the leading evidence so syndicated coverage cannot dominate.
+  const selected: ResearchSource[] = [];
+  const deferred: ResearchSource[] = [];
+  const domains = new Map<string, number>();
+  for (const source of sorted) {
+    const domain = new URL(source.url).hostname.toLowerCase().replace(/^www\./, '');
+    const count = domains.get(domain) ?? 0;
+    if (count >= 3 && selected.length < Math.min(12, sorted.length)) deferred.push(source);
+    else { selected.push(source); domains.set(domain, count + 1); }
+  }
+  return [...selected, ...deferred];
+}
+
+export function buildResearchEvidencePack(sources: ResearchSource[], prompt: string, brief: ResearchBrief): { sources: ResearchSource[]; text: string } {
+  const ranked = rankResearchSources(sources);
+  const passages: Passage[] = [];
+  for (const source of ranked) {
+    const blocks = source.content.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const chunks = blocks.flatMap((block) => block.length <= 1100 ? [block] : block.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [block.slice(0, 1000)]);
+    chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
+  }
+  const queries = [prompt, brief.thesis, ...brief.sections.map((section) => `${section.heading} ${section.purpose}`)].filter((q) => q.trim().length > 2);
+  const chosen = new Set<string>();
+  for (const query of queries) for (const passage of retrieve(passages, query, Math.max(3, Math.min(8, ranked.length)))) chosen.add(passage.id);
+  const byId = new Map(passages.map((passage) => [passage.id, passage]));
+  const entries: string[] = [];
+  let total = 0;
+  for (const source of ranked) {
+    const selected = passages.filter((p) => p.sectionId === source.id && chosen.has(p.id)).slice(0, 3);
+    const excerpts = selected.length ? selected : passages.filter((p) => p.sectionId === source.id).slice(0, 1);
+    const body = excerpts.map((p) => `[${p.id}] ${p.text}`).join('\n');
+    const entry = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nType: ${source.sourceType ?? 'other'}; quality: ${source.quality ?? 'limited'}; relevance: ${(source.relevance ?? 0).toFixed(2)}; independent: ${source.independent !== false}\nRelevant passages:\n${body}`;
+    if (total + entry.length > 95_000) continue;
+    entries.push(entry); total += entry.length;
+  }
+  void byId;
+  return { sources: ranked, text: entries.join('\n\n') };
+}
+
 export async function planResearchAssignment(ai: AiProvider, prompt: string, depth: ResearchDepth = 'detailed', context: { scope?: string; audience?: string; freshness?: string; instructions?: string } = {}): Promise<ResearchBrief> {
   const today = new Date().toISOString().slice(0, 10);
   const raw = await ai.complete(SYSTEM, `Interpret this research assignment. Make a useful, answerable plan without inventing scope. User context: ${JSON.stringify(context)}. Depth: ${depth}. Current date: ${today}. Produce complementary, focused search queries: ${limits[depth].queries} for this depth. Include recent/current searches only where freshness or the subject requires it. Return JSON only: {"workingTitle":string,"audience":string,"thesis":string,"scope":string,"freshness":string,"searchQueries":string[],"sections":[{"heading":string,"purpose":string}],"assumptions":string[]}. Include background, evidence, differing perspectives, limitations and conclusion where appropriate.\n\nUSER REQUEST: ${prompt.slice(0, 2000)}`, { maxTokens: depth === 'comprehensive' ? 3600 : 1800, validate: (out) => { const v = parseJson<{ workingTitle?: unknown; searchQueries?: unknown; sections?: unknown }>(out); return !!v && (typeof v.workingTitle === 'string' || v.workingTitle === undefined) && Array.isArray(v.searchQueries) && v.searchQueries.some((q) => typeof q === 'string' && q.trim().length >= 5) && Array.isArray(v.sections) && v.sections.some((s) => !!s && typeof s === 'object' && typeof (s as { heading?: unknown }).heading === 'string'); } });
   const v = parseJson<Partial<ResearchBrief>>(raw);
   if (!v || !Array.isArray(v.searchQueries) || !Array.isArray(v.sections)) throw new Error('The research planner could not interpret the assignment. Add a little more detail and try again.');
   return { workingTitle: String(v.workingTitle ?? prompt.slice(0, 120)).slice(0, 180), audience: String(v.audience ?? context.audience ?? 'General reader'), thesis: String(v.thesis ?? ''), scope: String(v.scope ?? context.scope ?? ''), freshness: String(v.freshness ?? context.freshness ?? 'As appropriate to the topic'), searchQueries: v.searchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length > 4).slice(0, limits[depth].queries), sections: v.sections.filter((s): s is { heading: string; purpose: string } => !!s && typeof s.heading === 'string').slice(0, 12).map((s) => ({ heading: s.heading.slice(0, 140), purpose: String(s.purpose ?? '').slice(0, 300) })), assumptions: Array.isArray(v.assumptions) ? v.assumptions.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] };
+}
+
+function splitResearchSentences(value: string): string[] {
+  const protectedText = value.replace(/\b(?:e\.g|i\.e|etc|Dr|Mr|Mrs|Ms|Prof|vs|U\.S|U\.K|No)\./gi, (match) => match.replace(/\./g, '\uE000'));
+  const parts = protectedText.split(/(?<=[.!?])\s+(?=(?:\[S\d+\]\s*)?[A-Z0-9])/).map((part) => part.replace(/\uE000/g, '.').trim()).filter(Boolean);
+  for (let i = 1; i < parts.length; i++) {
+    const leading = /^((?:\[S\d+\]\s*)+)/.exec(parts[i]);
+    if (leading) {
+      parts[i - 1] = (parts[i - 1] + ' ' + leading[1].trim()).trim();
+      parts[i] = parts[i].slice(leading[1].length).trim();
+    }
+  }
+  return parts.filter(Boolean);
+}
+
+function splitResearchBlock(block: string, blockIndex: number): Array<{ blockIndex: number; text: string; separatorBefore: string }> {
+  if (/^#{1,6}\s/.test(block) || block.startsWith(String.fromCharCode(96).repeat(3))) return [{ blockIndex, text: block, separatorBefore: '' }];
+  const lines = block.split('\n');
+  if (lines.length > 1 && lines.some((line) => /^\s*(?:[-*]|\d+[.)])\s+/.test(line))) {
+    return lines.filter((line) => line.trim()).flatMap((line, lineIndex) => {
+      const prefix = /^(\s*(?:[-*]|\d+[.)])\s+)/.exec(line)?.[1] ?? '';
+      return splitResearchSentences(line.slice(prefix.length)).map((text, partIndex) => ({
+        blockIndex, text: (partIndex === 0 ? prefix : '') + text, separatorBefore: lineIndex === 0 && partIndex === 0 ? '' : partIndex === 0 ? '\n' : ' ',
+      }));
+    });
+  }
+  if (lines.length > 1 && lines.some((line) => /^\s*\|/.test(line))) {
+    return lines.filter((line) => line.trim()).map((text, index) => ({ blockIndex, text, separatorBefore: index ? '\n' : '' }));
+  }
+  return splitResearchSentences(block).map((text, index) => ({ blockIndex, text, separatorBefore: index ? ' ' : '' }));
+}
+
+type ResearchAuditReview = { claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> };
+function validateResearchAuditOutput(out: string, claims: Array<{ index: number }>, allowed: Set<string>, strict: boolean): boolean {
+  const value = parseJson<{ approved?: unknown; issues?: unknown; caveats?: unknown; claimReviews?: unknown }>(out);
+  if (!value || typeof value.approved !== 'boolean' || !Array.isArray(value.issues) || !Array.isArray(value.caveats ?? [])) return false;
+  if (!Array.isArray(value.claimReviews)) return !strict;
+  const reviews = value.claimReviews as unknown[];
+  if (strict && reviews.length !== claims.length) return false;
+  const seen = new Set<number>();
+  return reviews.every((raw) => {
+    if (!raw || typeof raw !== 'object') return false;
+    const review = raw as ResearchAuditReview;
+    if (!Number.isInteger(review.claimIndex) || review.claimIndex < 0 || review.claimIndex >= claims.length || seen.has(review.claimIndex)) return false;
+    seen.add(review.claimIndex);
+    if (!['verified', 'qualified', 'rejected', 'needs_research'].includes(review.status) || typeof review.note !== 'string') return false;
+    const evidence = review.supportingEvidence ?? [];
+    if (!Array.isArray(evidence) || !evidence.every((item) => !!item && typeof item.sourceId === 'string' && allowed.has(item.sourceId) && typeof item.excerpt === 'string' && item.excerpt.trim().length >= 20)) return false;
+    if (['verified', 'qualified'].includes(review.status) && review.note !== 'NON_FACTUAL' && evidence.length === 0) return false;
+    return true;
+  }) && (!strict || seen.size === claims.length);
+}
+
+/** Build a small, section-specific evidence pack so writer requests never carry the whole research corpus. */
+export function buildSectionEvidencePack(
+  sources: ResearchSource[], prompt: string, section: ResearchBrief['sections'][number], maxChars = 16_000,
+): string {
+  const ranked = rankResearchSources(sources);
+  const passages: Passage[] = [];
+  for (const source of ranked) {
+    const blocks = source.content.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const chunks = blocks.flatMap((block) => block.length <= 1000 ? [block] : block.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [block.slice(0, 1000)]);
+    chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
+  }
+  const selected = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, 10);
+  const chosen = selected.length ? selected : passages.slice(0, 8);
+  const grouped = new Map<string, Passage[]>();
+  for (const passage of chosen) {
+    const rows = grouped.get(passage.sectionId) ?? [];
+    if (rows.length < 2) rows.push(passage);
+    grouped.set(passage.sectionId, rows);
+  }
+  const byId = new Map(ranked.map((source) => [source.id, source]));
+  const entries: string[] = [];
+  let total = 0;
+  for (const [sourceId, rows] of grouped) {
+    const source = byId.get(sourceId);
+    if (!source) continue;
+    const entry = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nRelevant passages:\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\n')}`;
+    if (total + entry.length > maxChars) continue;
+    entries.push(entry);
+    total += entry.length;
+  }
+  return entries.join('\n\n').slice(0, maxChars);
+}
+
+async function writeResearchArticleInSections(
+  writer: AiProvider, depth: ResearchDepth, mode: ResearchMode, prompt: string, brief: ResearchBrief,
+  sources: ResearchSource[], context: { instructions?: string; previousResearch?: string } | undefined,
+): Promise<{ title: string; summary: string; markdown: string; caveats: string[] }> {
+  const sections = brief.sections.slice(0, 12);
+  const allowed = new Set(sources.map((source) => source.id));
+  const maxTokens = depth === 'comprehensive' ? 3000 : depth === 'detailed' ? 2200 : 1600;
+  const results: Array<{ heading: string; markdown: string }> = [];
+  const caveats: string[] = [];
+  let title = brief.workingTitle;
+  let summary = '';
+  for (let index = 0; index < sections.length; index++) {
+    const section = sections[index];
+    const intro = index === 0 ? 'Begin with a concise introduction that establishes the topic and scope. ' : '';
+    const conclusion = index === sections.length - 1 ? 'End this section with a concise conclusion that synthesizes the findings and limitations. ' : '';
+    const makePrompt = (evidence: string) => `Write one self-contained section of a larger evidence-led research article. This is section ${index + 1} of ${sections.length}. Do not write other sections, a sources list, or repeat the article title. ${intro}${conclusion}Target approximately ${Math.max(180, Math.round(({ quick: 750, detailed: 2000, comprehensive: 5000 }[depth]) / sections.length))} words for this section where evidence supports it. Use Markdown and the exact section heading "## ${section.heading}". Purpose: ${section.purpose}. Cite factual claims inline using only supplied source IDs such as [S1]; never invent a source ID or factual detail. If evidence is limited or conflicting, say so. Audience: ${brief.audience}. Thesis: ${brief.thesis}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. User request: ${prompt}. Additional instructions: ${context?.instructions ?? ''}. Previous research context (use only if relevant): ${context?.previousResearch?.slice(0, 2500) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}. Return JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}. The title and summary are required only in this first section; later sections may return empty strings for them.\n\nSECTION-SPECIFIC EVIDENCE (bounded):\n${evidence}`;
+    const validateSection = (out: string) => {
+      const value = parseJson<{ title?: unknown; summary?: unknown; markdown?: unknown; caveats?: unknown }>(out);
+      if (!value || typeof value.markdown !== 'string' || value.markdown.trim().length < 80) return false;
+      if (index === 0 && (typeof value.title !== 'string' || !value.title.trim() || typeof value.summary !== 'string')) return false;
+      if (value.caveats !== undefined && (!Array.isArray(value.caveats) || !value.caveats.every((item) => typeof item === 'string'))) return false;
+      const refs = [...value.markdown.matchAll(/\[(S\d+)\]/g)].map((match) => match[1]);
+      return refs.every((id) => allowed.has(id)) && (mode === 'draft' || refs.length > 0);
+    };
+    let raw = '';
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const evidence = buildSectionEvidencePack(sources, prompt, section, attempt === 0 ? 16_000 : 10_000);
+      try {
+        raw = await writer.complete(SYSTEM, makePrompt(evidence), { maxTokens: attempt === 0 ? maxTokens : Math.max(900, Math.floor(maxTokens * 0.75)), validate: validateSection });
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 1) throw new Error(`Research section "${section.heading}" failed after one bounded retry: ${error instanceof Error ? error.message : 'provider request failed'}`);
+      }
+    }
+    if (!raw) throw new Error(`Research section "${section.heading}" did not return content: ${lastError instanceof Error ? lastError.message : 'empty response'}`);
+    const value = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(raw);
+    if (!value?.markdown?.trim()) throw new Error(`The writer returned an incomplete section: ${section.heading}. Retry this section without repeating the research search.`);
+    if (index === 0) {
+      title = value.title?.trim() || title;
+      summary = value.summary?.trim() || '';
+    }
+    caveats.push(...(value.caveats ?? []));
+    const markdown = value.markdown.trim();
+    results.push({ heading: section.heading, markdown: /^##\s+/m.test(markdown) ? markdown : `## ${section.heading}\n\n${markdown}` });
+  }
+  const markdown = results.map((result) => result.markdown).join('\n\n');
+  if (markdown.trim().length < (mode === 'draft' ? 180 : 450)) throw new Error('The assembled article was incomplete after section writing. Retry the writing stage; search results are retained.');
+  return { title, summary, markdown, caveats: [...new Set(caveats)] };
 }
 
 export async function buildResearchArticle(
@@ -340,22 +528,18 @@ export async function buildResearchArticle(
     draftCaveats.push(`Draft mode: only ${sources.length} source(s) with limited extractable text were available. Treat claims cautiously and re-run in detailed/strict mode when search extraction is healthier.`);
   }
   await options.onStage?.('evaluating', 40);
-  const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources) : sources.map(classifySource);
+  const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources, query) : sources.map(classifySource);
   // Rank by evaluator relevance/quality and drop clearly irrelevant sources:
   // previously scores were computed then ignored, and the full head-truncated
   // pack (~63k chars detailed) was sent in one call, which timed out / 413'd.
-  const qualityWeight = (q?: string) => q === 'high' ? 0.15 : q === 'moderate' ? 0.07 : 0;
-  const ranked = [...evaluatedAll].sort((a, b) => ((b.relevance ?? 0.5) + qualityWeight(b.quality) + (b.independent ? 0.03 : 0)) - ((a.relevance ?? 0.5) + qualityWeight(a.quality) + (a.independent ? 0.03 : 0)));
+  const ranked = rankResearchSources(evaluatedAll);
   const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
   const evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
-  const evidenceBudget = depth === 'comprehensive' ? 80_000 : 40_000;
-  const perSource = Math.max(1200, Math.min(depth === 'comprehensive' ? 4200 : 3500, Math.floor(evidenceBudget / Math.max(1, evaluated.length))));
-  const evidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n${source.content.slice(0, perSource)}`).join('\n\n');
   const allowed = new Set(evaluated.map((source) => source.id));
   await options.onStage?.('outlining', 50);
   await options.onStage?.('writing', 60);
-  const draftRaw = await ai.complete(SYSTEM, `Write the finished research article in rich Markdown. Target ${target.words} words when the evidence supports that depth; do not pad. Use the approved outline exactly as a guide, but adapt section titles if evidence requires it. Include a clear introduction, useful H2/H3 sections, concrete examples, differing perspectives where evidence exists, practical implications where relevant, limitations/unresolved questions and a conclusion. Cite factual claims inline as [S1] etc. Never use a source ID that is not supplied. If sources conflict or are weak, explain that. Audience: ${brief.audience}. Scope: ${brief.scope}. Freshness: ${brief.freshness}. Thesis: ${brief.thesis}. Additional instructions: ${options.context?.instructions ?? ''}. Previous research to update (preserve findings that remain valid, clearly mark changed findings): ${options.context?.previousResearch?.slice(0, 14000) ?? 'None'}. Assumptions: ${JSON.stringify(brief.assumptions)}.\n\nUSER REQUEST: ${query}\n\nAPPROVED OUTLINE: ${JSON.stringify(brief.sections)}\n\nRESEARCH SOURCES:\n${evidence}\n\nReturn JSON only: {"title":string,"summary":string,"markdown":string,"caveats":string[]}.`, { maxTokens: depth === 'comprehensive' ? 15000 : depth === 'detailed' ? 8000 : 4500, validate: (out) => { const v = parseJson<{ title?: unknown; markdown?: unknown }>(out); if (typeof v?.title !== 'string' || !v.title.trim() || typeof v.markdown !== 'string') return false; const minBody = isDraft ? 180 : 450; if (v.markdown.trim().length < minBody) return false; const refs = [...v.markdown.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]); if (isDraft) return refs.every((id) => allowed.has(id)); return refs.length > 0 && refs.every((id) => allowed.has(id)); } });
-  const draft = parseJson<{ title?: string; summary?: string; markdown?: string; caveats?: string[] }>(draftRaw);
+  const draft = await writeResearchArticleInSections(ai, depth, mode, query, brief, evaluated, options.context);
+  draftCaveats.push(...draft.caveats);
   const minLen = isDraft ? 280 : 450;
   if (!draft?.title?.trim() || !draft.markdown?.trim() || draft.markdown.length < minLen) {
     if (!isDraft) throw new Error('The article draft was incomplete. Please retry.');
