@@ -95,7 +95,7 @@ export function PlayerView() {
       window.removeEventListener('pointercancel', cancel, true);
     };
   }, [draggingQueueGroup]);
-  const queueGroups = queueWellGroups(p.queue);
+  const queueGroups = queueWellGroups(p.queue.slice(p.index));
   const marked = useLiveQuery(() => (it ? db.bookmarks.where('ref').equals(it.key).count() : Promise.resolve(0)), [it?.key], 0);
   const [sleepOpen, setSleepOpen] = useState(false); const mark = useRef<HTMLElement>(null); const slow = useAfter(p.loading, 1200);
   const cut = p.charPos;
@@ -197,14 +197,15 @@ export function PlayerView() {
               </span>
               <button
                 className="icon-btn plain"
-                aria-label={`Drag to reorder ${group.name} in the listening queue`}
-                title="Drag to reorder"
+                aria-label={active ? `${group.name} is currently playing` : `Drag to reorder ${group.name} in the listening queue`}
+                title={active ? "The currently playing Well stays in place" : "Drag to reorder"}
+                disabled={active}
                 onPointerDown={(event) => {
-                  if (event.button !== 0) return;
+                  if (active || event.button !== 0) return;
                   event.preventDefault();
                   setDraggingQueueGroup(group.id);
                 }}
-                style={{ touchAction: 'none', cursor: 'grab', opacity: draggingQueueGroup === group.id ? 1 : 0.7, flex: 'none' }}
+                style={{ touchAction: 'none', cursor: active ? 'default' : 'grab', opacity: active ? 0.3 : draggingQueueGroup === group.id ? 1 : 0.7, flex: 'none' }}
               ><Icon n="grip-vertical" s={22} /></button>
             </div>
           );
