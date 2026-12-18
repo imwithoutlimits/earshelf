@@ -14,7 +14,7 @@ import { player, unlockAudio, usePlayer } from '../audio';
 import { Icon, PlayGlyph } from '../ui';
 import { useNav } from '../nav';
 import { sharedTransitionName } from '@wells/ui';
-import { queueFor, enqueueWell } from './home';
+import { enqueueWell } from './home';
 import { AddPassageSheet } from './addPassage';
 import { usePinned } from '../pins';
 
@@ -105,13 +105,48 @@ export function WellDetail({ id }: { id: string }) {
   }, [dragging, id]);
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
   const playing = pl.playing && pl.queue[0]?.wellId === id;
+  const listen = async () => {
+    if (playing) { player.toggle(); return; }
+    unlockAudio();
+    try {
+      const first = await loadPassage(w.items[0]?.key ?? '');
+      if (!first) {
+        nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
+        return;
+      }
+      player.setMode({ silence: true });
+      player.play([{
+        key: first.key, title: first.title, text: first.text,
+        wellId: w.id, wellName: w.name, index: 0,
+      }]);
+      // Begin playback immediately; prepare the remaining passages in the background.
+      for (let i = 1; i < w.items.length; i++) {
+        try {
+          const next = await loadPassage(w.items[i].key);
+          if (next) player.append([{
+            key: next.key, title: next.title, text: next.text,
+            wellId: w.id, wellName: w.name, index: i,
+          }], first.key);
+        } catch (error) {
+          console.error('[Tapestry] Could not prepare the next Well passage', {
+            wellId: w.id, passage: w.items[i].key, error,
+          });
+        }
+      }
+    } catch (error) {
+      console.error('[Tapestry] Could not start Well playback', {
+        wellId: w.id, passage: w.items[0]?.key, error,
+      });
+      nav.toast('Could not load the passages. Check your connection and try again.');
+    }
+  };
   return (
     <div className="screen">
       <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (confirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
       <h1 className="h1" style={{ fontSize: 34, marginTop: 6 }}>{w.name}</h1><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-        <button className="btn primary big" onClick={async () => { if (playing) { player.toggle(); return; } unlockAudio(); try { const q = await queueFor(w); if (q.length) { player.setMode({ silence: true }); player.play(q); nav.go({ t: 'player' }); } else nav.toast('Passages are not on this device yet. Connect once to download them.'); } catch { nav.toast('Could not load the passages. Check your connection and try again.'); } }}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
+        <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
         {w.items.length > 0 && <button className="btn big" onClick={async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch { nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } }}><Icon n="list-plus" s={20} />Add to listening queue</button>}
         {w.items.length > 0 && <button className="btn big" onClick={() => setGuide(true)}>Study guide</button>}
         {w.items.length > 0 && <button className="btn big" onClick={() => setShare(true)}>Share to a vault</button>}
