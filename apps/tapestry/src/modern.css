@@ -179,7 +179,7 @@ body { font-size: var(--text-body); }
 .input, .ta, .field-sm select, .ui-select-trigger { min-height: 48px; }
 .input, .ta, .field-sm select { border-radius: var(--radius-sm); }
 .sheet { border-radius: 22px 22px 0 0; }
-.sheet::before { width: 36px; height: 4px; margin-left: -18px; }
+
 .tabs { backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2); }
 
 /* Tapestry authentication: a quiet, book-like entry inside the existing sheet. */
@@ -217,3 +217,6 @@ body { font-size: var(--text-body); }
 @media (min-width: 900px) {
   .sheet { border-radius: 20px; max-width: 520px; }
 }
+
+.sheet-handle { display: flex; justify-content: center; padding: 4px 0 2px; cursor: grab; touch-action: none; }
+.sheet-handle-bar { width: 36px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--mut) 55%, transparent); }
