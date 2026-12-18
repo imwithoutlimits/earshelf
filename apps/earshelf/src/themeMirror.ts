@@ -3,12 +3,12 @@
  *
  * The theme is saved in the database, which can only be read after the app has started. Until then the page would show the
  * wrong look for a moment (someone who chose Dark would see the blue Poster first). So the choice is also kept in localStorage,
- * and a small script in index.html applies it before anything is drawn. Blue is the product default when nothing has been chosen.
+ * and a small script in index.html applies it before anything is drawn. Dark is the product default when nothing has been chosen.
  * "System" is the only choice that leaves data-theme off, which is what lets the device decide (see tokens.css).
  */
 export type ThemeChoice = 'system' | 'light' | 'dark' | 'blue';
 export const THEME_MIRROR_KEY = 'earshelf-theme';
-export const DEFAULT_THEME: ThemeChoice = 'blue';
+export const DEFAULT_THEME: ThemeChoice = 'dark';
 
 export const isThemeChoice = (v: unknown): v is ThemeChoice => v === 'system' || v === 'light' || v === 'dark' || v === 'blue';
 
