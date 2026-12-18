@@ -588,6 +588,7 @@ export async function buildResearchArticle(
   }
   // Dedupe reviews (first wins); missing/duplicate/extra indices are caveats, not failures.
   const reviews = new Map((verify?.claimReviews ?? []).map((r) => [r.claimIndex, r]));
+  const missingReviews = draftClaims.filter((claim) => !reviews.has(claim.index));
   if (missingReviews.length) draftCaveats.push(`${missingReviews.length} content unit(s) were not individually reviewed and are retained as qualified.`);
   const exactEvidence = (review: ResearchAuditReview | undefined) => (review?.supportingEvidence ?? []).filter((item) => evaluated.some((source) => source.id === item.sourceId && item.excerpt.trim().length >= 20 && excerptMatchesSource(item.excerpt, source.content))).map((item) => ({ sourceId: item.sourceId, excerpt: item.excerpt.trim().slice(0, 500) }));
   const claims: ResearchArticle['claims'] = [];
@@ -606,14 +607,16 @@ export async function buildResearchArticle(
     const review = reviews.get(i + 1);
     if (!review) {
       draftCaveats.push('The evidence verifier omitted a summary sentence; it is retained as qualified.');
-      summaryPartsReviewed.push(part);
-      draftCaveats.push('One or more summary sentences were not individually reviewed.');
+      const clean = part.replace(/\\s*\\[(S\\d+)\\]/g, '').trim();
+      summaryPartsReviewed.push(clean);
+      claims.push({ text: clean, sourceIds: [], verificationStatus: 'qualified', verificationNote: 'The evidence verifier did not review this sentence.', supportingEvidence: [] });
       continue;
     }
     if (review.status === 'rejected' || review.status === 'needs_research') {
       draftCaveats.push('A summary sentence contains an unresolved evidence gap and is marked qualified.');
-      summaryPartsReviewed.push(part);
-      draftCaveats.push('The summary contains a claim that could not be fully verified.');
+      const clean = part.replace(/\\s*\\[(S\\d+)\\]/g, '').trim();
+      summaryPartsReviewed.push(clean);
+      claims.push({ text: clean, sourceIds: [], verificationStatus: 'qualified', verificationNote: review.note, supportingEvidence: [] });
       continue;
     }
     if (review.note === 'NON_FACTUAL') { summaryPartsReviewed.push(part); continue; }
@@ -639,8 +642,8 @@ export async function buildResearchArticle(
     };
     if (!review) {
       draftCaveats.push('The evidence verifier omitted an article sentence or table row; it is retained as qualified.');
-      keep(unit.text);
-      draftCaveats.push('One or more article units were not individually reviewed.');
+      keep(unit.text.replace(/\\s*\\[(S\\d+)\\]/g, '').trim());
+      claims.push({ text: unit.text.replace(/\\s*\\[(S\\d+)\\]/g, '').trim().slice(0, 1200), sourceIds: [], verificationStatus: 'qualified', verificationNote: 'The evidence verifier did not review this content unit.', supportingEvidence: [] });
       continue;
     }
     if (review.status === 'rejected') continue;
