@@ -122,26 +122,36 @@ export function Home() {
     // browser's user-activation window and leave Play appearing unresponsive.
     unlockAudio();
     player.setMode({ silence: after !== 'scripture' });
-    if (p) {
-      player.play([{ key: p.key, title: p.title, text: p.text, wellId: well.id, wellName: well.name, index: idx }]);
+    try {
+      // If Home's background verse lookup has not finished yet, fetch only the
+      // first passage needed to begin. Do not make playback wait for the entire Well.
+      const first = p ?? await loadPassage(well.items[idx]?.key ?? '');
+      if (!first) {
+        nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
+        return;
+      }
+      player.play([{
+        key: first.key, title: first.title, text: first.text,
+        wellId: well.id, wellName: well.name, index: idx,
+      }]);
       for (let i = idx + 1; i < well.items.length; i++) {
         try {
           const next = await loadPassage(well.items[i].key);
           if (next) player.append([{
             key: next.key, title: next.title, text: next.text,
             wellId: well.id, wellName: well.name, index: i,
-          }], p.key);
-        } catch {
+          }], first.key);
+        } catch (error) {
+          console.error('[Tapestry] Could not prepare the next Well passage', {
+            wellId: well.id, passage: well.items[i].key, error,
+          });
           // Keep the current passage playing; a later passage can still load.
         }
       }
-      return;
-    }
-    try {
-      const q = await queueFor(well, idx);
-      if (q.length) player.play(q);
-      else nav.toast('The Bible text is not loaded yet. Connect once to download the passages.');
-    } catch {
+    } catch (error) {
+      console.error('[Tapestry] Could not start Well playback', {
+        wellId: well.id, passage: well.items[idx]?.key, error,
+      });
       nav.toast('Could not load the passages. Check your connection and try again.');
     }
   };
