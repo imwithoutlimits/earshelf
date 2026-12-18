@@ -53,8 +53,18 @@ test('starter wells: 17, every reference real, ordered, no duplicates inside a w
   assert.equal(new Set(STARTER_WELLS.map((w) => w.id)).size, 17);
   for (const w of STARTER_WELLS) {
     assert.ok(w.items.length >= 18 && w.items.length <= 40, `${w.id}: ${w.items.length} passages`);
-    assert.equal(new Set(w.items.map((i) => i.ref)).size, w.items.length, `${w.id} has a duplicate`);
-    for (const i of w.items) assert.ok(parseRefKey(i.ref) && bookByCode(refOf(i.ref).book.code), `${w.id} ${i.ref}`);
+    assert.equal(new Set(w.items.map((i) => i.ref)).size, w.items.length, `${w.id} has a duplicate reference`);
+    const heard = new Set<string>();
+    for (const i of w.items) {
+      const ref = refOf(i.ref);
+      assert.ok(parseRefKey(i.ref) && bookByCode(ref.book.code), `${w.id} ${i.ref}`);
+      const first = ref.verseStart ?? 1, last = ref.verseEnd ?? first;
+      for (let verse = first; verse <= last; verse++) {
+        const key = `${ref.book.n}.${ref.chapter}.${verse}`;
+        assert.ok(!heard.has(key), `${w.id} repeats verse ${key} in ${i.ref}`);
+        heard.add(key);
+      }
+    }
     assert.ok(w.items.some((i) => i.ref === w.memorize) || true); assert.ok(parseRefKey(w.memorize), w.id);
     assert.ok(w.prompts.length >= 2 && w.tags.length >= 2 && estimateMinutes(w) >= 30, `${w.id}: only ${estimateMinutes(w)} minutes`);
     assert.equal(w.items[0].link, 'direct', `${w.id} should lead with a direct passage`);
