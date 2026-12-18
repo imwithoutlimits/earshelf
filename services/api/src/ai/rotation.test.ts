@@ -83,3 +83,17 @@ test('invalid structured output skips same-provider repair and advances to the n
   assert.equal(await r.complete('system', 'user', { validate: (out) => { try { return typeof JSON.parse(out).backup === 'boolean'; } catch { return false; } } }), '{"backup":true}');
   assert.equal(first.calls, 1); assert.equal(backup.calls, 1);
 });
+
+
+test('rotation exposes per-pool success and failure history for stage attribution', async () => {
+  const a = member('a', async () => { throw new ProviderError('temporary failure', 503); });
+  const b = member('b', async () => 'B');
+  const r = makeRotation([a, b], { mode: 'failover' });
+  assert.equal(await r.complete('s', 'u'), 'B');
+  assert.equal(r.calls.length, 2);
+  assert.equal(r.calls[0].provider, 'a');
+  assert.equal(r.calls[0].success, false);
+  assert.match(r.calls[0].error ?? '', /temporary failure/);
+  assert.equal(r.calls[1].provider, 'b');
+  assert.equal(r.calls[1].success, true);
+});

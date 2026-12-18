@@ -11,7 +11,7 @@ export interface BridgeEnv {
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const secureEqual = (a:string,b:string) => { let diff=a.length^b.length;const n=Math.max(a.length,b.length);for(let i=0;i<n;i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0; };
-const JSON_COLUMNS = new Set(['prefs','payload','detail','output','input_ref','facts','article','brief','search_queries','block_refs','embedding','tags','smart_rule','cleanup','report','sync_data','locator','supporting_evidence','authority_signals','words','metadata','result','options','config']);
+const JSON_COLUMNS = new Set(['prefs','payload','detail','output','input_ref','facts','article','brief','search_queries','block_refs','embedding','tags','smart_rule','cleanup','report','sync_data','locator','supporting_evidence','authority_signals','execution','source_evidence','words','metadata','result','options','config']);
 const dbValue = (v: unknown) => v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
 const decodeRow = (row: any) => { for (const key of Object.keys(row || {})) if (JSON_COLUMNS.has(key) && typeof row[key] === 'string') { try { row[key] = JSON.parse(row[key]); } catch {} } return row; };
 const ident = (s: string) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
@@ -143,15 +143,42 @@ async function rpcRoute(request: Request, db: D1Database, name: string, env: Bri
   }
   if(name==='complete_research_job'){
     const completedAt=p.p_completed_at||now;
+    const owner=await db.prepare("SELECT cancel_requested FROM research_jobs WHERE id=? AND project_id=? AND status='running' AND lease_owner=?").bind(p.p_job_id,p.p_project_id,p.p_worker_id).first<{cancel_requested:number}>();
+    if(!owner)return json(false);
+    if(Number(owner.cancel_requested)){
+      await db.batch([
+        db.prepare("UPDATE research_jobs SET status='cancelled',stage='cancelled',error='Research cancelled.',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND status='running' AND lease_owner=?").bind(completedAt,completedAt,p.p_job_id,p.p_worker_id),
+        db.prepare("UPDATE research_projects SET status='cancelled',stage='cancelled',error='Research cancelled.',updated_at=? WHERE id=?").bind(completedAt,p.p_project_id)
+      ]);
+      return json(false);
+    }
     const results=await db.batch([
-      db.prepare(`UPDATE research_jobs SET status='completed',stage='completed',progress=100,provider=?,model=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND project_id=? AND status='running' AND lease_owner=?`).bind(p.p_provider,p.p_model,completedAt,completedAt,p.p_job_id,p.p_project_id,p.p_worker_id),
-      db.prepare(`UPDATE research_projects SET document_id=?,status='completed',stage='completed',progress=100,completed_at=?,updated_at=?,error=NULL WHERE id=? AND EXISTS(SELECT 1 FROM research_jobs WHERE id=? AND project_id=? AND status='completed' AND heartbeat_at=?)`).bind(p.p_document_id,completedAt,completedAt,p.p_project_id,p.p_job_id,p.p_project_id,completedAt)
+      db.prepare("UPDATE research_jobs SET status='completed',stage='completed',progress=100,provider=?,model=?,lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND project_id=? AND status='running' AND lease_owner=? AND cancel_requested=0").bind(p.p_provider,p.p_model,completedAt,completedAt,p.p_job_id,p.p_project_id,p.p_worker_id),
+      db.prepare("UPDATE research_projects SET document_id=?,status='completed',stage='completed',progress=100,completed_at=?,updated_at=?,error=NULL WHERE id=? AND EXISTS(SELECT 1 FROM research_jobs WHERE id=? AND project_id=? AND status='completed' AND heartbeat_at=?)").bind(p.p_document_id,completedAt,completedAt,p.p_project_id,p.p_job_id,p.p_project_id,completedAt)
     ]);
-    return json((results[0].meta.changes||0)>0);
+    if((results[0].meta.changes||0)>0)return json(true);
+    const current=await db.prepare("SELECT status,cancel_requested FROM research_jobs WHERE id=?").bind(p.p_job_id).first<{status:string;cancel_requested:number}>();
+    if(current?.status==='running'&&Number(current.cancel_requested)){
+      await db.batch([
+        db.prepare("UPDATE research_jobs SET status='cancelled',stage='cancelled',error='Research cancelled.',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=?,updated_at=? WHERE id=? AND status='running' AND lease_owner=? AND cancel_requested=1").bind(completedAt,completedAt,p.p_job_id,p.p_worker_id),
+        db.prepare("UPDATE research_projects SET status='cancelled',stage='cancelled',error='Research cancelled.',updated_at=? WHERE id=?").bind(completedAt,p.p_project_id)
+      ]);
+    }
+    return json(false);
   }
   if(name==='reserve_research_provider_budget'){
     if(!['tavily','brave'].includes(String(p.p_provider))||Number(p.p_units)<1)return json(false);
     const row=await db.prepare(`INSERT INTO research_provider_usage(provider,usage_day,units,updated_at) VALUES(?,?,?,?) ON CONFLICT(provider,usage_day) DO UPDATE SET units=research_provider_usage.units+excluded.units,updated_at=excluded.updated_at WHERE ?<0 OR research_provider_usage.units+excluded.units<=? RETURNING units`).bind(p.p_provider,p.p_usage_day,p.p_units,now,p.p_daily_limit,p.p_daily_limit).first();
+    return json(!!row);
+  }
+  if(name==='reserve_ai_provider_budget'){
+    const provider=String(p.p_provider||'');
+    const estimate=Math.max(0,Number(p.p_estimated_usd||0));
+    if(!provider||estimate!==Number(p.p_estimated_usd))return json(false);
+    const requestLimit=Number(p.p_daily_request_limit||0);
+    const dailyLimit=Math.max(0,Number(p.p_daily_limit_usd||0));
+    const globalLimit=Math.max(0,Number(p.p_global_daily_limit_usd||0));
+    const row=await db.prepare("INSERT INTO ai_provider_usage(provider,usage_day,requests,reserved_usd,updated_at) SELECT ?, ?, 1, ?, ? WHERE 1=1 AND (?<=0 OR COALESCE((SELECT requests FROM ai_provider_usage WHERE provider=? AND usage_day=?),0) < ?) AND COALESCE((SELECT reserved_usd FROM ai_provider_usage WHERE provider=? AND usage_day=?),0) + ? <= ? AND COALESCE((SELECT SUM(reserved_usd) FROM ai_provider_usage WHERE usage_day=?),0) + ? <= ? ON CONFLICT(provider,usage_day) DO UPDATE SET requests=ai_provider_usage.requests+1,reserved_usd=ai_provider_usage.reserved_usd+excluded.reserved_usd,updated_at=excluded.updated_at WHERE (?<=0 OR ai_provider_usage.requests<?) AND ai_provider_usage.reserved_usd+excluded.reserved_usd<=? AND (SELECT COALESCE(SUM(reserved_usd),0) FROM ai_provider_usage WHERE usage_day=?) + excluded.reserved_usd <= ? RETURNING requests").bind(provider,p.p_usage_day,estimate,now,requestLimit,provider,p.p_usage_day,requestLimit,provider,p.p_usage_day,estimate,dailyLimit,p.p_usage_day,estimate,globalLimit,requestLimit,requestLimit,dailyLimit,p.p_usage_day,globalLimit).first<{requests:number}>();
     return json(!!row);
   }
   if(name==='record_learning_day'){

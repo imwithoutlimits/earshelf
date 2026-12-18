@@ -27,6 +27,23 @@ export interface ApiConfig {
   fetchImpl?: typeof fetch;
 }
 
+/** Read the existing per-user Gemini privacy choice used by both app API clients. */
+export async function getGeminiConsentHeader(auth: SessionSource | null, appName: string): Promise<"yes" | "no"> {
+  let userId: string | null = null;
+  try {
+    if (auth) {
+      const result = await auth.getSession() as {
+        data?: { session?: { user?: { id?: string } | null } | null; user?: { id?: string } | null } | null;
+      };
+      userId = result?.data?.user?.id ?? result?.data?.session?.user?.id ?? null;
+    }
+  } catch { /* Missing session means device-scoped consent, defaulting to no. */ }
+  try {
+    return typeof localStorage !== "undefined" &&
+      localStorage.getItem(`${appName}-gemini-consent:${userId ?? "device"}`) === "yes" ? "yes" : "no";
+  } catch { return "no"; }
+}
+
 export function makeApi(cfg: ApiConfig) {
   const apiUrl = cfg.apiUrl.replace(/\/$/, "");
   const doFetch = cfg.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));

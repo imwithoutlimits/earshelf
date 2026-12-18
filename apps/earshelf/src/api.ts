@@ -1,4 +1,4 @@
-import { createAppAuthClient } from "@wells/auth";
+import { createAppAuthClient, getGeminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
 const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
@@ -63,6 +63,9 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   }
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "earshelf");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", await getGeminiConsentHeader(authClient, "earshelf"));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
@@ -166,6 +169,9 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   const headers = new Headers(init.headers || {});
   if (!headers.has("X-App-Source")) {
     headers.set("X-App-Source", "earshelf");
+  }
+  if (!headers.has("X-AI-Gemini-Consent")) {
+    headers.set("X-AI-Gemini-Consent", await getGeminiConsentHeader(authClient, "earshelf"));
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);

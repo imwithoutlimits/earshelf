@@ -72,6 +72,13 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
     "added_by",
     "created_at"
   ],
+  "ai_provider_usage": [
+    "provider",
+    "usage_day",
+    "requests",
+    "reserved_usd",
+    "updated_at"
+  ],
   "ai_generations": [
     "id",
     "user_id",
@@ -500,7 +507,8 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
     "created_at",
     "supporting_evidence",
     "claim",
-    "support"
+    "support",
+    "claim_index"
   ],
   "research_jobs": [
     "id",
@@ -566,7 +574,9 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
     "model",
     "prompt_version",
     "search_queries",
-    "created_at"
+    "created_at",
+    "execution",
+    "source_evidence"
   ],
   "research_sources": [
     "id",
@@ -580,6 +590,7 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
     "published_date",
     "author",
     "publisher",
+    "search_provider",
     "source_type",
     "evidence_quality",
     "relevance",
