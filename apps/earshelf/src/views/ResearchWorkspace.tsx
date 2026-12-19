@@ -249,6 +249,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     } catch (e) {
       if (!documentId) throw e;
     }
+    if (!documentId) throw new Error('Could not add this research article to your library.');
     try {
       const local = await ensureDocumentLocal(documentId);
       if (local && local.researchRevision === currentProject.active_revision) return local;

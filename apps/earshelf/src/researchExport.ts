@@ -216,7 +216,7 @@ const pdfEscape = (text: string): string => pdfClean(text)
   .replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 
 /** Build a complete, paginated A4 PDF as bytes. Pure and testable. */
-export function buildResearchPdf(article: ResearchArticle, meta: ResearchExportMeta = {}): Uint8Array {
+export function buildResearchPdf(article: ResearchArticle, meta: ResearchExportMeta = {}): Uint8Array<ArrayBuffer> {
   const pageWidth = 595.28; const pageHeight = 841.89; const margin = 48; const bottom = 52;
   const pages: Array<{ stream: string; links: string[] }> = [];
   let stream = ''; let links: string[] = []; let y = pageHeight - margin;
@@ -261,7 +261,7 @@ export function buildResearchPdf(article: ResearchArticle, meta: ResearchExportM
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const offset of offsets) pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  const bytes = new Uint8Array(pdf.length);
+  const bytes = new Uint8Array(new ArrayBuffer(pdf.length));
   for (let i = 0; i < pdf.length; i += 1) bytes[i] = pdf.charCodeAt(i) & 0xff;
   return bytes;
 }
