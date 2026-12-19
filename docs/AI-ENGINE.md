@@ -2,7 +2,8 @@
 
 Status: live-validated 2026-12-19 (PRs #55–#63 merged/deployed; first delivery,
 then Phase B + chunked audit validated end-to-end). PR #64 verifying-speed
-fixes are **draft/pending, not live** — marked as such wherever mentioned.
+fixes **merged 2026-12-19** (squash `b5e4ee5`, after PR #65 cleanup
+`526613c`); production effect pending Coolify redeploy + one controlled run.
 No secrets in this document; env names only.
 
 This is the transferable playbook: architecture, the failure catalogue that
@@ -113,17 +114,17 @@ Fix that worked:
   7 unique domains, YouTube 0/8, 40 claims (4 verified / 36 qualified —
   honest confidence, quality frontier is the verified ratio).
 
-### Known verifying cost problem (PR #64, DRAFT — not live)
+### Known verifying cost problem (PR #64, merged — redeploy pending)
 Quick run took ~16 min: rotation retried slow failing providers every
 chunk (Gemini 38–91s invalid — content inside code fences is
 malformed/truncated, `parseJson` already strips fences; Cloudflare
 68–108s empty then daily neurons exhausted; Groq invalid JSON at
 verifying; OpenRouter GLM succeeded repeatedly 3–13s and carried audit).
-PR #64 (draft) scopes fixes to verifying only — protect 0–80% that works:
+PR #64 scopes fixes to verifying only — protect 0–80% that works:
 stage affinity/success memory, absolute verification deadline through
 evidence rounds, no stage-rest escape hatch, targeted gap search only,
 checkpoint resume, daily-quota global rest, article export/share.
-Do not describe these as live until merged + redeployed + one controlled run.
+Do not describe these as live-validated until redeployed + one controlled run.
 
 ## 3. Failure catalogue (PR #55–#64 lessons)
 
@@ -139,7 +140,7 @@ Do not describe these as live until merged + redeployed + one controlled run.
 | 8 | BM25 pack starved | Per-source cap applied after global top-N, excess discarded | Cap during selection + backfill; dominant-source test |
 | 9 | Verifying 3/3 death at 82% | Whole-article audit > provider limits | Chunked audit (PR #63), qualified delivery |
 | 10 | `approved:true` no reviews accepted | `strict=false` validation gap | Missing claimReviews fails; exact-shape regression |
-| 11 | 16-min quick run | Slow failing providers retried per chunk; needs_research re-ran pipeline | PR #64 draft: verifying-scoped affinity/deadline/checkpoint |
+| 11 | 16-min quick run | Slow failing providers retried per chunk; needs_research re-ran pipeline | PR #64 merged: verifying-scoped affinity/deadline/checkpoint |
 | 12 | Secret leakage risk in logs | Upstream error bodies logged raw | Redactor + shape-only diagnostics, server logs only |
 | 13 | Refunds | Failed jobs consumed quota | Idempotent `usage_refunds` ledger, applied on terminal failure |
 
