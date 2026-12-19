@@ -18,7 +18,7 @@ import { reprocess } from '../pipeline';
 import { CleanupPanel } from '../components/CleanupPanel';
 import { AiPanel } from '../components/AiPanel';
 import { registerDocument } from '../serverVoice';
-import { shouldChasePlayback, shouldRebaselineOpening } from '../readerOpening';
+import { createReaderLandingGate, shouldChasePlayback, shouldRebaselineOpening } from '../readerOpening';
 
 interface Explanation { kind: 'table' | 'figure'; explanation: string; keyPoints: string[]; note?: string }
 type ResearchSourceRecord = { source_id: string; title: string; url: string; published_date?: string | null; author?: string | null; publisher?: string; source_type?: string; evidence_quality?: string; excerpt?: string; rationale?: string; independent?: boolean; duplicate_of?: string | null };
@@ -33,6 +33,8 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   // The reading typeface is intentionally absent from the app's first-paint bundle.
   useEffect(() => { void import('@fontsource-variable/literata'); }, []);
   const doc = useLiveQuery(() => db.docs.get(docId), [docId]);
+  // undefined while loading, null when there is no saved position.
+  const progress = useLiveQuery(async () => (await db.progress.get(docId)) ?? null, [docId]);
   const utterances = useUtterances(doc);
   const style = useDocStyle(docId);
   const narr = useNarration();
@@ -59,7 +61,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const focused = useRef(false);
   const openingIndex = useRef<number | null>(null);
   const openingAt = useRef<number | null>(null);
-  const landedFor = useRef<string | null>(null);
+  const landingGate = useRef<{ key: string; gate: ReturnType<typeof createReaderLandingGate> } | null>(null);
   const user = useUser();
   const caps = useCapabilities(!!user);
   const canExplain = useHasFeature('table_figure_explain');
@@ -76,22 +78,34 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   }, [doc?.id, doc?.updatedAt, utterances, style.pause, narr]);
   // A well's voice style sets the pace for documents opened from it.
   useEffect(() => { player.setRate(style.rate); }, [style.rate, docId]);
-  useEffect(() => { focused.current = false; openingIndex.current = null; openingAt.current = null; landedFor.current = null; }, [docId, focusBlockId]);
-  // Land on the title once the document has actually rendered. Scrolling on
-  // mount alone was not enough: the document loads asynchronously, and by
-  // the time its blocks replaced the loading placeholder the browser had
-  // restored/anchored the previous scroll position at the Introduction.
+  useEffect(() => { focused.current = false; openingIndex.current = null; openingAt.current = null; }, [docId, focusBlockId]);
+  // Land a fresh research article on its title once the document has
+  // actually rendered. Scrolling on mount alone was not enough: the
+  // document loads asynchronously, and by the time its blocks replaced the
+  // loading placeholder the browser had restored/anchored the previous
+  // scroll position at the Introduction. The gate waits for saved progress
+  // to resolve, so a restored mid-article position is never overridden;
+  // focus-block jumps and ordinary documents keep their prior behaviour.
   // The rAF repeat defeats view-transition/scroll-anchoring adjustments.
   useLayoutEffect(() => {
-    if (!doc || focusBlockId) return;
-    const key = `${docId}:top`;
-    if (landedFor.current === key) return;
-    landedFor.current = key;
+    // Keyed synchronously: a passive-effect reset would run after this
+    // layout effect when the document changes within one mount.
+    const gateKey = `${docId}:${focusBlockId ?? ''}`;
+    if (landingGate.current?.key !== gateKey) landingGate.current = { key: gateKey, gate: createReaderLandingGate() };
+    const land = landingGate.current.gate.decide({
+      docLoaded: doc?.id === docId,
+      research: !!doc?.researchProjectId,
+      focusBlockId,
+      savedIndex: progress === undefined ? undefined : progress?.index ?? null,
+      completed: progress?.completed,
+      currentIndex: ps.documentId === docId ? ps.index : null,
+    });
+    if (!land) return;
     window.scrollTo(0, 0);
-    const raf = requestAnimationFrame(() => { if (landedFor.current === key) window.scrollTo(0, 0); });
+    const raf = requestAnimationFrame(() => window.scrollTo(0, 0));
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.id, docId, focusBlockId]);
+  }, [doc?.id, doc?.researchProjectId, docId, focusBlockId, progress]);
 
   const mine = ps.documentId === docId;
   const playing = mine && ps.status === 'playing';
@@ -235,7 +249,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
         <div className="reader-bar">
           <button className="icon-btn" onClick={onBack} aria-label="Back to library"><ArrowLeft size={22} /></button>
           <div className="reader-title" style={{ viewTransitionName: sharedTransitionName('document-title', docId) }}>
-            <h1 className={look === 'light' ? '' : 'sr-only'}>{doc.title}</h1>
+            <h1 className={look === 'light' ? '' : 'sr-only'} aria-hidden={doc.researchProjectId ? true : undefined}>{doc.title}</h1>
             {doc.ephemeral && <span className="sample-badge">SAMPLE</span>}
             <p className="reader-label">{look === 'light' ? [doc.author, `${doc.durationMin} min`, MODE_LABELS[doc.readingMode].name].filter(Boolean).join(' · ') : chapter ? (look === 'dark' ? `Ch ${chapter.index} / ${chapter.total} · ${chapter.title}` : `Chapter ${chapter.index} · ${chapter.title}`) : [doc.author, `${doc.durationMin} min`].filter(Boolean).join(' · ')}</p>
           </div>
@@ -320,7 +334,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       )}
 
       <div className={`reading-body reading${mine ? ' following' : ''}`} style={type.style}>
-        {doc.researchProjectId && <h2 className="reader-doc-title">{doc.title}</h2>}
+        {doc.researchProjectId && <h1 className="reader-doc-title">{doc.title}</h1>}
         {doc.parsed.blocks.map((b) => {
           const us = byBlock.get(b.id);
           const skipped = !us;

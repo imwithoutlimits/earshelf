@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { shouldChasePlayback, shouldRebaselineOpening } from './readerOpening.ts';
+import { createReaderLandingGate, readerLandingDecision, shouldChasePlayback, shouldRebaselineOpening } from './readerOpening.ts';
 
 test('follow-along does not chase the opening position away from the title', () => {
   assert.equal(shouldChasePlayback(0, 0), false);
@@ -27,4 +27,36 @@ test('a restored-position jump inside the settle window re-baselines, later jump
 test('without a recorded opening position, follow-along behaves as before', () => {
   assert.equal(shouldChasePlayback(null, 0), true);
   assert.equal(shouldChasePlayback(null, 99), true);
+});
+
+test('async hydration with a restored mid-article position never lands on the title', () => {
+  const gate = createReaderLandingGate();
+  // Document still hydrating: no scroll, gate not settled.
+  assert.equal(gate.decide({ docLoaded: false, research: true, savedIndex: undefined }), false);
+  // Document rendered, saved progress still resolving: still wait.
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: undefined }), false);
+  // Progress resolves to a mid-article position: preserve it.
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: 41 }), false);
+  // Later updates cannot yank the reader to the top.
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: 0 }), false);
+});
+
+test('fresh research article lands on the title exactly once after hydration', () => {
+  const gate = createReaderLandingGate();
+  assert.equal(gate.decide({ docLoaded: false, research: true, savedIndex: undefined }), false);
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: null }), true);
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: null }), false);
+  // Opening position (Introduction) and completed articles also land on the title.
+  assert.equal(readerLandingDecision({ docLoaded: true, research: true, savedIndex: 2 }), 'land');
+  assert.equal(readerLandingDecision({ docLoaded: true, research: true, savedIndex: 41, completed: true }), 'land');
+  // A live mid-article player position is preserved even if saved progress lags.
+  assert.equal(readerLandingDecision({ docLoaded: true, research: true, savedIndex: 0, currentIndex: 41 }), 'skip');
+});
+
+test('focus-block and non-research openings keep prior behaviour', () => {
+  assert.equal(readerLandingDecision({ docLoaded: true, research: true, focusBlockId: 'b7', savedIndex: null }), 'skip');
+  assert.equal(readerLandingDecision({ docLoaded: true, research: false, savedIndex: null }), 'skip');
+  const gate = createReaderLandingGate();
+  assert.equal(gate.decide({ docLoaded: true, research: false, savedIndex: undefined }), false);
+  assert.equal(gate.decide({ docLoaded: true, research: true, savedIndex: null }), false);
 });
