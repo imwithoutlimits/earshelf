@@ -26,7 +26,7 @@ d1/*.sql          → keep for applying to D1
 docs/
 ```
 
-Then follow **docs/IMPORT-REWIRE.md** exactly (every `./supabase` → `./api` in Earshelf).
+The import rewire (`./supabase` → `./api`) is complete; the old IMPORT-REWIRE guide was retired 2026-12-19.
 
 Delete `apps/earshelf/src/supabase.ts` after the rewire.
 

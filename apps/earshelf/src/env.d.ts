@@ -13,9 +13,6 @@ interface ImportMetaEnv {
   readonly VITE_API_URL?: string;
   /** Better Auth Worker base only. e.g. https://earshelf-api.buildingsaasapps.workers.dev */
   readonly VITE_AUTH_URL?: string;
-  readonly VITE_LS_CHECKOUT_PLUS?: string;
-  readonly VITE_LS_CHECKOUT_PRO?: string;
-  readonly VITE_LS_PORTAL_URL?: string;
   readonly VITE_GOOGLE_SIGNIN?: string;
   readonly VITE_SENTRY_DSN?: string;
   readonly VITE_RELEASE?: string;

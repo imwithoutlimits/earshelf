@@ -12,15 +12,15 @@ They share one GitHub repo, Better Auth users in Cloudflare `shared-auth-db`, a 
 ## 2. Where things run, and what triggers a deploy
 | Piece | Where | Triggered by |
 |---|---|---|
-| Websites | **Two Netlify sites** from this repo. Both use the root `netlify.toml`, Base directory empty, command `npm run build:site`, publish `site-dist`. The Tapestry site has the setting `SITE_APP=tapestry`; the earshelf site has none. | A push to the site's production branch (normally `main`), and deploy previews for pull requests |
+| Websites | **Two Cloudflare Pages projects** from this repo (`earshelf`, `tapestry-29h`). Root empty, command `npm run build:site`, output `site-dist`. Tapestry has `SITE_APP=tapestry`; earshelf has none. | A push to `main`, and Pages preview deployments for pull requests |
 | Server | `services/api` on a free **Oracle Cloud** machine (2 CPU, 12 GB) managed by **Coolify**, from `deploy/docker-compose.yml`: services `api`, `kokoro` (voices), `ollama` (optional free AI) | A push to the branch Coolify tracks (`main`) if the webhook is on, or the Redeploy button |
 | Authentication | **Better Auth** on the Earshelf/Tapestry Cloudflare Workers, backed by `shared-auth-db`. | Worker deploy; auth D1 is not reset during product cutover. |
-| Application data | **Cloudflare D1**: `earshelf-db` is canonical shared application data and EarShelf data; `tapestry-db` stores Tapestry product data. | `d1/*-complete.sql` via the reviewed provisioning script. `supabase/migrations` is historical schema provenance only. |
+| Application data | **Cloudflare D1**: `earshelf-db` is canonical shared application data and EarShelf data; `tapestry-db` stores Tapestry product data. | `d1/*-complete.sql` via the reviewed provisioning script. Historical Supabase migrations were retired 2026-12-19 (owner-approved legacy cleanup); provenance is in git history. |
 | Files and audio | **Cloudflare R2** (`earshelf-media`, `tapestry-media`), private access through Worker routes and short-lived HMAC media URLs. | R2 buckets are bound in each product Worker. Oracle accesses them through the private D1/R2 bridge. |
 | Payments | Creem sends signed webhooks to the Oracle API | Webhook only. A "thank you" page never grants access. |
 | Checks | GitHub Actions `.github/workflows/ci.yml`: `test` (unit tests, type check, earshelf build), `server-image` (builds the server for ARM), `licenses` | Every push and pull request |
 
-**Consequence:** merging to `main` redeploys both websites and the server together. Always use a branch and a pull request, and read the Netlify deploy preview for each site before merging.
+**Consequence:** merging to `main` redeploys both websites and the server together. Always use a branch and a pull request, and read the Pages preview deployment for each site before merging.
 
 ## 3. Folder map
 - `apps/earshelf`, `apps/tapestry`: the two React/Vite web apps (PWAs). Plain CSS, no Tailwind or Radix. Dialogs use `Sheet` from `@wells/ui`.
@@ -34,8 +34,8 @@ They share one GitHub repo, Better Auth users in Cloudflare `shared-auth-db`, a 
 - `packages/activity`: XP and daily cap, levels, the listening "thread" with a weekly rest day, weekly target, badges, weekly insight.
 - `packages/design-tokens`: earshelf colour and font tokens. Tapestry's tokens live in `apps/tapestry/src/styles.css`.
 - `services/api`: the Node server. Earshelf routes under `/v1/...`; Tapestry routes in `services/api/src/tapestry/` under `/v1/tapestry/...` (merged in `server.ts`). Product for plan checks is decided from that path prefix.
-- `supabase/migrations`: retained historical PostgreSQL schema source; do not edit or use it for runtime operations. Fresh D1 schemas live in `d1/earshelf-complete.sql` and `d1/tapestry-complete.sql`.
-- `scripts/build-site.mjs`: builds earshelf or Tapestry for Netlify (see section 2).
+- Historical `supabase/` was retired 2026-12-19; do not recreate it. Fresh D1 schemas live in `d1/earshelf-complete.sql` and `d1/tapestry-complete.sql`. Root legacy `earshelf/` app remains a separate owner decision and still imports Supabase.
+- `scripts/build-site.mjs`: builds earshelf or Tapestry for Cloudflare Pages (see section 2).
 - `apps/tapestry/preview`: a demo bundle (in-memory stand-ins for the database) for showing the UI without servers. Not part of production.
 
 ## 4. Rules that keep both apps safe (invariants)
@@ -53,7 +53,7 @@ They share one GitHub repo, Better Auth users in Cloudflare `shared-auth-db`, a 
 12. Decisions already made, do not reverse without asking: plain CSS on tokens; Cloudflare D1/R2 is the application data source with an IndexedDB offline copy and a change queue; Better Auth owns identities/sessions; Oracle reaches D1/R2 only through authenticated Workers; voices use the provider interface and Edge voices are owner-only; AI answers cite sources and say when not found; spaced repetition is SM-2 style.
 
 ## 5. Settings by place (names only; values are never in the repo)
-- **Netlify, both sites:** `VITE_API_URL`, `VITE_AUTH_URL`, optional `VITE_DATA_API_URL`. Earshelf only also: `VITE_LS_CHECKOUT_PLUS`, `VITE_LS_CHECKOUT_PRO`, `VITE_LS_PORTAL_URL`, `VITE_SENTRY_DSN`. **Tapestry site only:** `SITE_APP=tapestry`.
+- **Cloudflare Pages, both projects:** `VITE_API_URL`, `VITE_AUTH_URL`, optional `VITE_DATA_API_URL`, `VITE_SENTRY_DSN`. **Tapestry only:** `SITE_APP=tapestry`. (Stale `VITE_SUPABASE_*` vars: owner to remove in dashboard.)
 - **Coolify (server):** see `.env.example`. Important ones: `CLOUDFLARE_INTERNAL_TOKEN`, `EARSHELF_DATA_WORKER_URL`, `TAPESTRY_DATA_WORKER_URL`, `ALLOWED_ORIGINS`, `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, `CREEM_PRODUCT_*`, `TAPESTRY_TRANSLATION_ID`, `TAPESTRY_ADMIN_USER_IDS`, `AI_PROVIDER`/`AI_BASE_URL`/`AI_API_KEY`/`AI_MODEL`, `TTS_*`, `ELEVENLABS_*`, `EMBED_*`, `EDGE_TTS_*`, and for earshelf reminder notifications `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (see section 12).
 - **Cloudflare:** `shared-auth-db` holds Better Auth identities/sessions; `earshelf-db` is also the shared application database; `tapestry-db` holds Tapestry product data. Each Worker binds its product R2 bucket. Use `scripts/provision-cloudflare-d1.sh` only during an approved cutover window.
 - **Shared AI setting:** there is one `AI_*` setting for the whole server, so changing it changes earshelf's summaries and quiz answers as well as Tapestry's.
@@ -61,10 +61,10 @@ They share one GitHub repo, Better Auth users in Cloudflare `shared-auth-db`, a 
 
 ## 6. How to change things safely
 1. Create a branch. Make one small change. Run `npm install`, `npm test`, `npm run typecheck`, `npm run build`, `npm run build:tapestry`.
-2. Push the branch. Open a pull request. Wait for GitHub's `test`, `server-image` and `licenses` checks (green) and for Netlify's two deploy previews.
-3. Open each Netlify preview and look at it (earshelf must still load; Tapestry must still show Tapestry).
-4. The owner merges. Watch both Netlify deploys, both Cloudflare Worker deployments and the Coolify deployment finish healthy, then run the manual checks in `GUIDE.md`.
-5. If something breaks: Netlify, Deploys, publish the last green deploy. Coolify, Deployments, redeploy the last good one. GitHub, revert the pull request. D1 reset scripts are destructive; never run them outside an approved maintenance window, and do not expect a code rollback to restore deleted rows.
+2. Push the branch. Open a pull request. Wait for GitHub's `test`, `server-image` and `licenses` checks (green) and for the two Pages preview deployments.
+3. Open each Pages preview and look at it (earshelf must still load; Tapestry must still show Tapestry).
+4. The owner merges. Watch both Pages deploys, both Cloudflare Worker deployments and the Coolify deployment finish healthy, then run the manual checks in `docs/archive/GUIDE-ops-archive.md`.
+5. If something breaks: Cloudflare Pages, Deployments, roll back to the last green deployment. Coolify, Deployments, redeploy the last good one. GitHub, revert the pull request. D1 reset scripts are destructive; never run them outside an approved maintenance window, and do not expect a code rollback to restore deleted rows.
 
 Recipes:
 - **New earshelf or Tapestry screen:** add under that app's `src/views`, keep states (loading, empty, error, retry, offline), reuse `Sheet`, follow the app's tokens. Do not touch the other app.
@@ -87,15 +87,15 @@ Recipes:
 
 ## 9. Known traps
 - Uploading to `main` redeploys everything. Use branches.
-- `apps/tapestry/netlify.toml` is an unused alternative (only read if Netlify's Base directory is set to `apps/tapestry`). Leave it; do not delete or "fix" the root `netlify.toml`.
+- Both `netlify.toml` files were retired 2026-12-19 (Pages is the host); do not recreate them.
 - Type check in CI covers `packages`, `services`, earshelf and Tapestry. React and Dexie types are real in CI; a local environment without them will show false errors.
-- `import.meta.env` values are baked in at build time. Changing a Netlify variable needs a new deploy.
+- `import.meta.env` values are baked in at build time. Changing a Pages variable needs a new deploy.
 - Test count and numbers in older documents are out of date. Trust `npm test`.
 
 - `deploy/docker-compose.yml` uses `context: .` (not `..`) on purpose: Coolify runs compose from the repo root, so a `..` context points outside the repo and the server build fails with "lstat /artifacts/services: no such file". Do not change it back.
 
 ## 10. Starting prompt for an AI tool
-> Read `AGENTS.md` and `HANDOFF.md` in full before doing anything. This repository runs two live products. Work only on a new branch, never on `main`. Keep every change small and limited to what I ask. Do not touch migrations that already exist, the Netlify build files, environment variable names, or tests. Before you say you are done, run the commands in section 6 and report the results, the files you changed, and anything I must do by hand. If anything in my request would conflict with these rules, stop and ask me first. My request is: [paste your request here].
+> Read `AGENTS.md` and `HANDOFF.md` in full before doing anything. This repository runs two live products. Work only on a new branch, never on `main`. Keep every change small and limited to what I ask. Do not touch migrations that already exist, the Pages build contract, environment variable names, or tests. Before you say you are done, run the commands in section 6 and report the results, the files you changed, and anything I must do by hand. If anything in my request would conflict with these rules, stop and ask me first. My request is: [paste your request here].
 
 ## 11. Earshelf facelift branch: what changed and what to do by hand
 **What changed.** Tabs are Library, Wells, Activity, You (Search is now an icon at the top right of Library). Three looks. Library as shelf, grid or list. Reader with chapter label, ⋮ menu and a player dock (-15s, +30s, speed, bookmark, full player). Activity shows the listening streak, this week and a weekly goal, then Recently played and Saved passages as before. Documents get generated covers.
@@ -108,7 +108,7 @@ Recipes:
 1. Create a branch, copy the files in, run the commands in section 6.
 2. Redeploy the API (Coolify). Until it is redeployed, the app still works and counts time on each device; it just cannot share the time between devices.
 3. Run `npm run test:e2e -w @wells/earshelf` locally (not run by CI). Two existing specs reached Search through the old tab; only that navigation step changed (they now press the Search icon, and Profile is now You).
-4. Check the two Netlify previews as in section 6, and look at all three looks on a phone.
+4. Check the two Pages previews as in section 6, and look at all three looks on a phone.
 
 **Known limits.** Time listened is the time the player was playing on that device, counted per local day. A day counts toward the streak after one minute and one rest day a week is forgiven (the shared rules in `@wells/activity`). A device offline for more than 30 days cannot report older days. Streaks do not yet award points or badges in earshelf.
 
@@ -134,7 +134,7 @@ To turn on: generate keys once with `node -e "const c=require('crypto');const e=
 
 Read `UPGRADE-GUIDE.md` for the owner steps. What changed in the code:
 
-- **Payments are Creem now** (`packages/billing/src/creem.ts`, `services/api/src/billing.ts`). Routes: `POST /webhooks/creem` (signature `creem-signature`, hex HMAC-SHA256), `POST /v1/billing/checkout`, `POST /v1/billing/portal`. The plan is computed from ALL of a person's Creem subscriptions every time, so webhook order cannot matter. Plans from the owner's SQL (`source = 'manual'`) and old Lemon Squeezy rows are never overwritten by an ended Creem subscription. Lemon Squeezy code is kept but unused. New optional env: `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, `CREEM_TEST_MODE`, `CREEM_PRODUCT_<APP>_<PLAN>_<MONTH|YEAR>` (also passed through in `deploy/docker-compose.yml` and listed in `.env.example`).
+- **Payments are Creem now** (`packages/billing/src/creem.ts`, `services/api/src/billing.ts`). Routes: `POST /webhooks/creem` (signature `creem-signature`, hex HMAC-SHA256), `POST /v1/billing/checkout`, `POST /v1/billing/portal`. The plan is computed from ALL of a person's Creem subscriptions every time, so webhook order cannot matter. Plans from the owner's SQL (`source = 'manual'`) and old Lemon Squeezy rows are never overwritten by an ended Creem subscription. Lemon Squeezy runtime/webhook code was removed 2026-12-19 (zero live LS entitlements); Creem logic still never overwrites legacy `lemonsqueezy`-source rows. New optional env: `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, `CREEM_TEST_MODE`, `CREEM_PRODUCT_<APP>_<PLAN>_<MONTH|YEAR>` (also passed through in `deploy/docker-compose.yml` and listed in `.env.example`).
 - **7-day trial** of `TRIAL_PLAN` (Pro) once per person per app: table `trials` and function `start_trial()` (migration `0006`). People can read their row, never write it. It is deliberately NOT in `PRODUCT_TABLES` so "delete my content" cannot reset it. The effective plan is `resolvePlan()` in `packages/billing/src/trial.ts`, used by the server (`getPlan`) and the apps (`planStore`). This is a deliberate exception to "plans are granted only by the payment webhook": the trial is granted by the database function with the server clock, never by the browser.
 - **Free Kokoro preview:** `/v1/chunks` lets the Free plan use the `kokoro` engine only, counted in the daily metric `kokoro_preview_minutes` (20/day, `consume_usage_daily`), and returns the audio inline without writing to storage (`ephemeral` in `tts/generate.ts`).
 - **Plan screens** live in `packages/ui/src/plans.tsx` and `planHost.tsx` (`PlanHost` is mounted once in each app shell); copy and prices in `packages/billing/src/pitch.ts`. Anything not built yet is marked `soon: true` there. `SELLABLE` decides which paid plans can be bought; Tapestry Pro is off sale until it has real features.
@@ -195,7 +195,7 @@ New migration `0054_original_languages.sql` (run by hand). New action `load-orig
 - **Lock screen.** `packages/audio-player/src/lockscreen.ts` (hum + media session) is shared. Tapestry connects the player to it in `lockscreen.ts`; Earshelf's `PlayerController` uses the hum for every engine and through waits. Not testable without a phone: check with the app installed and the screen locked.
 - **Bugs fixed:** `addToWell` filtered on `ref`, which is not an index of `items`, so Dexie threw and "Save to a well" did nothing (also blocked every other add). Search only loaded text for the first ten hits. Sign-in sheet did not close after signing in. "Download the whole Bible" did not show it was finished. Bookmark and repeat icons did not change; the sleep timer had no way to choose a time or show it was on.
 - **New:** add passages inside a well you own (`views/addPassage.tsx`), vaults listed under Together in Profile.
-- **Earshelf "The earshelf server is not connected yet."** means the Earshelf website was built without `VITE_API_URL`. Netlify bakes it in at build time: in the Earshelf Netlify site add `VITE_API_URL` (the same address the Tapestry site uses), then Deploys, Trigger deploy, Clear cache and deploy site. The API's `ALLOWED_ORIGINS` must also list the Earshelf site's address.
+- **Earshelf "The earshelf server is not connected yet."** means the Earshelf website was built without `VITE_API_URL`. Pages bakes it in at build time: in the earshelf Pages project add `VITE_API_URL` (the same address the Tapestry project uses), then redeploy. The API's `ALLOWED_ORIGINS` must also list the Earshelf site's address.
 
 ## Smooth playback, and two Earshelf voice bugs (second phone test)
 - **Tapestry pauses.** The gap after a passage was up to 12 s of designed silence plus the wait for the next passage to be made. The silence is now 3 to 5 s (`finished()` in `audio.ts`) and the player gets the start of the next two passages ready while the current one plays (`lookahead`, a small cache of prepared passages, one request at a time). "Getting the voice ready…" only appears if the wait is longer than about a second. The first passage of a session still has to be made once.

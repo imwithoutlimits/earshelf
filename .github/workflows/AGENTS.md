@@ -3,9 +3,9 @@
 This repository contains EarShelf and Tapestry. Production authentication uses Better Auth on Cloudflare Workers; application data uses Cloudflare D1/R2 through the private Oracle/Coolify bridge. Read this file and `HANDOFF.md` before changing code.
 
 ## Never do these
-1. **Never edit or delete historical files in `supabase/migrations/`.** They are retained as the original schema provenance and input for the generated D1 snapshots; they are not a live runtime dependency. New schema changes belong in the D1 migration process and must update both complete schemas and reset/verification scripts.
+1. **Historical Supabase migrations retired 2026-12-19 by owner-approved cleanup (PR #65); immutable-by-default rule applies to current D1 migrations.**
 2. **Never push to `main`.** Work on a branch, open a pull request, let checks pass, and wait for the owner to merge.
-3. **Never change the build contract:** root `netlify.toml`, `scripts/build-site.mjs`, `build:site`, `site-dist`, or `SITE_APP` without explicit approval.
+3. **Never change the build contract:** `scripts/build-site.mjs`, `build:site`, `site-dist`, or `SITE_APP` on Cloudflare Pages without explicit approval; Netlify retired 2026-12-19.
 4. **Never silently rename existing environment variables.** You may add documented variables; update `config.ts`, `.env.example`, deployment docs, and any relevant workflow.
 5. **Never put a secret in code or a file.** `CLOUDFLARE_INTERNAL_TOKEN`, `INTERNAL_API_SECRET`, payment keys, provider keys and Coolify credentials stay in their respective secret stores. The browser must never receive the internal bridge secret.
 6. **Never loosen security:** authenticate with Better Auth; keep every D1 query user-scoped; preserve `product` scoping; keep internal D1/R2 routes behind `X-Internal-Token`; keep private media behind expiring HMAC URLs; grant paid plans only from verified payment webhooks.

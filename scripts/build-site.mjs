@@ -1,6 +1,6 @@
-// One build entry point for both websites. Netlify runs this; you never run it yourself.
-// Which app is built is decided by one Netlify setting: SITE_APP=tapestry (anything else builds earshelf).
-// The finished site is always copied to site-dist, so both Netlify sites use the same publish folder.
+// One build entry point for both websites. Cloudflare Pages runs this; you never run it yourself.
+// Which app is built is decided by one Pages setting: SITE_APP=tapestry (anything else builds earshelf).
+// The finished site is always copied to site-dist, so both Pages projects use the same publish folder.
 import { execSync } from 'node:child_process';
 import { cpSync, existsSync, rmSync } from 'node:fs';
 
