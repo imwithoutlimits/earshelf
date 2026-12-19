@@ -1,5 +1,5 @@
 import { config } from '../config.ts';
-import { makeRotation, parseRetryAfter, ProviderError, type PoolMember, type PoolProvider, type PoolStat } from './rotation.ts';
+import { makeRotation, parseJsonValue, parseRetryAfter, ProviderError, type PoolMember, type PoolProvider, type PoolStat } from './rotation.ts';
 
 export type AiTask = 'simple' | 'document' | 'complex' | 'research' | 'tapestry';
 /** Consent as stored/transported: boolean in-process, but D1/bridge rows return 1/0 (or '1'/'0'). Normalise at the pool boundary so a consented job (allow_gemini=1) is not treated as consent withheld. */
@@ -29,7 +29,7 @@ export interface AiProvider {
   model: string;
   lastProvider?: string;
   lastModel?: string;
-  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string }): Promise<string>;
+  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string; json?: boolean; timeoutMs?: number; deadlineAt?: number }): Promise<string>;
   stats?(): PoolStat[];
 }
 
@@ -83,10 +83,16 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       if (m.id === 'openrouter') { headers['HTTP-Referer'] = 'https://theearshelf.app'; headers['X-Title'] = 'Earshelf and Tapestry'; }
       const reasoning = m.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } }
         : m.id === 'groq' && m.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
+      // JSON mode is verifying-only (0-80% stages keep main's exact request
+      // shape): Gemini returned malformed audit JSON and Groq truncated
+      // audit JSON in prod at default temperature. Cloudflare/legacy/local
+      // excluded (support unverified; Cloudflare is last at verifying anyway).
+      const jsonMode = opts.stage === 'verifying' && !!opts.json && ['gemini', 'groq', 'openrouter'].includes(m.id)
+        ? { response_format: { type: 'json_object' }, temperature: 0.2 } : {};
       const res = await f(`${m.base}/chat/completions`, {
         method: 'POST', headers,
-        body: JSON.stringify({ model: m.model, ...reasoning, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
-        signal: AbortSignal.timeout(m.timeoutMs),
+        body: JSON.stringify({ model: m.model, ...reasoning, ...jsonMode, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+        signal: AbortSignal.timeout(opts.timeoutMs !== undefined ? Math.max(1, Math.min(m.timeoutMs, opts.timeoutMs)) : m.timeoutMs),
       });
       if (!res.ok) {
         // Capture a redacted, truncated upstream error body in SERVER LOGS
@@ -95,7 +101,9 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
         // user-facing job errors/diagnostics, so the thrown error is generic.
         const detail = redactSecrets(await res.text().catch(() => ''), m.key).replace(/\s+/g, ' ').trim().slice(0, 300);
         if (detail) console.log(JSON.stringify({ event: 'ai_upstream_error', provider: m.id, model: m.model, status: res.status, detail }));
-        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
+        const quota = res.status === 429 && /(daily[^.]{0,60}(allocation|quota|limit)|used up[^.]{0,60}daily|free allocation|neurons)/i.test(detail); // confirmed daily exhaustion, any stage
+        const untilMidnightUtc = (() => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - d.getTime(); })();
+        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, quota ? Math.max(parseRetryAfter(res.headers.get('retry-after')), untilMidnightUtc) : parseRetryAfter(res.headers.get('retry-after')), quota);
       }
       const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
       const choice = data.choices?.[0];
@@ -167,7 +175,7 @@ function membersFor(allowGemini: boolean, task: AiTask): { members: PoolMember[]
     const maxTokens = Math.max(64, Math.min(config.ai.maxOutputTokens, opts.maxTokens ?? 1500));
     if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
     reserveBudget('anthropic', system, user, maxTokens);
-    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': config.ai.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: config.ai.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), signal: AbortSignal.timeout(60_000) });
+    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': config.ai.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: config.ai.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), signal: AbortSignal.timeout(opts.timeoutMs !== undefined ? Math.max(1, Math.min(60_000, opts.timeoutMs)) : 60_000) });
     if (!res.ok) throw new ProviderError(`Anthropic returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
     const data = await res.json() as { content?: Array<{ type: string; text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
     const usage = providerUsage.get('anthropic'); if (usage && data.usage) { usage.inputTokens += data.usage.input_tokens ?? 0; usage.outputTokens += data.usage.output_tokens ?? 0; usage.estimatedUsd += (((data.usage.input_tokens ?? 0) * 1) + ((data.usage.output_tokens ?? 0) * 5)) / 1_000_000; }
@@ -218,12 +226,24 @@ export function getAiProvider(options: { allowGemini?: GeminiConsent; task?: AiT
   const mode = task === 'research' ? 'failover' as const : config.ai.rotation;
   const key = `${allowGemini}:${task}:${variant}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${mode}`;
   let pool = pools.get(key);
-  if (!pool) { pool = makeRotation(members, { mode }); pools.set(key, pool); console.log(JSON.stringify({ event: 'ai_pool', task, variant, members: members.map((m) => ({ id: m.id, model: m.model })), excluded })); }
+  // Verifying-only prior (job 80d759f5: OpenRouter 3-13s verifying;
+  // Gemini 38-91s invalid, Cloudflare 68-108s empty). Planning/evaluating/
+  // writing keep main's rank order exactly — they work, do not disrupt.
+  const stageOrder = task === 'research' ? { verifying: ['openrouter', 'groq', 'gemini', 'cloudflare'] } : undefined;
+  if (!pool) { pool = makeRotation(members, { mode, stageOrder }); pools.set(key, pool); console.log(JSON.stringify({ event: 'ai_pool', task, variant, members: members.map((m) => ({ id: m.id, model: m.model })), excluded })); }
   const activePool = pool;
   return { get id() { return activePool.id; }, get model() { return activePool.model; }, get lastProvider() { return activePool.lastProvider; }, get lastModel() { return activePool.lastModel; }, complete: activePool.complete, stats: () => activePool.stats().map((row) => { const usage = providerUsage.get(row.id); const today = new Date().toISOString().slice(0, 10); return { ...row, inputTokens: usage?.day === today ? usage.inputTokens : 0, outputTokens: usage?.day === today ? usage.outputTokens : 0, estimatedUsd: usage?.day === today ? usage.estimatedUsd : 0, requestsToday: usage?.day === today ? usage.requestsToday : 0 }; }) };
 }
 
-export function parseJson<T>(raw: string): T | null {
+export function parseJson<T>(raw: string, opts?: { robust?: boolean }): T | null {
+  // Default is main's exact parser (fence-strip + brace slice) so every
+  // pre-verifying stage parses identically to main. Robust extraction
+  // (prose-wrapped / trailing-comma repair, truncated never fabricated)
+  // is opt-in for verifying audit output only.
+  if (opts?.robust) {
+    const value = parseJsonValue(raw);
+    return value && typeof value === 'object' ? value as T : null;
+  }
   const s = raw.replace(/```(?:json)?/gi, '').trim();
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
   if (a < 0 || b <= a) return null;

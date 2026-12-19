@@ -17,14 +17,16 @@ async function assertPublic(u: URL) {
   if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) throw new Error('That address is not reachable from here.');
 }
 
-async function fetchHtml(start: URL): Promise<{ html: string; url: URL }> {
+async function fetchHtml(start: URL, signal?: AbortSignal): Promise<{ html: string; url: URL }> {
   let url = start;
   for (let hop = 0; hop < 4; hop++) {
+    signal?.throwIfAborted();
     await assertPublic(url);
+    signal?.throwIfAborted();
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 15000);
     try {
-      const res = await fetch(url, { redirect: 'manual', signal: ctl.signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; earshelf-reader)', accept: 'text/html,application/xhtml+xml' } });
+      const res = await fetch(url, { redirect: 'manual', signal: signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; earshelf-reader)', accept: 'text/html,application/xhtml+xml' } });
       if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { url = new URL(res.headers.get('location')!, url); continue; }
       if (!res.ok) throw new Error(`The page returned ${res.status}.`);
       if (!/html|xml/i.test(res.headers.get('content-type') ?? '')) throw new Error('That link is not a web page.');
@@ -44,10 +46,10 @@ async function fetchHtml(start: URL): Promise<{ html: string; url: URL }> {
   throw new Error('That link redirects too many times.');
 }
 
-export async function fetchArticle(raw: string): Promise<{ title: string; byline: string | null; html: string }> {
+export async function fetchArticle(raw: string, signal?: AbortSignal): Promise<{ title: string; byline: string | null; html: string }> {
   let u: URL;
   try { u = new URL(raw); } catch { throw new Error('That does not look like a web address.'); }
-  const { html, url } = await fetchHtml(u);
+  const { html, url } = await fetchHtml(u, signal);
   const { parseHTML } = await import('linkedom');
   const { Readability } = await import('@mozilla/readability');
   const { document } = parseHTML(html);

@@ -7,8 +7,8 @@ const sources: ResearchSource[] = [
   { id: 'S1', title: 'Official research', url: 'https://example.org/report', publishedDate: '2026-12-01', content: 'Evidence about the topic, including measured outcomes and limitations.'.repeat(30) },
   { id: 'S2', title: 'Independent review', url: 'https://example.net/review', publishedDate: '2026-11-20', content: 'Independent context, methodological limitations and alternative interpretations.'.repeat(25) },
 ];
-function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number; prompts: string[]; callOpts: Array<{ stage?: string; maxTokens?: number }> } {
-  const ai = { id: 'fake', model: 'fake-model', calls: 0, lastAuditReply: '', prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number }) {
+function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number; prompts: string[]; callOpts: Array<{ stage?: string; maxTokens?: number; deadlineAt?: number; timeoutMs?: number }> } {
+  const ai = { id: 'fake', model: 'fake-model', calls: 0, lastAuditReply: '', prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number; deadlineAt?: number; timeoutMs?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number; deadlineAt?: number; timeoutMs?: number }) {
     ai.prompts.push(user);
     ai.callOpts.push(opts ?? {});
     ai.calls++;
@@ -97,21 +97,104 @@ test('evidence verification can reject a weak claim and retain a qualified claim
   assert.match(out.claims[0].verificationNote ?? '', /observational/);
 });
 
-test('evidence verification requests additional research and the engine searches again before delivery', async () => {
+test('needs_research resumes from checkpoint: targeted search only, no re-plan or re-write', async () => {
   const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
-  const secondDraft = `# A useful article\n\n${'The primary evidence supports a careful conclusion. '.repeat(12)} [S2]`;
+  const evaluateReply = (ids: string[]) => JSON.stringify({ sources: ids.map((id) => ({ id, sourceType: 'government', quality: 'high', relevance: 0.9, rationale: 'Primary', independent: true, duplicateOf: null })) });
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    evaluateReply(['S1', 'S2']),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed for the reported figure.', supportingEvidence: [] }] }),
+    evaluateReply(['S3']),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The primary source supports the statement.', supportingEvidence: [{ sourceId: 'S3', excerpt: 'Primary registry data confirms the reported figure with full methodology.' }] }] }),
+  ]);
+  const searches: string[][] = [];
+  const progressSeen: Array<[string, number]> = [];
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async (queries) => {
+    searches.push(queries);
+    if (searches.length === 1) return sources;
+    // Gap search returns a colliding S1 id on a genuinely new URL.
+    return [{ id: 'S1', title: 'Primary registry', url: 'https://registry.example.org/data', publishedDate: '2026-12-10', content: 'Primary registry data confirms the reported figure with full methodology.'.repeat(20) }];
+  }, { evaluateSources: true, onStage: (stage, progress) => { progressSeen.push([stage, progress]); } });
+  assert.equal(searches.length, 2);
+  assert.equal(searches[1].length, 1, 'only bounded gap queries');
+  assert.match(searches[1][0], /primary source/i);
+  assert.ok(!searches[1].includes('subject evidence'), 'original searchQueries never repeated');
+  assert.equal(ai.callOpts.filter((o) => o.stage === 'planning').length, 1, 'planning must not repeat on evidence round');
+  assert.equal(ai.callOpts.filter((o) => o.stage === 'writing').length, 1, 'writing must not repeat: draft is checkpointed');
+  assert.match(out.markdown, /reported figure needs a primary source/, 'original draft retained');
+  const evaluatingPrompts = ai.prompts.filter((p) => p.includes('Evaluate each retrieved source'));
+  assert.equal(evaluatingPrompts.length, 2);
+  assert.match(evaluatingPrompts[1], /Primary registry/, 'new source evaluated');
+  assert.doesNotMatch(evaluatingPrompts[1], /Official research|Independent review/, 'existing sources not re-evaluated');
+  const ids = out.sources.map((source) => source.id);
+  assert.equal(new Set(ids).size, ids.length, 'source ids unique');
+  assert.ok(ids.includes('S3'), 'new source remapped to fresh non-colliding id');
+  assert.ok(out.sources.some((source) => source.id === 'S1' && source.url.includes('example.org/report')), 'original sources preserved');
+  assert.equal(out.claims[0].verificationStatus, 'verified', 'verified only with exact excerpt from new source');
+  assert.equal(out.claims[0].supportingEvidence?.[0]?.sourceId, 'S3');
+  const verifyingOpts = ai.callOpts.filter((o) => o.stage === 'verifying');
+  assert.ok(verifyingOpts.length >= 2 && verifyingOpts.every((o) => o.deadlineAt === verifyingOpts[0].deadlineAt), 'one absolute deadline across evidence rounds');
+  const progresses = progressSeen.map(([, p]) => p);
+  assert.ok(progresses.every((p, i) => i === 0 || p >= progresses[i - 1]), `progress monotonic, got ${progresses.join(',')}`);
+  assert.ok(!progressSeen.some(([stage, p]) => p < 82 && progresses.indexOf(82) >= 0 && progressSeen.indexOf(progressSeen.find(([s2, p2]) => s2 === stage && p2 === p)!) > progresses.indexOf(82)), 'no 82 -> 40 regression');
+});
+
+test('verifying deadline is absolute across needs_research rounds, never refreshed', async () => {
+  const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
+  let t = 0;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed for the reported figure.', supportingEvidence: [] }] }),
-    JSON.stringify({ title: 'A useful article', summary: 'Updated summary', markdown: secondDraft, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The primary source supports the statement.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'Independent context, methodological limitations and alternative interpretations.' }] }] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed.', supportingEvidence: [] }] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'Independent context, methodological limitations and alternative interpretations.' }] }] }),
   ]);
   let searches = 0;
-  const out = await buildResearchArticle(ai, 'Explain this subject.', async (queries) => { searches++; if (searches > 1) assert.ok(queries.some((q) => /primary source/i.test(q))); return sources; });
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => { searches++; t += 5_000; return sources; },
+    { depth: 'quick', auditBudgetMs: 1_000, now: () => t });
+  // Gap search runs inside the SAME absolute deadline; it expires during
+  // follow-up, so no recursive verifying round is started and the
+  // needs_research units stay qualified (first-round exact-excerpt
+  // verifications stand).
   assert.equal(searches, 2);
-  assert.equal(out.claims[0].verificationStatus, 'verified');
-  assert.equal(out.claims[0].supportingEvidence?.length, 1);
+  const verifyingOpts = ai.callOpts.filter((o) => o.stage === 'verifying');
+  assert.ok(verifyingOpts.every((o) => o.deadlineAt === 6_000), 'deadline carried, not refreshed');
+  assert.ok(out.claims.filter((claim) => claim.verificationNote === 'A primary source is needed.').every((claim) => claim.verificationStatus === 'qualified'), 'unresolved needs_research units qualified, never promoted');
+  assert.ok(out.caveats.some((caveat) => /time budget|qualified/.test(caveat)));
+});
+
+test('absolute deadline cancels follow-up search (abort signal) and bounds evaluation; progress monotonic', async () => {
+  const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
+  const mkAi = () => fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed.', supportingEvidence: [] }] }),
+  ]);
+  // Slow follow-up search: genuinely cancelled at deadline (signal aborts,
+  // underlying work stops), not merely abandoned/ignored.
+  const progressSeen: number[] = [];
+  let searches = 0;
+  let initialSignal: AbortSignal | undefined;
+  let followupSignal: AbortSignal | undefined;
+  let underlyingStopped = false;
+  const started = Date.now();
+  const out = await buildResearchArticle(mkAi(), 'Explain this subject.', async (_queries, opts) => {
+    searches++;
+    if (searches === 1) { initialSignal = opts?.signal; return sources; }
+    followupSignal = opts?.signal;
+    assert.ok(followupSignal, 'follow-up search receives a deadline signal');
+    return new Promise<ResearchSource[]>((_resolve, reject) => {
+      followupSignal!.addEventListener('abort', () => { underlyingStopped = true; reject(followupSignal!.reason); }, { once: true });
+    });
+  }, { depth: 'quick', auditBudgetMs: 60, onStage: (_s, p) => { progressSeen.push(p); } });
+  assert.ok(Date.now() - started < 2_000, 'slow follow-up search cancelled at deadline');
+  assert.equal(searches, 2);
+  assert.equal(initialSignal, undefined, 'pre-verifying search unchanged: no signal');
+  assert.equal(followupSignal?.aborted, true, 'deadline aborts the follow-up search signal');
+  assert.equal(underlyingStopped, true, 'underlying search work stops on abort, not ignored');
+  assert.ok(out.claims.every((claim) => claim.verificationStatus !== 'verified'), 'unresolved claims qualified, never verified');
+  assert.ok(out.caveats.some((caveat) => /time budget/.test(caveat)));
+  assert.ok(progressSeen.every((p, i) => i === 0 || p >= progressSeen[i - 1]), `progress monotonic, got ${progressSeen.join(',')}`);
 });
 
 test('durable research mode requires an evaluation for every source and a review for every cited claim', async () => {
@@ -506,4 +589,26 @@ test('audit reply with approved:true but missing claimReviews is incomplete, nev
   assert.ok(!out.claims.some((claim) => claim.verificationStatus === 'verified'), 'no claim may be verified by an audit with no reviews');
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
   assert.ok(out.caveats.some((caveat) => /not independently audited|audit chunk/.test(caveat)));
+});
+
+test('verifying time budget: unaudited chunks retained qualified, never verified', async () => {
+  const sentences = Array.from({ length: 20 }, (_, i) => `Result ${i + 1} follows from the evidence in the retrieved report. [S1]`).join(' ');
+  let auditCalls = 0;
+  const ai: AiProvider = {
+    id: 'fake', model: 'fake-model',
+    async complete(_system: string, user: string) {
+      if (user.includes('Interpret this research assignment')) return JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] });
+      if (user.includes('Write one self-contained section')) return JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown: `## Evidence\n\n${sentences}`, caveats: [] });
+      auditCalls++;
+      const units = JSON.parse(user.split('NUMBERED CLAIM UNITS:\n')[1].split('\n\nSOURCES:')[0]) as Array<{ index: number; kind: string; text: string }>;
+      return JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: units.map((unit) => unit.kind === 'article_block' && !/^#{1,6}\s/.test(unit.text)
+        ? { claimIndex: unit.index, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }
+        : { claimIndex: unit.index, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] }) });
+    },
+  };
+  let t = 0;
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick', auditBudgetMs: 1_000, now: () => (t += 600) });
+  assert.ok(auditCalls < 4, `budget must stop chunk calls early, got ${auditCalls}`);
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'), 'unaudited units qualified');
+  assert.ok(out.caveats.some((caveat) => /time budget/.test(caveat)));
 });
