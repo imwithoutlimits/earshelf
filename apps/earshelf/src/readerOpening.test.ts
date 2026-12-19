@@ -1,3 +1,4 @@
+// Reader opening: title landing, restored positions, follow-along.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReaderLandingGate, readerLandingDecision, shouldChasePlayback, shouldRebaselineOpening } from './readerOpening.ts';
