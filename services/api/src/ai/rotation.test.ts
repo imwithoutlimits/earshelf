@@ -141,3 +141,28 @@ test('describeInvalidOutput reports shape only, never content values', () => {
   assert.equal(fenced.jsonParseable, true);
   assert.equal(fenced.claimReviewsCount, 0);
 });
+
+test('stage affinity: success preferred next chunk, invalid stage-rested, other stage unaffected', async () => {
+  const k = clock();
+  const slow = member('gemini', async () => 'not json');
+  const fast = member('openrouter', async () => '{"ok":true}');
+  const r = makeRotation([slow, fast], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {}, stageOrder: { verifying: ['openrouter', 'gemini'] } });
+  const validate = (out: string) => { try { return JSON.parse(out).ok === true; } catch { return false; } };
+  // Prior puts openrouter first for verifying: gemini never tried.
+  assert.equal(await r.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 0);
+  // Without prior, invalid at a stage rests that provider for that stage only.
+  const r2 = makeRotation([slow, fast], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  assert.equal(await r2.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 1);
+  k.advance(60_000); // global 30s rest over, stage rest (10m) still active
+  assert.equal(await r2.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 1); // not retried first on next chunk
+  // A different stage may still try it.
+  await r2.complete('s', 'u', { stage: 'writing', validate }).catch(() => {});
+  assert.equal(slow.calls, 2);
+});
+
+test('long quota 429 rest is honoured beyond ten minutes', () => {
+  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000)), 6 * 60 * 60_000);
+});

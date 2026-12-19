@@ -187,3 +187,38 @@ test('Cloudflare requests add reasoning headroom like OpenRouter', async () => {
   assert.equal(await member.complete('system', 'user', { maxTokens: 900 }), '{"ok":true}');
   assert.equal(sent.body?.max_tokens, 2948);
 });
+
+test('parseJson extracts fenced/prose JSON and repairs trailing commas', async () => {
+  const { parseJson } = await import('./provider.ts');
+  assert.deepEqual(parseJson('```json\n{"ok":true}\n```'), { ok: true });
+  assert.deepEqual(parseJson('Here is the result:\n```\n{"a":1,}\n```\nHope that helps'), { a: 1 });
+  assert.deepEqual(parseJson('prefix {"b":[1,2,],} suffix'), { b: [1, 2] });
+  assert.equal(parseJson('```json\n{"truncated":'), null);
+});
+
+test('JSON mode requested for gemini/groq/openrouter, not cloudflare', async () => {
+  for (const [id, model] of [['gemini', 'gemini-3.8-flash'], ['groq', 'openai/gpt-oss-120b'], ['openrouter', 'z-ai/glm-5.3-flash'], ['cloudflare', '@cf/qwen/qwen3.8-27b']] as const) {
+    const sent: { body?: Record<string, unknown> } = {};
+    const member = openAiMember({ id, label: id, base: 'https://example.com/v1', key: 'k', model, timeoutMs: 1000 }, async (_u, init) => {
+      sent.body = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
+    });
+    await member.complete('s', 'u', { json: true, maxTokens: 100 });
+    if (id === 'cloudflare') assert.equal(sent.body?.response_format, undefined);
+    else { assert.deepEqual(sent.body?.response_format, { type: 'json_object' }); assert.equal(sent.body?.temperature, 0.2); }
+  }
+});
+
+test('Cloudflare daily quota 429 rests until reset, not ten minutes', async () => {
+  const member = openAiMember({ id: 'cloudflare', label: 'Cloudflare Workers AI', base: 'https://example.com/v1', key: 'k', model: '@cf/qwen/qwen3.8-27b', timeoutMs: 1000 },
+    async () => new Response(JSON.stringify({ errors: [{ message: 'you have used up your daily free allocation of 10,000 neurons' }] }), { status: 429 }));
+  const orig = console.log; console.log = () => {};
+  try {
+    await assert.rejects(member.complete('s', 'u'), (err: unknown) => {
+      const e = err as { status: number; retryAfterMs: number };
+      assert.equal(e.status, 429);
+      assert.ok(e.retryAfterMs > 10 * 60_000, `retryAfterMs=${e.retryAfterMs}`);
+      return true;
+    });
+  } finally { console.log = orig; }
+});

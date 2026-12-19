@@ -97,19 +97,20 @@ test('evidence verification can reject a weak claim and retain a qualified claim
   assert.match(out.claims[0].verificationNote ?? '', /observational/);
 });
 
-test('evidence verification requests additional research and the engine searches again before delivery', async () => {
+test('needs_research resumes from checkpoint: targeted search only, no re-plan or re-write', async () => {
   const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
-  const secondDraft = `# A useful article\n\n${'The primary evidence supports a careful conclusion. '.repeat(12)} [S2]`;
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
     JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed for the reported figure.', supportingEvidence: [] }] }),
-    JSON.stringify({ title: 'A useful article', summary: 'Updated summary', markdown: secondDraft, caveats: [] }),
     JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The primary source supports the statement.', supportingEvidence: [{ sourceId: 'S2', excerpt: 'Independent context, methodological limitations and alternative interpretations.' }] }] }),
   ]);
   let searches = 0;
   const out = await buildResearchArticle(ai, 'Explain this subject.', async (queries) => { searches++; if (searches > 1) assert.ok(queries.some((q) => /primary source/i.test(q))); return sources; });
   assert.equal(searches, 2);
+  assert.equal(ai.callOpts.filter((o) => o.stage === 'planning').length, 1, 'planning must not repeat on evidence round');
+  assert.equal(ai.callOpts.filter((o) => o.stage === 'writing').length, 1, 'writing must not repeat: draft is checkpointed');
+  assert.match(out.markdown, /reported figure needs a primary source/, 'original draft retained');
   assert.equal(out.claims[0].verificationStatus, 'verified');
   assert.equal(out.claims[0].supportingEvidence?.length, 1);
 });
@@ -506,4 +507,26 @@ test('audit reply with approved:true but missing claimReviews is incomplete, nev
   assert.ok(!out.claims.some((claim) => claim.verificationStatus === 'verified'), 'no claim may be verified by an audit with no reviews');
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
   assert.ok(out.caveats.some((caveat) => /not independently audited|audit chunk/.test(caveat)));
+});
+
+test('verifying time budget: unaudited chunks retained qualified, never verified', async () => {
+  const sentences = Array.from({ length: 20 }, (_, i) => `Result ${i + 1} follows from the evidence in the retrieved report. [S1]`).join(' ');
+  let auditCalls = 0;
+  const ai: AiProvider = {
+    id: 'fake', model: 'fake-model',
+    async complete(_system: string, user: string) {
+      if (user.includes('Interpret this research assignment')) return JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] });
+      if (user.includes('Write one self-contained section')) return JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown: `## Evidence\n\n${sentences}`, caveats: [] });
+      auditCalls++;
+      const units = JSON.parse(user.split('NUMBERED CLAIM UNITS:\n')[1].split('\n\nSOURCES:')[0]) as Array<{ index: number; kind: string; text: string }>;
+      return JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: units.map((unit) => unit.kind === 'article_block' && !/^#{1,6}\s/.test(unit.text)
+        ? { claimIndex: unit.index, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }
+        : { claimIndex: unit.index, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] }) });
+    },
+  };
+  let t = 0;
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick', auditBudgetMs: 1_000, now: () => (t += 600) });
+  assert.ok(auditCalls < 4, `budget must stop chunk calls early, got ${auditCalls}`);
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'), 'unaudited units qualified');
+  assert.ok(out.caveats.some((caveat) => /time budget/.test(caveat)));
 });

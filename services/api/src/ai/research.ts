@@ -574,7 +574,7 @@ export async function buildResearchArticle(
   ai: AiProvider,
   prompt: string,
   searcher: (queries: string[], opts?: { depth?: ResearchDepth; mode?: ResearchMode }) => Promise<ResearchSource[]> = searchResearchSources,
-  options: { depth?: ResearchDepth; mode?: ResearchMode; brief?: ResearchBrief; criticalAi?: AiProvider; onStage?: (stage: string, progress: number) => Promise<void> | void; onBrief?: (brief: ResearchBrief) => Promise<void> | void; context?: { scope?: string; audience?: string; freshness?: string; instructions?: string; previousResearch?: string }; evaluateSources?: boolean; strictVerification?: boolean; evidenceRound?: number } = {},
+  options: { depth?: ResearchDepth; mode?: ResearchMode; brief?: ResearchBrief; criticalAi?: AiProvider; onStage?: (stage: string, progress: number) => Promise<void> | void; onBrief?: (brief: ResearchBrief) => Promise<void> | void; context?: { scope?: string; audience?: string; freshness?: string; instructions?: string; previousResearch?: string }; evaluateSources?: boolean; strictVerification?: boolean; evidenceRound?: number; auditBudgetMs?: number; now?: () => number; checkpoint?: { draft: { title: string; summary: string; markdown: string; caveats: string[] }; evaluated: ResearchSource[]; draftCaveats: string[] } } = {},
 ): Promise<ResearchArticle> {
   // Writing/verifying use an isolated pool so planning/evaluating failures cannot rest their providers.
   const criticalAi = options.criticalAi ?? ai;
@@ -585,34 +585,49 @@ export async function buildResearchArticle(
   const isDraft = mode === 'draft';
   const target = limits[depth]; const query = prompt.trim().slice(0, 2000);
   const draftCaveats: string[] = [];
-  await options.onStage?.('understanding', 8);
-  const brief = options.brief ?? await planResearchAssignment(ai, query, depth, options.context);
-  await options.onBrief?.(brief);
-  if (!brief.searchQueries.length || !brief.sections.length) throw new Error('The research plan is incomplete. Please review it and try again.');
-  await options.onStage?.('searching', 20);
-  const sources = await searcher(brief.searchQueries, { depth, mode });
-  const thin = sources.every((source) => source.content.trim().length < 120);
-  if (!sources.length) throw new Error('Search returned no usable pages. Check search API keys, daily budgets, and network access from the API host.');
-  if (sources.length < 2 || thin) {
-    if (!isDraft) {
-      throw new Error(`Search returned ${sources.length} usable pages, but their page text could not be extracted. This is an extraction failure, not evidence that the topic lacks material. Check provider extraction and network access, then retry.`);
+  // Checkpoint resume: a needs_research audit round reuses the brief, the
+  // already-evaluated sources (plus targeted additions) and the written
+  // draft, resuming at verifying. Previously the recursion restarted at
+  // 'understanding' and repeated planning/search/evaluating/writing
+  // (job 80d759f5: 82% verifying -> 40% evaluating, attempt still 1).
+  let brief: ResearchBrief;
+  let evaluated: ResearchSource[];
+  let draft: { title: string; summary: string; markdown: string; caveats: string[] };
+  if (options.checkpoint && options.brief) {
+    brief = options.brief;
+    evaluated = options.checkpoint.evaluated;
+    draft = options.checkpoint.draft;
+    draftCaveats.push(...options.checkpoint.draftCaveats);
+  } else {
+    await options.onStage?.('understanding', 8);
+    brief = options.brief ?? await planResearchAssignment(ai, query, depth, options.context);
+    await options.onBrief?.(brief);
+    if (!brief.searchQueries.length || !brief.sections.length) throw new Error('The research plan is incomplete. Please review it and try again.');
+    await options.onStage?.('searching', 20);
+    const sources = await searcher(brief.searchQueries, { depth, mode });
+    const thin = sources.every((source) => source.content.trim().length < 120);
+    if (!sources.length) throw new Error('Search returned no usable pages. Check search API keys, daily budgets, and network access from the API host.');
+    if (sources.length < 2 || thin) {
+      if (!isDraft) {
+        throw new Error(`Search returned ${sources.length} usable pages, but their page text could not be extracted. This is an extraction failure, not evidence that the topic lacks material. Check provider extraction and network access, then retry.`);
+      }
+      draftCaveats.push(`Draft mode: only ${sources.length} source(s) with limited extractable text were available. Treat claims cautiously and re-run in detailed/strict mode when search extraction is healthier.`);
     }
-    draftCaveats.push(`Draft mode: only ${sources.length} source(s) with limited extractable text were available. Treat claims cautiously and re-run in detailed/strict mode when search extraction is healthier.`);
+    await options.onStage?.('evaluating', 40);
+    const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources, query) : sources.map(classifySource);
+    // Rank by evaluator relevance/quality and drop clearly irrelevant sources:
+    // previously scores were computed then ignored, and the full head-truncated
+    // pack (~63k chars detailed) was sent in one call, which timed out / 413'd.
+    const ranked = rankResearchSources(evaluatedAll);
+    const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
+    evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
+    if (evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
+    await options.onStage?.('outlining', 50);
+    await options.onStage?.('writing', 60);
+    draft = await writeResearchArticleInSections(criticalAi, depth, mode, query, brief, evaluated, options.context);
+    draftCaveats.push(...draft.caveats);
   }
-  await options.onStage?.('evaluating', 40);
-  const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources, query) : sources.map(classifySource);
-  // Rank by evaluator relevance/quality and drop clearly irrelevant sources:
-  // previously scores were computed then ignored, and the full head-truncated
-  // pack (~63k chars detailed) was sent in one call, which timed out / 413'd.
-  const ranked = rankResearchSources(evaluatedAll);
-  const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
-  const evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
-  if (evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
   const allowed = new Set(evaluated.map((source) => source.id));
-  await options.onStage?.('outlining', 50);
-  await options.onStage?.('writing', 60);
-  const draft = await writeResearchArticleInSections(criticalAi, depth, mode, query, brief, evaluated, options.context);
-  draftCaveats.push(...draft.caveats);
   const minLen = isDraft ? 280 : 450;
   if (!draft?.title?.trim() || !draft.markdown?.trim() || draft.markdown.length < minLen) {
     if (!isDraft) throw new Error('The article draft was incomplete. Please retry.');
@@ -647,11 +662,19 @@ export async function buildResearchArticle(
   // 8,000 even before failover, and every unit is audited exactly once across
   // chunks, preserving exact-excerpt and claim-local coverage.
   const auditChunks = chunkResearchAuditClaims(draftClaims);
+  // Verifying budget: chunked audit must not grind unboundedly through slow
+  // provider failover (job 80d759f5 spent ~8 min at 82%). Past the budget,
+  // remaining chunks are retained qualified with a caveat — never verified.
+  const auditBudgetMs = options.auditBudgetMs ?? (depth === 'quick' ? 240_000 : depth === 'detailed' ? 420_000 : 720_000);
+  const auditNow = options.now ?? Date.now;
+  const auditStartedAt = auditNow();
+  let auditBudgetExceeded = false;
   type AuditResult = { approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: ResearchAuditReview[] };
   const auditResults: AuditResult[] = [];
   let auditFailures = 0;
   let firstAuditError: unknown = null;
   for (const chunk of auditChunks) {
+    if (auditNow() - auditStartedAt > auditBudgetMs) { auditBudgetExceeded = true; auditFailures += auditChunks.length - auditResults.length - auditFailures; break; }
     const chunkQuery = chunk.map((claim) => claim.text).join(' ').slice(0, 1200);
     const evidence = buildSectionEvidencePack(evaluated, `${query} ${chunkQuery}`, { heading: 'Evidence audit chunk', purpose: brief.thesis }, 6_000, 12, 2);
     try {
@@ -676,6 +699,9 @@ export async function buildResearchArticle(
   if (!verify) {
     if (!isDraft) throw firstAuditError instanceof Error ? firstAuditError : new Error('The evidence verifier returned an unreadable result. Please retry.');
     draftCaveats.push('Draft mode: evidence verifier returned an unreadable result; claims were not independently audited.');
+  } else if (auditBudgetExceeded) {
+    draftCaveats.push(`Evidence-audit time budget (${Math.round(auditBudgetMs / 1000)}s) was reached; unaudited units are retained as qualified, not verified.`);
+    if (auditFailures) draftCaveats.push(`${auditFailures} evidence-audit chunk(s) could not be completed by any provider; their units are retained as qualified, not verified.`);
   } else if (auditFailures) {
     draftCaveats.push(`${auditFailures} evidence-audit chunk(s) could not be completed by any provider; their units are retained as qualified, not verified.`);
   }
@@ -688,7 +714,20 @@ export async function buildResearchArticle(
     if (round < (depth === 'comprehensive' ? 2 : 1)) {
       const followups = requestedEvidence.map((r) => r.note).filter(Boolean).slice(0, 4).map((note) => `${query} ${note} primary evidence`);
       const expanded = [...new Set([...followups, ...brief.searchQueries])].slice(0, limits[depth].queries);
-      return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief: { ...brief, searchQueries: expanded } });
+      // Targeted evidence round only: search the gaps, merge genuinely new
+      // sources (fresh S-ids, deduped by URL), then resume at verifying with
+      // the same draft. No re-planning, re-evaluating old sources, or
+      // re-writing sections that already succeeded.
+      await options.onStage?.('searching', 20);
+      let additions: ResearchSource[] = [];
+      try { additions = await searcher(expanded, { depth, mode }); } catch { additions = []; }
+      const knownUrls = new Set(evaluated.map((source) => source.url));
+      const fresh = additions.filter((source) => source.url && !knownUrls.has(source.url));
+      const nextId = evaluated.reduce((max, source) => Math.max(max, Number(source.id.slice(1)) || 0), 0);
+      const remapped = fresh.map((source, i) => ({ ...source, id: `S${nextId + i + 1}` }));
+      await options.onStage?.('evaluating', 40);
+      const evaluatedAdditions = remapped.length && options.evaluateSources ? await evaluateResearchSources(ai, remapped, query) : remapped.map(classifySource);
+      return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief: { ...brief, searchQueries: expanded }, checkpoint: { draft, evaluated: [...evaluated, ...evaluatedAdditions], draftCaveats: [...draftCaveats] } });
     }
     draftCaveats.push(`Some claims still need additional research and were removed or qualified: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
   }

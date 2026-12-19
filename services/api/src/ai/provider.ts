@@ -1,5 +1,5 @@
 import { config } from '../config.ts';
-import { makeRotation, parseRetryAfter, ProviderError, type PoolMember, type PoolProvider, type PoolStat } from './rotation.ts';
+import { makeRotation, parseJsonValue, parseRetryAfter, ProviderError, type PoolMember, type PoolProvider, type PoolStat } from './rotation.ts';
 
 export type AiTask = 'simple' | 'document' | 'complex' | 'research' | 'tapestry';
 /** Consent as stored/transported: boolean in-process, but D1/bridge rows return 1/0 (or '1'/'0'). Normalise at the pool boundary so a consented job (allow_gemini=1) is not treated as consent withheld. */
@@ -29,7 +29,7 @@ export interface AiProvider {
   model: string;
   lastProvider?: string;
   lastModel?: string;
-  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string }): Promise<string>;
+  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string; json?: boolean }): Promise<string>;
   stats?(): PoolStat[];
 }
 
@@ -83,9 +83,16 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       if (m.id === 'openrouter') { headers['HTTP-Referer'] = 'https://theearshelf.app'; headers['X-Title'] = 'Earshelf and Tapestry'; }
       const reasoning = m.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } }
         : m.id === 'groq' && m.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
+      // Structured stages (validate present => json) ask supporting adapters
+      // for JSON mode at low temperature: Gemini returned fenced/non-JSON and
+      // Groq truncated/malformed audit JSON in prod at default temperature.
+      // Cloudflare/legacy/local are excluded (support unverified; Cloudflare
+      // is demoted last in research stage order anyway).
+      const jsonMode = !!opts.json && ['gemini', 'groq', 'openrouter'].includes(m.id)
+        ? { response_format: { type: 'json_object' }, temperature: 0.2 } : {};
       const res = await f(`${m.base}/chat/completions`, {
         method: 'POST', headers,
-        body: JSON.stringify({ model: m.model, ...reasoning, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+        body: JSON.stringify({ model: m.model, ...reasoning, ...jsonMode, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
         signal: AbortSignal.timeout(m.timeoutMs),
       });
       if (!res.ok) {
@@ -95,7 +102,9 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
         // user-facing job errors/diagnostics, so the thrown error is generic.
         const detail = redactSecrets(await res.text().catch(() => ''), m.key).replace(/\s+/g, ' ').trim().slice(0, 300);
         if (detail) console.log(JSON.stringify({ event: 'ai_upstream_error', provider: m.id, model: m.model, status: res.status, detail }));
-        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
+        const quota = res.status === 429 && /daily|quota|allocation|neurons|used up/i.test(detail);
+        const untilMidnightUtc = (() => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - d.getTime(); })();
+        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, quota ? Math.max(parseRetryAfter(res.headers.get('retry-after')), untilMidnightUtc) : parseRetryAfter(res.headers.get('retry-after')));
       }
       const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
       const choice = data.choices?.[0];
@@ -218,14 +227,21 @@ export function getAiProvider(options: { allowGemini?: GeminiConsent; task?: AiT
   const mode = task === 'research' ? 'failover' as const : config.ai.rotation;
   const key = `${allowGemini}:${task}:${variant}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${mode}`;
   let pool = pools.get(key);
-  if (!pool) { pool = makeRotation(members, { mode }); pools.set(key, pool); console.log(JSON.stringify({ event: 'ai_pool', task, variant, members: members.map((m) => ({ id: m.id, model: m.model })), excluded })); }
+  const stageOrder = task === 'research' ? {
+    // Evidence-based priors (job 80d759f5): Groq ~1s evaluating/writing,
+    // OpenRouter 3-13s verifying; Gemini 38-91s invalid, Cloudflare
+    // 68-108s empty. Success memory in the rotation overrides these.
+    planning: ['groq', 'openrouter', 'gemini', 'cloudflare'],
+    evaluating: ['groq', 'openrouter', 'gemini', 'cloudflare'],
+    writing: ['groq', 'openrouter', 'gemini', 'cloudflare'],
+    verifying: ['openrouter', 'groq', 'gemini', 'cloudflare'],
+  } : undefined;
+  if (!pool) { pool = makeRotation(members, { mode, stageOrder }); pools.set(key, pool); console.log(JSON.stringify({ event: 'ai_pool', task, variant, members: members.map((m) => ({ id: m.id, model: m.model })), excluded })); }
   const activePool = pool;
   return { get id() { return activePool.id; }, get model() { return activePool.model; }, get lastProvider() { return activePool.lastProvider; }, get lastModel() { return activePool.lastModel; }, complete: activePool.complete, stats: () => activePool.stats().map((row) => { const usage = providerUsage.get(row.id); const today = new Date().toISOString().slice(0, 10); return { ...row, inputTokens: usage?.day === today ? usage.inputTokens : 0, outputTokens: usage?.day === today ? usage.outputTokens : 0, estimatedUsd: usage?.day === today ? usage.estimatedUsd : 0, requestsToday: usage?.day === today ? usage.requestsToday : 0 }; }) };
 }
 
 export function parseJson<T>(raw: string): T | null {
-  const s = raw.replace(/```(?:json)?/gi, '').trim();
-  const a = s.indexOf('{'), b = s.lastIndexOf('}');
-  if (a < 0 || b <= a) return null;
-  try { return JSON.parse(s.slice(a, b + 1)) as T; } catch { return null; }
+  const value = parseJsonValue(raw);
+  return value && typeof value === 'object' ? value as T : null;
 }
