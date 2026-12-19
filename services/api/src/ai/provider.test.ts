@@ -113,7 +113,7 @@ test('upstream error body is redacted, server-log only, never in the thrown erro
   const logs: string[] = [];
   const orig = console.log; console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
   try {
-    await assert.rejects(member.complete('s', 'u'), (e: Error) => {
+    await assert.rejects(member.complete('s', 'u'), (err: unknown) => { const e = err as Error;
       // User-facing error must be generic: no body, no secret, in any form.
       assert.equal(e.message, 'Groq returned 413');
       assert.ok(!/FAKE|Request too large/.test(e.message));

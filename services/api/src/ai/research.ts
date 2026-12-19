@@ -368,7 +368,7 @@ export async function buildResearchArticle(
   const evidenceBudget = researchEvidenceBudget(depth);
   const perSource = Math.max(1200, Math.min(depth === 'comprehensive' ? 4200 : 3500, Math.floor(evidenceBudget / Math.max(1, evaluated.length))));
   const evidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n${source.content.slice(0, perSource)}`).join('\n\n');
-  if (evaluated.some((source) => source.rationale.startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
+  if (evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
   const allowed = new Set(evaluated.map((source) => source.id));
   await options.onStage?.('outlining', 50);
   await options.onStage?.('writing', 60);
