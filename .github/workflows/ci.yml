@@ -1,4 +1,4 @@
-# Runs on every push. A red X on GitHub means something needs fixing. Netlify and Coolify deploy independently.
+# Runs on every push and pull request. Cloudflare Pages and Coolify deployments are managed separately.
 name: checks
 on: [push, pull_request]
 jobs:
