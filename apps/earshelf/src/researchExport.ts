@@ -48,12 +48,19 @@ export function buildResearchPlainText(article: ResearchArticle, meta: ResearchE
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Only http(s) source URLs become links in printable HTML; anything else
+ * (javascript:, data:, malformed) renders as inert text, never an href. */
+const safeHttpUrl = (url: string): string | null => {
+  try { const u = new URL(url); return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null; } catch { return null; }
+};
+
 export function buildResearchPrintHtml(article: ResearchArticle, meta: ResearchExportMeta = {}): string {
   const body = plain(article.markdown).split(/\n\s*\n/).map((b) => `<p>${esc(b).replace(/\n/g, '<br>')}</p>`).join('\n');
+  const brief = article.brief ? `<h2>Research brief</h2>${article.brief.thesis ? `<p><strong>Thesis:</strong> ${esc(article.brief.thesis)}</p>` : ''}${article.brief.scope ? `<p><strong>Scope:</strong> ${esc(article.brief.scope)}</p>` : ''}${article.brief.audience ? `<p><strong>Audience:</strong> ${esc(article.brief.audience)}</p>` : ''}` : '';
   const caveats = article.caveats.length ? `<h2>Scope &amp; evidence notes</h2><ul>${article.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
-  const claims = article.claims.length ? `<h2>Claim verification</h2><ul>${article.claims.map((c) => `<li><strong>[${esc(c.verificationStatus)}]</strong> ${esc(c.text)}${c.sourceIds.length ? ` (${esc(c.sourceIds.join(', '))})` : ''}</li>`).join('')}</ul>` : '';
-  const sources = `<h2>Sources</h2><ol>${article.sources.map((s) => `<li>[${esc(s.id)}] ${esc(s.title)}${s.publishedDate ? ` (${esc(s.publishedDate.slice(0, 10))})` : ''}<br><a href="${esc(s.url)}">${esc(s.url)}</a></li>`).join('')}</ol>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(article.title)}</title><style>body{font-family:Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{line-height:1.2}.meta{color:#555;font-size:.9rem}@media print{body{margin:0}}</style></head><body><h1>${esc(article.title)}</h1><p><em>${esc(article.summary)}</em></p><p class="meta">EarShelf research${meta.depth ? ` · ${esc(meta.depth)}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${esc(article.researchedAt.slice(0, 10))}</p>${body}${caveats}${claims}${sources}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),50))</script></body></html>`;
+  const claims = article.claims.length ? `<h2>Claim verification</h2><ul>${article.claims.map((c) => `<li><strong>[${esc(c.verificationStatus)}]</strong> ${esc(c.text)}${c.sourceIds.length ? ` (${esc(c.sourceIds.join(', '))})` : ''}${c.verificationNote ? ` — ${esc(c.verificationNote)}` : ''}</li>`).join('')}</ul>` : '';
+  const sources = `<h2>Sources</h2><ol>${article.sources.map((s) => { const href = safeHttpUrl(s.url); return `<li>[${esc(s.id)}] ${esc(s.title)}${s.publishedDate ? ` (${esc(s.publishedDate.slice(0, 10))})` : ''}<br>${href ? `<a href="${esc(href)}">${esc(s.url)}</a>` : esc(s.url)}</li>`; }).join('')}</ol>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(article.title)}</title><style>body{font-family:Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#111}h1{line-height:1.2}.meta{color:#555;font-size:.9rem}@media print{body{margin:0}}</style></head><body><h1>${esc(article.title)}</h1><p><em>${esc(article.summary)}</em></p><p class="meta">EarShelf research${meta.depth ? ` · ${esc(meta.depth)}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${esc(article.researchedAt.slice(0, 10))}</p>${brief}${body}${caveats}${claims}${sources}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),50))</script></body></html>`;
 }
 
 export function downloadTextFile(filename: string, text: string, type: string): void {

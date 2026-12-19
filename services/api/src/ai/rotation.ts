@@ -7,7 +7,7 @@
  * - A provider that answers 429 (slow down) or fails is rested for a while and skipped. If everyone is resting, the one that
  *   comes back soonest is tried anyway, so a request is never refused only because of the rest timers.
  */
-export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string; json?: boolean }): Promise<string> }
+export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string; json?: boolean; timeoutMs?: number; deadlineAt?: number }): Promise<string> }
 export interface ProviderAttempt { provider: string; model: string; stage: string; outcome: 'ok' | 'error' | 'invalid' | 'timeout'; status: number; latencyMs: number; restMs: number; error?: string }
 export interface PoolMember { id: string; label: string; model: string; complete: Completion }
 export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[]; lastProvider?: string; lastModel?: string }
@@ -20,11 +20,16 @@ export class ProviderError extends Error {
 }
 
 /** How long to leave a provider alone after a failure. A bad request (400) is our fault, not the provider's, so it is not rested. */
-export function restFor(e: unknown): number {
+export function restFor(e: unknown, stage?: string): number {
   if (!(e instanceof ProviderError)) return 30_000; // network error or timeout
   if (e.status === 400 || e.status === 413 || e.status === 422) return 0;
   if (e.status === 401 || e.status === 403 || e.status === 404) return 10 * 60_000; // wrong or expired key: stop hammering it
-  if (e.status === 429) return Math.min(24 * 60 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000)); // honour long quota resets (e.g. daily free allocation)
+  // Long quota rests (daily free allocation) are honoured ONLY when the
+  // quota fact was learned at verifying — the stage this PR is scoped to.
+  // A daily quota is a global fact, so that rest then also spares later
+  // stages hammering a dead provider; a 429 learned at any other stage
+  // keeps main's exact 10-minute cap, so pre-verifying behaviour is unchanged.
+  if (e.status === 429) return Math.min(stage === 'verifying' ? 24 * 60 * 60_000 : 10 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000));
   return 30_000;
 }
 
@@ -83,7 +88,7 @@ export function parseJsonValue(raw: string): unknown {
  * fields and from adapter misreads, without logging any content values.
  * Key names are filtered to short identifier-like tokens.
  */
-export function describeInvalidOutput(out: string): Record<string, unknown> {
+export function describeInvalidOutput(out: string, stage?: string): Record<string, unknown> {
   const trimmed = out.trim();
   const shape: Record<string, unknown> = {
     length: out.length,
@@ -91,7 +96,11 @@ export function describeInvalidOutput(out: string): Record<string, unknown> {
     startsWithBracket: trimmed.startsWith('['),
     hasCodeFence: trimmed.includes('```'),
   };
-  const value: unknown = parseJsonValue(out);
+  // Robust extraction is verifying-only; other stages keep main's exact
+  // fence-strip + brace-slice diagnostic parse.
+  let value: unknown = null;
+  if (stage === 'verifying') value = parseJsonValue(out);
+  else { try { value = JSON.parse(trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { value = null; } }
   if (value !== null) {
     shape.jsonParseable = true;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -127,12 +136,13 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
   const now = o.now ?? Date.now;
   const mode = o.mode ?? 'round-robin';
   const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
-  // Stage affinity (data-driven): a provider that succeeds at a stage is
-  // preferred for the next chunk of that stage; one that returns invalid/
-  // empty/timeout at a stage is rested for THAT stage (10 min) instead of
-  // being retried first on every chunk after a short global rest. Prod
-  // evidence: OpenRouter verified every chunk in 3-13s while Gemini/
-  // Cloudflare burned 40-108s per chunk failing; Groq evaluated/wrote in ~1s.
+  // Verifying-only affinity: planning/evaluating/writing work (0-80%) and
+  // must not be disrupted, so success memory / stage-rest / priors apply
+  // ONLY at verifying (82%). There, a provider that succeeds is preferred
+  // for the next chunk; one that returns invalid/empty/timeout is rested
+  // for verifying (10 min) instead of being retried first on every chunk
+  // after a short global rest. Prod evidence: OpenRouter verified every
+  // chunk in 3-13s while Gemini/Cloudflare burned 40-108s per chunk.
   const stageState = new Map<string, Array<{ ok: number; invalid: number; errors: number; totalMs: number; samples: number; until: number }>>();
   const stageRow = (stage: string) => { let row = stageState.get(stage); if (!row) { row = members.map(() => ({ ok: 0, invalid: 0, errors: 0, totalMs: 0, samples: 0, until: 0 })); stageState.set(stage, row); } return row; };
   let cursor = 0;
@@ -141,48 +151,66 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
   const complete: Completion = async (system, user, opts) => {
     if (!members.length) throw new Error('No AI provider is set up.');
     const stage = opts?.stage ?? 'unknown';
-    const srow = stageRow(stage);
+    const verifying = stage === 'verifying';
+    const srow = stageRow('verifying');
     const start = mode === 'round-robin' ? cursor++ % members.length : 0;
     let order = members.map((_, i) => (start + i) % members.length);
-    const prior = o.stageOrder?.[stage];
+    const prior = verifying ? o.stageOrder?.verifying : undefined;
     if (prior?.length) order = order.slice().sort((a, b) => { const ia = prior.indexOf(members[a].id), ib = prior.indexOf(members[b].id); return (ia < 0 ? prior.length : ia) - (ib < 0 ? prior.length : ib); });
     const t = now();
     const score = (i: number) => { const r = srow[i]; const avg = r.samples ? r.totalMs / r.samples : 0; return r.ok * 3 - r.invalid * 4 - r.errors * 2 - avg / 30_000; };
-    const affinity = mode === 'failover' && !!opts?.stage;
+    const affinity = mode === 'failover' && verifying;
     const ready = order.filter((i) => state[i].until <= t && (!affinity || srow[i].until <= t));
     if (affinity) ready.sort((a, b) => (score(b) - score(a)) || (order.indexOf(a) - order.indexOf(b)));
-    // Everyone is resting: try the one that is back soonest rather than refusing.
-    const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => Math.max(state[a].until, srow[a].until) - Math.max(state[b].until, srow[b].until))[0]];
+    // Everyone resting: main tries the soonest back — EXCEPT at verifying,
+    // where that escape hatch would immediately retry a stage-rested
+    // provider on the next chunk. No eligible verifying provider is a
+    // controlled failure; the chunk is retained qualified, never verified.
+    if (verifying && !ready.length) {
+      const err = new ProviderError('All verifying providers are resting after invalid, empty, timed-out or quota responses; audit chunk deferred and retained qualified.', 502);
+      (o.onExhausted ?? ((s, list) => console.log(JSON.stringify({ event: 'ai_pool_exhausted', stage: s, attempts: list }))))(stage, []);
+      throw err;
+    }
+    const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => state[a].until - state[b].until)[0]];
     let last: unknown = null;
     const attempts: ProviderAttempt[] = [];
     for (const i of tryOrder) {
       const started = now();
       let invalid = false;
       try {
-        const memberOpts = opts ? { maxTokens: opts.maxTokens, stage: opts.stage, json: opts.json ?? !!opts.validate } : undefined;
+        // Absolute verifying deadline: each attempt gets only the time left,
+        // recomputed after earlier failovers, never a fresh full timeout.
+        let timeoutMs = opts?.timeoutMs;
+        if (verifying && opts?.deadlineAt !== undefined) {
+          timeoutMs = opts.deadlineAt - now();
+          if (timeoutMs <= 0) throw new ProviderError('Evidence-audit time budget reached before this provider attempt; chunk retained qualified.', 504);
+        }
+        const memberOpts = opts ? { maxTokens: opts.maxTokens, stage: opts.stage, json: verifying && (opts.json ?? !!opts.validate), timeoutMs } : undefined;
         let out = await members[i].complete(system, user, memberOpts);
         if (!out || !out.trim()) { invalid = true; throw new ProviderError(`${members[i].label} sent an empty answer.`, 502); }
         if (opts?.validate && !opts.validate(out)) {
           // A malformed structured response is a provider failure: move to the next model
           // instead of spending another long request asking the same model to repair itself.
           invalid = true;
-          console.log(JSON.stringify({ event: 'ai_invalid_format', provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', shape: describeInvalidOutput(out) }));
+          console.log(JSON.stringify({ event: 'ai_invalid_format', provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', shape: describeInvalidOutput(out, stage) }));
           throw new ProviderError(`${members[i].label} returned an invalid response format.`, 502);
         }
         lastProvider = members[i].id; lastModel = members[i].model;
-        srow[i].ok++; srow[i].samples++; srow[i].totalMs += Math.max(0, now() - started); state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;
+        if (verifying) { srow[i].ok++; srow[i].samples++; srow[i].totalMs += Math.max(0, now() - started); } state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;
         logAttempt({ provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', outcome: 'ok', status: 200, latencyMs: state[i].lastLatencyMs, restMs: 0 });
         return out;
       } catch (e) {
         last = e;
         state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 400) : 'failed';
-        const rest = restFor(e);
+        const rest = restFor(e, stage);
         if (rest > 0) state[i].until = now() + rest;
-        srow[i].samples++; srow[i].totalMs += Math.max(0, now() - started);
-        const errName = (e as { name?: string } | null)?.name;
-        if (invalid) { srow[i].invalid++; srow[i].until = now() + 10 * 60_000; }
-        else if (errName === 'TimeoutError' || errName === 'AbortError') { srow[i].errors++; srow[i].until = now() + 5 * 60_000; }
-        else srow[i].errors++;
+        if (verifying) {
+          srow[i].samples++; srow[i].totalMs += Math.max(0, now() - started);
+          const errName = (e as { name?: string } | null)?.name;
+          if (invalid) { srow[i].invalid++; srow[i].until = now() + 10 * 60_000; }
+          else if (errName === 'TimeoutError' || errName === 'AbortError') { srow[i].errors++; srow[i].until = now() + 5 * 60_000; }
+          else srow[i].errors++;
+        }
         const name = (e as { name?: string } | null)?.name;
         const attempt: ProviderAttempt = { provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', outcome: invalid ? 'invalid' : (name === 'TimeoutError' || name === 'AbortError') ? 'timeout' : 'error', status: e instanceof ProviderError ? e.status : 0, latencyMs: state[i].lastLatencyMs, restMs: rest, error: state[i].lastError };
         attempts.push(attempt);

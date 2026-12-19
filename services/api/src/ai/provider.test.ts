@@ -113,7 +113,7 @@ test('upstream error body is redacted, server-log only, never in the thrown erro
   const logs: string[] = [];
   const orig = console.log; console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
   try {
-    await assert.rejects(member.complete('s', 'u'), (err: unknown) => { const e = err as Error;
+    await assert.rejects(member.complete('s', 'u', { stage: 'verifying' }), (err: unknown) => { const e = err as Error;
       // User-facing error must be generic: no body, no secret, in any form.
       assert.equal(e.message, 'Groq returned 413');
       assert.ok(!/FAKE|Request too large/.test(e.message));
@@ -188,22 +188,28 @@ test('Cloudflare requests add reasoning headroom like OpenRouter', async () => {
   assert.equal(sent.body?.max_tokens, 2948);
 });
 
-test('parseJson extracts fenced/prose JSON and repairs trailing commas', async () => {
+test('parseJson default is main parser; robust extraction is verifying opt-in', async () => {
   const { parseJson } = await import('./provider.ts');
   assert.deepEqual(parseJson('```json\n{"ok":true}\n```'), { ok: true });
-  assert.deepEqual(parseJson('Here is the result:\n```\n{"a":1,}\n```\nHope that helps'), { a: 1 });
-  assert.deepEqual(parseJson('prefix {"b":[1,2,],} suffix'), { b: [1, 2] });
-  assert.equal(parseJson('```json\n{"truncated":'), null);
+  // Pre-verifying stages parse exactly as main: trailing commas fail.
+  assert.equal(parseJson('Here is the result:\n```\n{"a":1,}\n```\nHope that helps'), null);
+  assert.equal(parseJson('prefix {"b":[1,2,],} suffix'), null);
+  // Verifying audit opt-in: prose/fenced/trailing-comma repaired.
+  assert.deepEqual(parseJson('Here is the result:\n```\n{"a":1,}\n```\nHope that helps', { robust: true }), { a: 1 });
+  assert.deepEqual(parseJson('prefix {"b":[1,2,],} suffix', { robust: true }), { b: [1, 2] });
+  // Truncated is never fabricated in either mode.
+  assert.equal(parseJson('```json\n{"truncated":', { robust: true }), null);
+  assert.equal(parseJson('{"malformed": }', { robust: true }), null);
 });
 
-test('JSON mode requested for gemini/groq/openrouter, not cloudflare', async () => {
+test('JSON mode verifying-only for gemini/groq/openrouter, not cloudflare or other stages', async () => {
   for (const [id, model] of [['gemini', 'gemini-3.8-flash'], ['groq', 'openai/gpt-oss-120b'], ['openrouter', 'z-ai/glm-5.3-flash'], ['cloudflare', '@cf/qwen/qwen3.8-27b']] as const) {
     const sent: { body?: Record<string, unknown> } = {};
     const member = openAiMember({ id, label: id, base: 'https://example.com/v1', key: 'k', model, timeoutMs: 1000 }, async (_u, init) => {
       sent.body = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
     });
-    await member.complete('s', 'u', { json: true, maxTokens: 100 });
+    await member.complete('s', 'u', { json: true, stage: 'verifying', maxTokens: 100 });
     if (id === 'cloudflare') assert.equal(sent.body?.response_format, undefined);
     else { assert.deepEqual(sent.body?.response_format, { type: 'json_object' }); assert.equal(sent.body?.temperature, 0.2); }
   }
@@ -214,10 +220,31 @@ test('Cloudflare daily quota 429 rests until reset, not ten minutes', async () =
     async () => new Response(JSON.stringify({ errors: [{ message: 'you have used up your daily free allocation of 10,000 neurons' }] }), { status: 429 }));
   const orig = console.log; console.log = () => {};
   try {
-    await assert.rejects(member.complete('s', 'u'), (err: unknown) => {
+    await assert.rejects(member.complete('s', 'u', { stage: 'verifying' }), (err: unknown) => {
       const e = err as { status: number; retryAfterMs: number };
       assert.equal(e.status, 429);
       assert.ok(e.retryAfterMs > 10 * 60_000, `retryAfterMs=${e.retryAfterMs}`);
+      return true;
+    });
+  } finally { console.log = orig; }
+});
+
+test('JSON mode and quota long-rest do not apply pre-verifying; verifying timeout capped', async () => {
+  const sent: { body?: Record<string, unknown>; signal?: AbortSignal } = {};
+  const member = openAiMember({ id: 'groq', label: 'groq', base: 'https://example.com/v1', key: 'k', model: 'openai/gpt-oss-120b', timeoutMs: 120_000 }, async (_u, init) => {
+    sent.body = JSON.parse(String(init?.body)); sent.signal = init?.signal ?? undefined;
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
+  });
+  await member.complete('s', 'u', { json: true, stage: 'writing', maxTokens: 100, timeoutMs: 1 });
+  assert.equal(sent.body?.response_format, undefined, 'writing request shape unchanged from main');
+  assert.equal(sent.body?.temperature, undefined);
+  const quotaMember = openAiMember({ id: 'cloudflare', label: 'Cloudflare Workers AI', base: 'https://example.com/v1', key: 'k', model: '@cf/qwen/qwen3.8-27b', timeoutMs: 1000 },
+    async () => new Response(JSON.stringify({ errors: [{ message: 'you have used up your daily free allocation of 10,000 neurons' }] }), { status: 429 }));
+  const orig = console.log; console.log = () => {};
+  try {
+    await assert.rejects(quotaMember.complete('s', 'u', { stage: 'evaluating' }), (err: unknown) => {
+      const e = err as { retryAfterMs: number };
+      assert.ok(e.retryAfterMs <= 10 * 60_000, `pre-verifying quota keeps main cap, got ${e.retryAfterMs}`);
       return true;
     });
   } finally { console.log = orig; }
