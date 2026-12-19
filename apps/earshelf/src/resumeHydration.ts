@@ -14,17 +14,13 @@ const inFlight = new Map<string, Promise<boolean>>();
 export function joinHydration(docId: string, attempt: () => Promise<boolean>): Promise<boolean> {
   const existing = inFlight.get(docId);
   if (existing) return existing;
-  let promise: Promise<boolean>;
-  promise = (async () => {
-    try {
-      return await attempt();
-    } catch {
-      return false;
-    } finally {
+  const promise: Promise<boolean> = Promise.resolve()
+    .then(attempt)
+    .catch(() => false)
+    .finally(() => {
       // Only forget our own attempt; a retry may already have replaced it.
       if (inFlight.get(docId) === promise) inFlight.delete(docId);
-    }
-  })();
+    });
   inFlight.set(docId, promise);
   return promise;
 }
