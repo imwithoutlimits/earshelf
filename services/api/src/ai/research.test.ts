@@ -1,14 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, buildResearchEvidencePack, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, researchEvidenceBudget, type ResearchSource } from './research.ts';
+import { buildResearchArticle, buildResearchEvidencePack, buildSectionEvidencePack, rankResearchSources, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, researchEvidenceBudget, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
   { id: 'S1', title: 'Official research', url: 'https://example.org/report', publishedDate: '2026-12-01', content: 'Evidence about the topic, including measured outcomes and limitations.'.repeat(30) },
   { id: 'S2', title: 'Independent review', url: 'https://example.net/review', publishedDate: '2026-11-20', content: 'Independent context, methodological limitations and alternative interpretations.'.repeat(25) },
 ];
-function fakeAi(replies: string[]): AiProvider & { calls: number } {
-  const ai = { id: 'fake', model: 'fake-model', calls: 0, async complete() { return replies[ai.calls++] ?? ''; } };
+function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number; prompts: string[]; callOpts: Array<{ stage?: string; maxTokens?: number }> } {
+  const ai = { id: 'fake', model: 'fake-model', calls: 0, prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number }) {
+    ai.prompts.push(user);
+    ai.callOpts.push(opts ?? {});
+    const reply = replies[ai.calls++] ?? '';
+    if (!expandAudit || !user.includes('NUMBERED CLAIM UNITS:')) return reply;
+    let parsed: { approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: Array<{ claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> }> };
+    let units: Array<{ index: number; kind: string; blockIndex?: number; text: string; sourceIds: string[] }>;
+    try {
+      parsed = JSON.parse(reply);
+      const raw = user.split('NUMBERED CLAIM UNITS:\n')[1]?.split('\n\nSOURCES:')[0] ?? '[]';
+      units = JSON.parse(raw);
+    } catch { return reply; }
+    if (!Array.isArray(parsed.claimReviews)) return reply;
+    const citedBlocks = [...new Set(units.filter((unit) => unit.kind === 'article_block' && unit.sourceIds.length > 0).map((unit) => unit.blockIndex))];
+    const reviews = units.map((unit) => {
+      if (unit.kind === 'title' || unit.kind === 'summary' || /^#{1,6}\s/.test(unit.text)) {
+        return { claimIndex: unit.index, status: 'verified' as const, note: 'NON_FACTUAL', supportingEvidence: [] };
+      }
+      if (!unit.sourceIds.length) {
+        return { claimIndex: unit.index, status: 'rejected' as const, note: 'This uncited factual unit has no supporting source in the fixture.', supportingEvidence: [] };
+      }
+      const ordinal = citedBlocks.indexOf(unit.blockIndex);
+      const original = parsed.claimReviews?.[ordinal] ?? parsed.claimReviews?.[0];
+      return original ? { ...original, claimIndex: unit.index } : { claimIndex: unit.index, status: 'rejected' as const, note: 'No matching fixture review.', supportingEvidence: [] };
+    });
+    return JSON.stringify({ ...parsed, claimReviews: reviews });
+  } };
   return ai;
 }
 
@@ -33,8 +59,8 @@ test('research article rejects citations that do not map to retrieved sources', 
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
   ]);
-  await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /valid citations/);
-  assert.equal(ai.calls, 2);
+  await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /valid citations|citation.*validation/);
+  assert.equal(ai.calls, 3);
 });
 
 test('research article withholds when the audit leaves no claim with verifiable evidence', async () => {
@@ -58,8 +84,8 @@ test('evidence verification can reject a weak claim and retain a qualified claim
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
   assert.doesNotMatch(out.markdown, /not supported by the cited evidence/);
   assert.match(out.markdown, /interpreted cautiously/);
-  assert.equal(out.claims.length, 1);
-  assert.equal(out.claims[0].verificationStatus, 'qualified');
+  assert.ok(out.claims.length > 1);
+  assert.ok(out.claims.every((claim) => claim.verificationStatus === 'qualified'));
   assert.match(out.claims[0].verificationNote ?? '', /observational/);
 });
 
@@ -133,7 +159,7 @@ test('SearXNG JSON results normalize into research sources', () => {
 
 test('Firecrawl v2 search results retain scraped Markdown and reject non-HTTPS URLs', () => {
   const out = normalizeFirecrawlResults({ success: true, data: [
-    { title: 'A full article', url: 'https://example.org/article', markdown: '# Article\\n\\nFull text', metadata: { publishedDate: '2026-10-10', author: 'A. Writer' } },
+    { title: 'A full article', url: 'https://example.org/article', markdown: '# Article\n\nFull text', metadata: { publishedDate: '2026-10-10', author: 'A. Writer' } },
     { title: 'Bad URL', url: 'http://example.net/article', markdown: 'not secure' },
   ] });
   assert.equal(out.length, 1);
@@ -174,12 +200,12 @@ test('missing claim review marks the claim qualified, not verified, and still de
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: `# Title\n\n${first}\n\n${second}`, caveats: [] }),
-    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
-  ]);
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 3, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ], false);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
-  assert.equal(out.claims.length, 2);
-  assert.equal(out.claims[0].verificationStatus, 'verified');
-  assert.equal(out.claims[1].verificationStatus, 'qualified');
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
+  assert.ok(out.caveats.some((caveat) => /not individually reviewed/.test(caveat)));
 });
 
 test('excerpt mismatch is claim-local: qualified claim, article still delivered', async () => {
@@ -194,7 +220,7 @@ test('excerpt mismatch is claim-local: qualified claim, article still delivered'
     ] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
-  assert.equal(out.claims[1].verificationStatus, 'qualified');
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
   assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
 });
 
@@ -232,4 +258,180 @@ test('assembled evidence pack never exceeds budget, formatting included', () => 
     assert.ok(few.length <= researchEvidenceBudget(depth));
   }
   assert.equal(buildResearchEvidencePack([], 'quick'), '');
+});
+
+test('BM25-backed section evidence selects relevant passages and respects the character bound', () => {
+  const rows: ResearchSource[] = [
+    { id: 'S1', title: 'General overview', url: 'https://example.org/overview', publishedDate: null, content: 'General background and unrelated introductory material. '.repeat(20) + '\n\n' + 'Nigeria youth employment labour-force participation survey unemployment statistics. '.repeat(18) },
+    { id: 'S2', title: 'Independent context', url: 'https://example.net/context', publishedDate: null, content: 'Different context and methodological limitations for labour market measurement. '.repeat(15) },
+  ];
+  const ranked = rankResearchSources(rows);
+  assert.equal(ranked.length, 2);
+  const pack = buildSectionEvidencePack(rows, 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 2400);
+  assert.ok(pack.length <= 2400);
+  assert.match(pack, /Nigeria youth employment labour-force participation survey unemployment statistics/);
+  assert.match(pack, /S1/);
+});
+
+test('section evidence pack never invents source IDs when no passage matches', () => {
+  const rows: ResearchSource[] = [
+    { id: 'S1', title: 'Source', url: 'https://example.org/source', publishedDate: null, content: 'The report discusses agricultural production and rainfall patterns. '.repeat(12) },
+  ];
+  const pack = buildSectionEvidencePack(rows, 'quantum computing semiconductor lithography', { heading: 'Quantum computing', purpose: 'Assess qubit error correction' }, 16000);
+  assert.match(pack, /\[S1\]/);
+  assert.doesNotMatch(pack, /\[S99\]/);
+});
+
+test('research writer makes one bounded generation call per outline section', async () => {
+  const first = '## Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const second = '## Section Two\n\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown: first, caveats: [] }),
+    JSON.stringify({ title: '', summary: '', markdown: second, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain the evidence.', async () => sources);
+  assert.equal(ai.calls, 4);
+  assert.match(out.markdown, /Section One/);
+  assert.match(out.markdown, /Section Two/);
+});
+
+test('sentence audit can verify an uncited factual statement and attach its source', async () => {
+  const uncited = ('The evidence about the topic, including measured outcomes and limitations, is important for understanding the issue; the report explains the assumptions behind the measurements and describes the limits of the available data, ').repeat(4) + 'and this statement is supported by the retrieved report.';
+  const markdown = `# A useful article\n\n${uncited}`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise summary.', markdown, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [
+      { claimIndex: 0, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 1, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 2, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 3, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] },
+      { claimIndex: 4, status: 'verified', note: 'Supported by the retrieved report.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] },
+    ] }),
+  ], false);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
+  assert.match(out.markdown, /and this statement is supported by the retrieved report\. \[S1\]/);
+  assert.ok(out.claims.some((claim) => claim.text.includes('important for understanding') && claim.verificationStatus === 'verified'));
+});
+
+
+test('criticalAi (isolated pool) handles section writing and verification, general ai does not', async () => {
+  const section = '## Evidence\n\n' + 'The section explains the evidence and its limitations in detail. '.repeat(10) + ' [S1]';
+  const general = fakeAi([JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] })]);
+  const critical = fakeAi([
+    JSON.stringify({ title: 'A useful article', summary: 'A concise summary.', markdown: section, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(general, 'Explain the evidence.', async () => sources, { criticalAi: critical });
+  assert.equal(general.calls, 1, 'general pool must only plan/evaluate, never write or verify');
+  assert.equal(critical.calls, 2, 'critical pool must write the section and run the audit');
+  assert.match(out.markdown, /Evidence/);
+});
+
+test('source ranking caps same-domain concentration in leading evidence', () => {
+  const yt: ResearchSource[] = Array.from({ length: 8 }, (_, i) => ({
+    id: `Y${i + 1}`, title: `Video ${i}`, url: `https://www.youtube.com/watch?v=${i}`, publishedDate: '2026-12-01',
+    sourceType: 'other', quality: 'moderate', relevance: 0.95, independent: true,
+    content: 'Keyword-rich discussion of the topic. '.repeat(30),
+  }));
+  const diverse: ResearchSource[] = Array.from({ length: 6 }, (_, i) => ({
+    id: `D${i + 1}`, title: `Report ${i}`, url: `https://example${i}.org/report`, publishedDate: '2026-12-01',
+    sourceType: 'news', quality: 'moderate', relevance: 0.8, independent: true,
+    content: 'Independent reporting on the topic. '.repeat(30),
+  }));
+  const ranked = rankResearchSources([...yt, ...diverse]);
+  const leading = ranked.slice(0, 8);
+  assert.ok(leading.filter((s) => s.url.includes('youtube.com')).length <= 2, 'leading evidence must not be dominated by one domain');
+  assert.equal(ranked.length, 14, 'deferred same-domain sources remain available, not dropped');
+});
+
+test('section evidence backfills from other sources when one source dominates BM25', () => {
+  // S1's passages are short and keyword-dense, so they occupy the global
+  // BM25 top ranks; other sources are relevant but diluted. Capping after
+  // taking the top maxPassages would leave only maxPerSource passages.
+  const dominant: ResearchSource = {
+    id: 'S1', title: 'Dominant source', url: 'https://dominant.example.org/report', publishedDate: '2026-12-01',
+    content: Array.from({ length: 12 }, (_, i) => `markerS1P${i + 1} Nigeria youth employment statistics labour survey unemployment Nigeria youth employment statistics.`).join('\n\n'),
+  };
+  const others: ResearchSource[] = Array.from({ length: 5 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Independent source ${s + 2}`, url: `https://source${s + 2}.example.net/report`, publishedDate: '2026-12-01',
+    content: Array.from({ length: 4 }, (_, i) => `markerS${s + 2}P${i + 1} Nigeria youth employment statistics are discussed alongside broader economic context, regional variation, seasonal patterns, informal work, education pathways, migration, household income, and measurement limitations in this longer passage.`).join('\n\n'),
+  }));
+  const pack = buildSectionEvidencePack([dominant, ...others], 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 16_000, 10, 2);
+  const markers = pack.match(/markerS\d+P\d+/g) ?? [];
+  assert.equal(markers.length, 10, 'passage budget must be filled by backfilling, not left at the per-source cap');
+  for (const id of ['S2', 'S3', 'S4', 'S5']) assert.match(pack, new RegExp(`\\[${id}\\]`), `pack must include backfilled source ${id}`);
+  assert.ok(markers.filter((m) => m.startsWith('markerS1')).length <= 2, 'per-source cap still applies to the dominant source');
+  assert.ok(pack.length <= 16_000);
+});
+
+test('no-match fallback caps a dominant source and backfills from other sources', () => {
+  // No passage contains any query term, so BM25 returns nothing and the
+  // fallback order is ranked-source order: S1 (highest relevance) supplies
+  // the first 12 fallback passages. The per-source cap must apply during
+  // fallback selection too, backfilling the 8-passage fallback budget
+  // from S2-S4 instead of taking 8 passages from S1 alone.
+  const dominant: ResearchSource = {
+    id: 'S1', title: 'Dominant fallback source', url: 'https://dominant.example.org/report', publishedDate: '2026-12-01', relevance: 0.99,
+    content: Array.from({ length: 12 }, (_, i) => `markerS1P${i + 1} Agricultural production and rainfall patterns across farming regions.`).join('\n\n'),
+  };
+  const others: ResearchSource[] = Array.from({ length: 5 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Fallback source ${s + 2}`, url: `https://source${s + 2}.example.net/report`, publishedDate: '2026-12-01', relevance: 0.9 - s * 0.05,
+    content: Array.from({ length: 4 }, (_, i) => `markerS${s + 2}P${i + 1} Coastal fisheries, harbour maintenance, and seasonal tides.`).join('\n\n'),
+  }));
+  const pack = buildSectionEvidencePack([dominant, ...others], 'quantum computing semiconductor lithography', { heading: 'Quantum computing', purpose: 'Assess qubit error correction' }, 16_000, 10, 2);
+  const markers = pack.match(/markerS\d+P\d+/g) ?? [];
+  assert.equal(markers.length, 8, 'fallback passage budget must be filled by backfilling');
+  assert.ok(markers.filter((m) => m.startsWith('markerS1')).length <= 2, 'per-source cap applies to the dominant fallback source');
+  for (const id of ['S2', 'S3', 'S4']) assert.match(pack, new RegExp(`\\[${id}\\]`), `fallback pack must include backfilled source ${id}`);
+  assert.ok(pack.length <= 16_000);
+});
+
+test('character budget backfills smaller passages instead of skipping a whole grouped entry', () => {
+  // S1's grouped entry (header + two long passages) exceeds maxChars, so
+  // entry-level skipping would drop S1 entirely and leave most of the
+  // budget unused. Passage-level selection must keep the S1 passage that
+  // fits, skip the one that does not, and backfill with smaller sources.
+  const long: ResearchSource = {
+    id: 'S1', title: 'Long source', url: 'https://long.example.org/report', publishedDate: '2026-12-01',
+    content: Array.from({ length: 2 }, (_, i) => `markerS1P${i + 1} ${'Nigeria youth employment statistics '.repeat(8)}${'context '.repeat(55)}`).join('\n\n'),
+  };
+  const small: ResearchSource[] = Array.from({ length: 3 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Small source ${s + 2}`, url: `https://small${s + 2}.example.net/report`, publishedDate: '2026-12-01',
+    content: `markerS${s + 2}P1 Nigeria youth employment statistics discussed with regional context and limitations.`,
+  }));
+  const pack = buildSectionEvidencePack([long, ...small], 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 1_400, 10, 2);
+  assert.ok(pack.length <= 1_400, 'hard character limit must hold');
+  assert.match(pack, /markerS1P\d/, 'the S1 passage that fits must not be lost with its whole grouped entry');
+  assert.ok((pack.match(/markerS1P\d+/g) ?? []).length <= 2, 'per-source cap still applies');
+  for (const id of ['S2', 'S3']) assert.match(pack, new RegExp(`\\[${id}\\]`), `pack must backfill with smaller source ${id}`);
+  assert.ok(pack.length > 1_100, `remaining budget must be backfilled, not left unused (pack ${pack.length} chars)`);
+});
+
+test('failed section gets exactly one smaller retry; successful sections are not regenerated', async () => {
+  const manySources: ResearchSource[] = Array.from({ length: 12 }, (_, s) => ({
+    id: `S${s + 1}`, title: `Report ${s + 1}`, url: `https://report${s + 1}.example.org/evidence`, publishedDate: '2026-12-01',
+    content: Array.from({ length: 6 }, (_, i) => `Evidence about the topic from report ${s + 1} passage ${i + 1}, including measured outcomes and limitations. `.repeat(11)).join('\n\n'),
+  }));
+  const first = '## Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const second = '## Section Two\n\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown: first, caveats: [] }),
+    'not valid JSON for section two',
+    JSON.stringify({ title: '', summary: '', markdown: second, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic from report 1 passage 1, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain the evidence about the topic.', async () => manySources);
+  const writing = ai.callOpts.map((opts, i) => ({ opts, prompt: ai.prompts[i] })).filter((call) => call.opts.stage === 'writing');
+  assert.equal(writing.length, 3, 'one call for section one, first attempt + exactly one retry for section two');
+  assert.equal(writing.filter((call) => call.prompt.includes('section 1 of 2')).length, 1, 'successful section one must not be regenerated');
+  const sectionTwo = writing.filter((call) => call.prompt.includes('section 2 of 2'));
+  assert.equal(sectionTwo.length, 2);
+  assert.ok((sectionTwo[1].opts.maxTokens ?? 0) < (sectionTwo[0].opts.maxTokens ?? 0), 'retry uses a smaller token budget');
+  assert.ok(sectionTwo[1].prompt.length < sectionTwo[0].prompt.length, 'retry uses a smaller evidence pack');
+  assert.match(out.markdown, /Section One/);
+  assert.match(out.markdown, /Section Two/);
 });
