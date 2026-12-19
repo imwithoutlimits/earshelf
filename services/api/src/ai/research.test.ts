@@ -76,7 +76,7 @@ test('research article withholds when the audit leaves no claim with verifiable 
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
-    JSON.stringify({ approved: false, issues: ['Unsupported numerical claim.'], caveats: [] }),
+    JSON.stringify({ approved: false, issues: ['Unsupported numerical claim.'], caveats: [], claimReviews: [] }),
   ]);
   await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /no cited claim with verifiable supporting evidence/);
 });
@@ -466,8 +466,7 @@ test('evidence audit is chunked: every unit audited once, each call well under G
     assert.ok(units.length <= 8);
     seen.push(...units.map((unit) => unit.index));
   }
-  assert.deepEqual(seen, [...seen].sort((a, b) => a - b));
-  assert.equal(new Set(seen).size, seen.length, 'each unit audited exactly once');
+  assert.deepEqual(seen, Array.from({ length: 33 }, (_, i) => i), 'chunk indices must equal the complete expected range (title, summary, heading, 30 sentences), each exactly once');
   assert.ok(auditOpts.every((opts) => (opts.maxTokens ?? 0) <= 900));
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
 });
@@ -493,4 +492,18 @@ test('one failed audit chunk retains its units as qualified instead of stranding
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
   assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'), 'failed chunk units retained qualified');
   assert.ok(out.caveats.some((caveat) => /audit chunk\(s\) could not be completed/.test(caveat)));
+});
+
+test('audit reply with approved:true but missing claimReviews is incomplete, never verified', async () => {
+  const markdown = `## Evidence\n\n${'The evidence supports this finding with stated limitations. '.repeat(8)} [S1]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown, caveats: [] }),
+    // Exact ChatGPT shape: approved with no claimReviews at all.
+    JSON.stringify({ approved: true, issues: [], caveats: [] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick' });
+  assert.ok(!out.claims.some((claim) => claim.verificationStatus === 'verified'), 'no claim may be verified by an audit with no reviews');
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
+  assert.ok(out.caveats.some((caveat) => /not independently audited|audit chunk/.test(caveat)));
 });
