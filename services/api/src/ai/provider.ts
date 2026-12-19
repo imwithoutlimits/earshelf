@@ -132,6 +132,7 @@ function membersFor(allowGemini: boolean, task: AiTask): { members: PoolMember[]
   }) });
   else if (config.ai.provider === 'openai-compatible' && (config.ai.key || config.ai.base) && !config.ai.usesOllamaDefault) {
     if (isMismatchedLegacyConfig(config.ai)) {
+      excluded.push({ id: 'legacy-openai-compatible', reason: researchExclusionReason({ id: 'legacy-openai-compatible', model: config.ai.model }) ?? 'legacy model/base mismatch' });
       if (!warnedLegacyMismatch) { warnedLegacyMismatch = true; console.warn(JSON.stringify({ event: 'ai_legacy_config_excluded', reason: 'AI_MODEL names a hosted-provider model but AI_BASE_URL is a local endpoint; that model cannot exist there. Fix AI_MODEL to a model the endpoint serves, or clear AI_BASE_URL/AI_MODEL.', model: config.ai.model })); }
     } else legacy.push(openAiMember({ id: 'legacy-openai-compatible', label: 'Configured OpenAI-compatible provider', base: config.ai.base || 'https://api.openai.com/v1', key: config.ai.key, model: config.ai.model, timeoutMs: 120_000 }));
   }
