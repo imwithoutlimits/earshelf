@@ -7,7 +7,7 @@ import { refundUsage, usagePeriodStart } from './entitlements.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
 import { queueResearchUpdate, isActiveJobConflict, activeJobConflict } from './research-update.ts';
 
-export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
+export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean | number; allow_gemini: boolean | number | string; // D1/bridge rows return 1/0, not boolean attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
 interface ResearchProjectRow { id: string; document_id?: string | null; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
 let workerStarted = false;
 let workerBusy = false;

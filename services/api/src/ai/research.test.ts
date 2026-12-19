@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
+import { buildResearchArticle, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, researchEvidenceBudget, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -196,4 +196,12 @@ test('excerpt mismatch is claim-local: qualified claim, article still delivered'
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
   assert.equal(out.claims[1].verificationStatus, 'qualified');
   assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
+});
+
+test('writing evidence budget stays below the Groq 413 pack size', () => {
+  // Prod smoke 2026-12-19: 40k-char quick pack -> Groq 413 in ~25ms on
+  // every attempt. Quick/detailed packs are now materially smaller.
+  assert.equal(researchEvidenceBudget('quick'), 24_000);
+  assert.equal(researchEvidenceBudget('detailed'), 32_000);
+  assert.equal(researchEvidenceBudget('comprehensive'), 64_000);
 });

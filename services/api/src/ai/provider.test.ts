@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAiProvider, isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, openAiMember, researchExclusionReason, researchPoolInfo } from './provider.ts';
+import { getAiProvider, isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, normalizeAllowGemini, openAiMember, researchExclusionReason, researchPoolInfo } from './provider.ts';
 
 test('Groq GPT-OSS requests use max_completion_tokens and return content', async () => {
   const sent: { body?: Record<string, unknown> } = {};
@@ -62,4 +62,45 @@ test('critical pool variant is a separate rotation from standard', () => {
   const a = getAiProvider({ allowGemini: false, task: 'research' });
   const b = getAiProvider({ allowGemini: false, task: 'research', poolVariant: 'critical' });
   if (a && b) assert.notEqual(a.complete, b.complete);
+});
+
+test('Gemini consent normalisation accepts D1/bridge truthy forms only', () => {
+  // Regression: prod job c8237c4c had allow_gemini=1 in D1 and consent ON,
+  // but the worker pool excluded Gemini as "consent not given" because the
+  // check was === true against a numeric 1.
+  assert.equal(normalizeAllowGemini(true), true);
+  assert.equal(normalizeAllowGemini(1), true);
+  assert.equal(normalizeAllowGemini('1'), true);
+  assert.equal(normalizeAllowGemini('true'), true);
+  assert.equal(normalizeAllowGemini(false), false);
+  assert.equal(normalizeAllowGemini(0), false);
+  assert.equal(normalizeAllowGemini('0'), false);
+  assert.equal(normalizeAllowGemini('false'), false);
+  assert.equal(normalizeAllowGemini(null), false);
+  assert.equal(normalizeAllowGemini(undefined), false);
+  // Pool info must not report a consent exclusion for numeric consent.
+  const info = researchPoolInfo(1);
+  assert.ok(!info.excluded.some((e) => e.id === 'gemini' && /consent/.test(e.reason)));
+});
+
+test('OpenRouter requests cap reasoning and add answer headroom', async () => {
+  const sent: { body?: Record<string, unknown> } = {};
+  const member = openAiMember({ id: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'secret', model: 'z-ai/glm-5.3-flash', timeoutMs: 1000 }, async (_url, init) => {
+    sent.body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
+  });
+  assert.equal(await member.complete('system', 'user', { maxTokens: 800 }), '{"ok":true}');
+  assert.deepEqual(sent.body?.reasoning, { effort: 'low', exclude: true });
+  assert.equal(sent.body?.max_tokens, 2848);
+});
+
+test('Groq GPT-OSS requests cap reasoning effort', async () => {
+  const sent: { body?: Record<string, unknown> } = {};
+  const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: 'secret', model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async (_url, init) => {
+    sent.body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), { status: 200 });
+  });
+  assert.equal(await member.complete('s', 'u', { maxTokens: 800 }), 'OK');
+  assert.equal(sent.body?.reasoning_effort, 'low');
+  assert.equal(sent.body?.max_completion_tokens, 800);
 });
