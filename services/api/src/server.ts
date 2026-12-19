@@ -8,7 +8,7 @@ import { deleteUserContent, rest } from './persistence.ts';
 import { runWithProduct } from './cloudflare.ts';
 import { randomUUID } from 'node:crypto';
 import { HttpError, consume, getPlan, getPlanInfo, refundUsage, requireFeature, usagePeriodStart } from './entitlements.ts';
-import { createCheckout, openPortal, processCreemWebhook, processWebhook } from './billing.ts';
+import { createCheckout, openPortal, processCreemWebhook } from './billing.ts';
 import { fetchArticle } from './article.ts';
 import { engineFor, enginesFor } from './tts/engines.ts';
 import { generateChunk, loadDocument } from './tts/generate.ts';
@@ -553,12 +553,6 @@ createServer(async (req, res) => {
       const raw = await readBody(req);
       const out = await processCreemWebhook(raw, req.headers['creem-signature'] as string | undefined);
       if (out.status === 200 && out.result.ignored) console.log(`creem webhook ${out.result.eventName} ignored: ${out.result.ignored}`);
-      res.writeHead(out.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(out.status === 200 ? { ok: true, duplicate: out.result.duplicate } : { error: out.error }));
-      return;
-    }
-    if (req.method === 'POST' && url.pathname === '/webhooks/lemonsqueezy') {
-      const raw = await readBody(req);
-      const out = await processWebhook(raw, req.headers['x-signature'] as string | undefined);
       res.writeHead(out.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(out.status === 200 ? { ok: true, duplicate: out.result.duplicate } : { error: out.error }));
       return;
     }

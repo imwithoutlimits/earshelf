@@ -1,4 +1,3 @@
-import { handleWebhook, type BillingStore, type EventResult, type LsPayload } from '../../../packages/billing/src/lemonsqueezy.ts';
 import { createCreemCheckout, createCreemPortalLink, handleCreemWebhook, productIdFor, type AppProduct, type CreemStore, type CreemSubscriptionRecord, type PaidPlan } from '../../../packages/billing/src/creem.ts';
 import { planAtLeast, type Interval } from '../../../packages/billing/src/plans.ts';
 import { SELLABLE } from '../../../packages/billing/src/pitch.ts';
@@ -90,34 +89,4 @@ export async function openPortal(r: { userId: string; body: Record<string, unkno
     console.error('creem portal failed', e);
     throw new HttpError(502, 'portal_failed', 'We could not open the billing page. Try again in a moment.');
   }
-}
-
-// ---------- Lemon Squeezy (wound down; kept so an old webhook does not break) ----------
-const store: BillingStore = {
-  async hasProcessed(eventId) {
-    const rows = await rest<unknown[]>(`billing_events?event_id=eq.${encodeURIComponent(eventId)}&select=event_id`);
-    return rows.length > 0;
-  },
-  async apply(r: EventResult, payload: LsPayload) {
-    if (r.subscription) {
-      const s = r.subscription;
-      await rest('subscriptions?on_conflict=provider,provider_subscription_id', {
-        method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
-        body: { user_id: s.userId, provider: s.provider, provider_subscription_id: s.providerSubscriptionId, variant_id: s.variantId, status: s.status, renews_at: s.renewsAt, ends_at: s.endsAt },
-      });
-    }
-    if (r.entitlement) {
-      const e = r.entitlement;
-      await rest('entitlements?on_conflict=user_id,product', {
-        method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
-        body: { user_id: e.userId, product: e.product, plan: e.plan, active: e.active, source: 'lemonsqueezy', expires_at: e.expiresAt },
-      });
-    }
-    // Recorded last, so a failed apply is retried by Lemon Squeezy instead of being marked as processed.
-    await rest('billing_events', { method: 'POST', prefer: 'return=minimal', body: { provider: 'lemonsqueezy', event_id: r.eventId, event_type: r.eventName, payload, processed_at: new Date().toISOString() } });
-  },
-};
-
-export function processWebhook(raw: string, signature: string | undefined) {
-  return handleWebhook(raw, signature, { signingSecret: config.ls.secret, variants: { earshelf: { plus: config.ls.plus, pro: config.ls.pro }, tapestry: { plus: config.ls.tapestryPlus, pro: config.ls.tapestryPro } } }, store);
 }
