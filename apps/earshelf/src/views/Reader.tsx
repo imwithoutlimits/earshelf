@@ -56,6 +56,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const focused = useRef(false);
+  const followArmed = useRef(false);
   const user = useUser();
   const caps = useCapabilities(!!user);
   const canExplain = useHasFeature('table_figure_explain');
@@ -72,7 +73,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   }, [doc?.id, doc?.updatedAt, utterances, style.pause, narr]);
   // A well's voice style sets the pace for documents opened from it.
   useEffect(() => { player.setRate(style.rate); }, [style.rate, docId]);
-  useEffect(() => { focused.current = false; }, [docId, focusBlockId]);
+  useEffect(() => { focused.current = false; followArmed.current = false; if (!focusBlockId) window.scrollTo(0, 0); }, [docId, focusBlockId]);
 
   const mine = ps.documentId === docId;
   const playing = mine && ps.status === 'playing';
@@ -106,9 +107,11 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
     document.querySelector(`[data-b="${focusBlockId}"]`)?.scrollIntoView({ block: 'center' });
   }, [focusBlockId, byBlock, mine]);
 
-  // Follow playback.
+  // Follow playback. The first position after opening is not chased: reading
+  // starts at the title/top, then follow-along takes over as narration moves.
   useEffect(() => {
     if (!follow || !playing) return;
+    if (!followArmed.current) { followArmed.current = true; return; }
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.querySelector(`[data-u="${ps.index}"]`)?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   }, [ps.index, follow, playing]);
@@ -293,6 +296,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       )}
 
       <div className={`reading-body reading${mine ? ' following' : ''}`} style={type.style}>
+        {doc.researchProjectId && <div className="reader-doc-title" aria-hidden="true">{doc.title}</div>}
         {doc.parsed.blocks.map((b) => {
           const us = byBlock.get(b.id);
           const skipped = !us;

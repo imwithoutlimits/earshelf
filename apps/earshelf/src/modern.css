@@ -1011,3 +1011,12 @@ h1 { letter-spacing: -.01em; }
 @media(max-width:380px){.queue-builder-controls{gap:5px}.queue-builder-controls select{font-size:.72rem;padding-left:7px;padding-right:20px}}
 
 .activity-section-head .action-icon-row { margin-top: 0; }
+
+
+/* Hero layout: cover and text share the top row; Resume/Read sit in their
+   own full-width row below both, so the cover can never overlap the buttons. */
+.hero { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-areas: "cover body" "actions actions"; align-items: start; }
+.hero .hero-cover { grid-area: cover; }
+.hero .hero-body { grid-area: body; }
+.hero .hero-actions { grid-area: actions; width: 100%; margin: 2px 0 0; }
+.reader-doc-title { font-family: var(--font-reading); font-size: clamp(1.7rem, 6vw, 2.3rem); font-weight: 650; line-height: 1.18; letter-spacing: -.02em; margin: 8px 0 24px; }

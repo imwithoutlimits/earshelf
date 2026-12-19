@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, MessageCircle, Pause, Play, GitCompare, RefreshCw, Download, Copy, Share2, Printer, FileDown } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronDown, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, MessageCircle, Pause, Play, GitCompare, RefreshCw, Download, Copy, Share2, Printer, FileDown } from 'lucide-react';
 import { apiGet, apiPost } from '../api';
 import { db, queueSync, type DocRecord } from '../db';
 import { ensureDocumentLocal } from '../sync';
@@ -147,6 +147,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [exportNote, setExportNote] = useState('');
   const [updating, setUpdating] = useState(false);
   const [openingAction, setOpeningAction] = useState<'read' | 'listen' | null>(null);
+  const [caveatsOpen, setCaveatsOpen] = useState(false);
   const playback = usePlayer();
   const active = !!job && (job.status === 'queued' || job.status === 'running');
 
@@ -156,6 +157,8 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     finally { setLoadingList(false); }
   };
   useEffect(() => { void loadProjects(); }, []);
+  // Opening an article starts at its title, not wherever the list was scrolled to.
+  useEffect(() => { if (projectId) { setCaveatsOpen(false); window.scrollTo(0, 0); } }, [projectId]);
   useEffect(() => { if (initialProjectId) { setProjectId(initialProjectId); setTab('web'); setShowComposer(false); } }, [initialProjectId]);
   useEffect(() => { if (initialPrompt?.trim()) { setPrompt(initialPrompt.trim()); setTab('web'); setProjectId(null); setShowComposer(true); setBrief(null); } }, [initialPrompt]);
   useEffect(() => { if (initialAudience) setAudience(initialAudience); }, [initialAudience]);
@@ -348,7 +351,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
         {showUpdate && <div className="research-update-panel"><label className="field">What should this revision investigate?<textarea className="text-input" rows={3} maxLength={1200} value={updateInstructions} onChange={(e) => setUpdateInstructions(e.target.value)} placeholder="For example: Include developments published since the previous research, verify whether the key statistics have changed, and add any new policy announcements." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowUpdate(false)}>Cancel</button><button className="btn primary" disabled={updating || updateInstructions.trim().length < 5} onClick={() => void updateResearch()}>{updating ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Create new revision</button></div><p className="hint">The previous article remains preserved. This update creates a new revision rather than overwriting your research history.</p></div>}
         <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>
         {saveError && <p className="research-error" role="alert">{saveError}</p>}</div>
-        {article.caveats.length > 0 && <aside className="research-caveats"><strong>Scope & evidence notes</strong><ul>{article.caveats.map((item, i) => <li key={i}>{item}</li>)}</ul></aside>}
+        {article.caveats.length > 0 && <aside className="research-caveats"><div className="research-caveats-head"><strong>Scope & evidence notes</strong><span className="research-caveats-count">{article.caveats.length} notes</span><button type="button" className="research-caveats-toggle" aria-expanded={caveatsOpen} aria-label={caveatsOpen ? 'Collapse scope and evidence notes' : 'Expand scope and evidence notes'} onClick={() => setCaveatsOpen((v) => !v)}><ChevronDown size={18} aria-hidden /></button></div>{caveatsOpen && <ul>{article.caveats.map((item, i) => <li key={i}>{item}</li>)}</ul>}</aside>}
         <ArticleBody article={article} onSource={setSource} />
         <section className="research-source-list"><h2>Sources & references</h2><p className="hint">Each numbered citation in the article opens the source record and its evidence notes.</p>{article.sources.map((item) => <button key={item.id} className="research-source-row" onClick={() => setSource(item)}><span className="research-source-number">{item.id}</span><span><strong>{item.title}</strong><small>{item.sourceType.replaceAll('_', ' ')} · {item.quality} evidence · {fmtDate(item.publishedDate)}</small></span><ChevronRight size={18} /></button>)}</section>
         <section className="research-followup"><div className="research-section-heading"><div><span className="research-kicker">GO DEEPER</span><h2>Ask about this research</h2></div><MessageCircle size={20} /></div><label className="field"><textarea className="text-input" rows={2} maxLength={1200} value={followupQuestion} onChange={(e) => setFollowupQuestion(e.target.value)} placeholder="What evidence supports the main conclusion? What remains uncertain?" /></label><button className="btn primary" disabled={askingFollowup || followupQuestion.trim().length < 3} onClick={() => void askAboutResearch()}>{askingFollowup ? <LoaderCircle size={16} className="research-spin" /> : <MessageCircle size={16} />} Ask about this article</button>{followupAnswer && <div className="research-followup-answer"><p><InlineText text={followupAnswer.answer} sources={article.sources} onSource={setSource} /></p><small>Sources: {followupAnswer.sourceIds.length ? followupAnswer.sourceIds.join(', ') : 'No source cited'}</small>{followupAnswer.caveat && <p className="hint">{followupAnswer.caveat}</p>}</div>}</section>

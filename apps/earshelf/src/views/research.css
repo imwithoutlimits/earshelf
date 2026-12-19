@@ -31,6 +31,8 @@
 
 .research-article-toolbar .action-icon-row { margin-top: 0; flex: 2 1 260px; }
 
-.research-hero-actions{flex-wrap:wrap;margin-top:18px}
-.research-hero-actions .action-icon-row{margin-top:0}
+.research-hero-actions{display:flex;flex-wrap:wrap;margin-top:18px}
+.research-hero-actions .action-icon-row{flex:1 1 100%;justify-content:center;margin-top:14px}
 @media(max-width:640px){.research-hero-actions .resume-pill,.research-hero-actions .hero-read-btn{flex:1 1 auto;justify-content:center}}
+
+.research-caveats-head{display:flex;align-items:center;gap:8px}.research-caveats-count{color:var(--ink-2);font-size:.75rem}.research-caveats-toggle{margin-left:auto;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:99px;background:transparent;color:var(--ink-2);cursor:pointer}.research-caveats-toggle svg{transition:transform 160ms ease}.research-caveats-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
