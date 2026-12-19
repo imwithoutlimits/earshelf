@@ -60,8 +60,7 @@ export const config = {
     earshelf: e('EARSHELF_AUTH_URL', 'https://earshelf-api.buildingsaasapps.workers.dev').replace(/\/$/, ''),
     tapestry: e('TAPESTRY_AUTH_URL', 'https://tapestry-api.buildingsaasapps.workers.dev').replace(/\/$/, ''),
   },
-  ls: { secret: '', plus: '', pro: '', tapestryPlus: '', tapestryPro: '' }, // Lemon Squeezy removed — Creem only
-  // Creem is the payment provider. Lemon Squeezy above is kept only so an old webhook does not break; new sales go through Creem.
+  // Creem is the only payment provider. Legacy 'lemonsqueezy' entitlement rows are still honoured by the Creem logic.
   creem: { apiKey: e('CREEM_API_KEY'), webhookSecret: e('CREEM_WEBHOOK_SECRET'), testMode: e('CREEM_TEST_MODE') === 'true', products: creemProductMap(process.env) },
   // The owner(s) of the admin dashboard, by email. Everyone else on the team is added from the dashboard's Team page.
   admin: { superEmails: list(e('ADMIN_SUPER_EMAILS')).map((x) => x.toLowerCase()) },
