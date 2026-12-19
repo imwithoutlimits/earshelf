@@ -39,8 +39,13 @@ const limits: Record<ResearchDepth, { queries: number; sources: number; words: s
  * Writing evidence-pack budget (chars). The previous 40k quick/detailed pack
  * (~10k tokens + prompt + 4.5k completion) was rejected by Groq with 413 on
  * every production attempt, removing the first fallback writer. Quick gets a
- * pack Groq can plausibly accept; Gemini (primary, consent-gated) is
- * unaffected in quality at these sizes for 600-900 word articles.
+ * smaller pack; Gemini (primary, consent-gated) is unaffected in quality at
+ * these sizes for 600-900 word articles.
+ * GUARD, NOT PROOF: this caps only the evidence pack. The total request also
+ * includes the system prompt, user query, approved outline, instructions and
+ * completion budget, so staying under this budget does not prove Groq will
+ * accept the request. Do not raise limits on this basis; the post-deploy
+ * smoke must verify Groq no longer returns 413 (or that Gemini delivers).
  */
 export function researchEvidenceBudget(depth: ResearchDepth): number {
   return depth === 'comprehensive' ? 64_000 : depth === 'detailed' ? 32_000 : 24_000;

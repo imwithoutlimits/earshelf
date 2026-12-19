@@ -7,6 +7,23 @@ export type GeminiConsent = boolean | number | string | null | undefined;
 export function normalizeAllowGemini(value: GeminiConsent): boolean {
   return value === true || value === 1 || value === '1' || value === 'true';
 }
+
+/**
+ * Redact secrets from an upstream provider error body before it is logged.
+ * Server logs only: the body must never reach user-facing diagnostics or API
+ * responses, so callers log the redacted detail and throw a generic error.
+ */
+export function redactSecrets(text: string, knownSecret = ''): string {
+  let out = text;
+  if (knownSecret) out = out.split(knownSecret).join('[redacted]');
+  return out
+    .replace(/https?:\/\/[^\s/@:]+:[^\s/@]+@/gi, (m) => m.replace(/\/\/[^@]+@/, '//[redacted]@'))
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|credential)s?\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}&]+)/gi, '$1$2[redacted]')
+    .replace(/\b(sk|gsk|xai|hf|ghp|github_pat)[-_][A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/\bAIza[A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/([?&](?:key|api_key|apikey|token|access_token|secret|password)=)[^&\s]+/gi, '$1[redacted]');
+}
 export interface AiProvider {
   id: string;
   model: string;
@@ -69,10 +86,13 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
         signal: AbortSignal.timeout(m.timeoutMs),
       });
       if (!res.ok) {
-        // Capture a safe, truncated upstream error body: a bare "returned 413"
-        // cannot distinguish payload-too-large from rate-limit/context errors.
-        const detail = (await res.text().catch(() => '')).replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]').replace(/\s+/g, ' ').trim().slice(0, 300);
-        throw new ProviderError(`${m.label} returned ${res.status}${detail ? `: ${detail}` : ''}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
+        // Capture a redacted, truncated upstream error body in SERVER LOGS
+        // ONLY: a bare "returned 413" cannot distinguish payload-too-large
+        // from rate-limit/context errors, but the body must never leak into
+        // user-facing job errors/diagnostics, so the thrown error is generic.
+        const detail = redactSecrets(await res.text().catch(() => ''), m.key).replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (detail) console.log(JSON.stringify({ event: 'ai_upstream_error', provider: m.id, model: m.model, status: res.status, detail }));
+        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
       }
       const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
       const choice = data.choices?.[0];

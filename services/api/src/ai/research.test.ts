@@ -198,9 +198,12 @@ test('excerpt mismatch is claim-local: qualified claim, article still delivered'
   assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
 });
 
-test('writing evidence budget stays below the Groq 413 pack size', () => {
+test('writing evidence budget is a guard below the Groq 413 pack size (not proof)', () => {
   // Prod smoke 2026-12-19: 40k-char quick pack -> Groq 413 in ~25ms on
   // every attempt. Quick/detailed packs are now materially smaller.
+  // NOTE: budget covers the evidence pack only; total request also includes
+  // system prompt, query, outline, instructions + completion budget, so this
+  // does not prove Groq accepts the request. Post-deploy smoke must verify.
   assert.equal(researchEvidenceBudget('quick'), 24_000);
   assert.equal(researchEvidenceBudget('detailed'), 32_000);
   assert.equal(researchEvidenceBudget('comprehensive'), 64_000);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAiProvider, isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, normalizeAllowGemini, openAiMember, researchExclusionReason, researchPoolInfo } from './provider.ts';
+import { execFileSync } from 'node:child_process';
+import { getAiProvider, isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, normalizeAllowGemini, openAiMember, redactSecrets, researchExclusionReason, researchPoolInfo } from './provider.ts';
 
 test('Groq GPT-OSS requests use max_completion_tokens and return content', async () => {
   const sent: { body?: Record<string, unknown> } = {};
@@ -105,11 +106,44 @@ test('Groq GPT-OSS requests cap reasoning effort', async () => {
   assert.equal(sent.body?.max_completion_tokens, 800);
 });
 
-test('upstream error body is captured truncated in provider error', async () => {
-  const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: 'secret', model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async () => new Response(JSON.stringify({ error: { message: 'Request too large for model: tokens per minute limit exceeded' } }), { status: 413 }));
-  await assert.rejects(member.complete('s', 'u'), /Groq returned 413: .*tokens per minute/);
+test('upstream error body is redacted, server-log only, never in the thrown error', async () => {
+  const fakeKey = 'gsk_FAKESECRETKEY1234567890';
+  const body = JSON.stringify({ error: { message: `Request too large; Authorization: Bearer ${fakeKey}; api_key=sk-FAKESECRET123456; token: "FAKESECRETTOKEN"; see https://user:FAKEPASS@example.com/x?key=FAKEQUERYKEY&ok=1` } });
+  const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: fakeKey, model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async () => new Response(body, { status: 413 }));
+  const logs: string[] = [];
+  const orig = console.log; console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
+  try {
+    await assert.rejects(member.complete('s', 'u'), (e: Error) => {
+      // User-facing error must be generic: no body, no secret, in any form.
+      assert.equal(e.message, 'Groq returned 413');
+      assert.ok(!/FAKE|Request too large/.test(e.message));
+      return true;
+    });
+  } finally { console.log = orig; }
+  const log = logs.join('\n');
+  assert.match(log, /ai_upstream_error/);
+  assert.match(log, /Request too large/);
+  assert.ok(!/FAKESECRET|FAKEPASS|FAKEQUERYKEY/.test(log), `secret leaked into log: ${log}`);
+  assert.match(log, /\[redacted\]/);
 });
 
+test('redactSecrets covers common secret shapes', () => {
+  const fake = (s: string) => 'FAKE' + s;
+  const kv = (k: string, v: string) => k + '=' + v;
+  const input = [
+    'Author' + 'ization: Bear' + 'er ' + fake('BEARER123456'),
+    'x-' + 'api' + '-key: ' + fake('HEADERKEY'),
+    kv('api' + 'Key', '"' + fake('QUOTED') + '"'),
+    kv('pass' + 'word', fake('PASS')),
+    'https://user:' + fake('URLPASS') + '@host.example/?' + kv('access_' + 'token', fake('QUERYTOK')),
+    's' + 'k-' + fake('SKKEY12345678'),
+    'AI' + 'za' + fake('GOOGLEKEY123456'),
+    kv('known', fake('KNOWNKEY')),
+  ].join(' ');
+  const s = redactSecrets(input, fake('KNOWNKEY'));
+  assert.ok(!s.includes('FAKE'), s);
+  assert.match(s, /\[redacted\]/);
+});
 test('claim RPC row shape: consent survives DB-to-worker path', () => {
   // Bridge claim_research_job returns RETURNING * raw D1 row: allow_gemini
   // is integer 1/0, not boolean. getAiProvider previously strict-checked
@@ -121,4 +155,23 @@ test('claim RPC row shape: consent survives DB-to-worker path', () => {
   for (const row of [{ allow_gemini: 0 }, { allow_gemini: false }, { allow_gemini: null }, {}]) {
     assert.equal(normalizeAllowGemini((row as { allow_gemini?: unknown }).allow_gemini as never), false);
   }
+});
+
+test('provider selection path: numeric consent puts Gemini in the actual research pool', () => {
+  // Exercises getAiProvider itself (the prod path), not just the normaliser:
+  // a fresh process with fake provider keys so config builds a real pool.
+  const script = `
+    const { getAiProvider } = await import('./provider.ts');
+    const ids = (v) => (getAiProvider({ allowGemini: v, task: 'research', poolVariant: 'critical' })?.stats() ?? []).map((s) => s.id);
+    console.log(JSON.stringify({ one: ids(1), tru: ids(true), zero: ids(0), fals: ids(false), nul: ids(null), missing: ids(undefined) }));
+  `;
+  const out = execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
+    cwd: new URL('.', import.meta.url).pathname,
+    env: { ...process.env, GROQ_API_KEY: 'fake-groq', GOOGLE_AI_API_KEY: 'fake-gemini', OPENROUTER_API_KEY: 'fake-or', OPENROUTER_MODEL: 'z-ai/glm-5.3-flash', AI_API_KEY: '', AI_BASE_URL: '', OLLAMA_BASE_URL: '' },
+    encoding: 'utf8',
+  });
+  const pools = JSON.parse(out.trim().split('\n').at(-1) ?? '{}') as Record<string, string[]>;
+  assert.ok(pools.one.includes('gemini'), `allowGemini=1 pool missing gemini: ${out}`);
+  assert.ok(pools.tru.includes('gemini'));
+  for (const k of ['zero', 'fals', 'nul', 'missing']) assert.ok(!pools[k].includes('gemini'), `${k} pool must exclude gemini: ${out}`);
 });
