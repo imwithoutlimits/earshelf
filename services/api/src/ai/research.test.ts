@@ -367,6 +367,49 @@ test('section evidence backfills from other sources when one source dominates BM
   assert.ok(pack.length <= 16_000);
 });
 
+test('no-match fallback caps a dominant source and backfills from other sources', () => {
+  // No passage contains any query term, so BM25 returns nothing and the
+  // fallback order is ranked-source order: S1 (highest relevance) supplies
+  // the first 12 fallback passages. The per-source cap must apply during
+  // fallback selection too, backfilling the 8-passage fallback budget
+  // from S2-S4 instead of taking 8 passages from S1 alone.
+  const dominant: ResearchSource = {
+    id: 'S1', title: 'Dominant fallback source', url: 'https://dominant.example.org/report', publishedDate: '2026-12-01', relevance: 0.99,
+    content: Array.from({ length: 12 }, (_, i) => `markerS1P${i + 1} Agricultural production and rainfall patterns across farming regions.`).join('\n\n'),
+  };
+  const others: ResearchSource[] = Array.from({ length: 5 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Fallback source ${s + 2}`, url: `https://source${s + 2}.example.net/report`, publishedDate: '2026-12-01', relevance: 0.9 - s * 0.05,
+    content: Array.from({ length: 4 }, (_, i) => `markerS${s + 2}P${i + 1} Coastal fisheries, harbour maintenance, and seasonal tides.`).join('\n\n'),
+  }));
+  const pack = buildSectionEvidencePack([dominant, ...others], 'quantum computing semiconductor lithography', { heading: 'Quantum computing', purpose: 'Assess qubit error correction' }, 16_000, 10, 2);
+  const markers = pack.match(/markerS\d+P\d+/g) ?? [];
+  assert.equal(markers.length, 8, 'fallback passage budget must be filled by backfilling');
+  assert.ok(markers.filter((m) => m.startsWith('markerS1')).length <= 2, 'per-source cap applies to the dominant fallback source');
+  for (const id of ['S2', 'S3', 'S4']) assert.match(pack, new RegExp(`\\[${id}\\]`), `fallback pack must include backfilled source ${id}`);
+  assert.ok(pack.length <= 16_000);
+});
+
+test('character budget backfills smaller passages instead of skipping a whole grouped entry', () => {
+  // S1's grouped entry (header + two long passages) exceeds maxChars, so
+  // entry-level skipping would drop S1 entirely and leave most of the
+  // budget unused. Passage-level selection must keep the S1 passage that
+  // fits, skip the one that does not, and backfill with smaller sources.
+  const long: ResearchSource = {
+    id: 'S1', title: 'Long source', url: 'https://long.example.org/report', publishedDate: '2026-12-01',
+    content: Array.from({ length: 2 }, (_, i) => `markerS1P${i + 1} ${'Nigeria youth employment statistics '.repeat(8)}${'context '.repeat(55)}`).join('\n\n'),
+  };
+  const small: ResearchSource[] = Array.from({ length: 3 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Small source ${s + 2}`, url: `https://small${s + 2}.example.net/report`, publishedDate: '2026-12-01',
+    content: `markerS${s + 2}P1 Nigeria youth employment statistics discussed with regional context and limitations.`,
+  }));
+  const pack = buildSectionEvidencePack([long, ...small], 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 1_400, 10, 2);
+  assert.ok(pack.length <= 1_400, 'hard character limit must hold');
+  assert.match(pack, /markerS1P\d/, 'the S1 passage that fits must not be lost with its whole grouped entry');
+  assert.ok((pack.match(/markerS1P\d+/g) ?? []).length <= 2, 'per-source cap still applies');
+  for (const id of ['S2', 'S3']) assert.match(pack, new RegExp(`\\[${id}\\]`), `pack must backfill with smaller source ${id}`);
+  assert.ok(pack.length > 1_100, `remaining budget must be backfilled, not left unused (pack ${pack.length} chars)`);
+});
+
 test('failed section gets exactly one smaller retry; successful sections are not regenerated', async () => {
   const manySources: ResearchSource[] = Array.from({ length: 12 }, (_, s) => ({
     id: `S${s + 1}`, title: `Report ${s + 1}`, url: `https://report${s + 1}.example.org/evidence`, publishedDate: '2026-12-01',

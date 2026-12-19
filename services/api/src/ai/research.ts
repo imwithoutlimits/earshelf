@@ -454,26 +454,40 @@ export function buildSectionEvidencePack(
   const rankedCandidates = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, passages.length);
   const candidates = rankedCandidates.length ? rankedCandidates : passages;
   const passageBudget = rankedCandidates.length ? maxPassages : Math.min(8, maxPassages);
+  // Select passage-by-passage with exact incremental cost (source header
+  // once, row separators, entry separators), so the character budget is
+  // enforced DURING selection too: a passage (or a whole grouped entry)
+  // that does not fit the remaining budget is skipped and scanning
+  // continues, letting smaller passages from other sources backfill the
+  // space instead of leaving it unused. The per-source cap and passage
+  // budget still apply, and the assembled pack never exceeds maxChars.
+  const byId = new Map(ranked.map((source) => [source.id, source]));
   const grouped = new Map<string, Passage[]>();
   let chosenCount = 0;
+  let total = 0;
   for (const passage of candidates) {
     if (chosenCount >= passageBudget) break;
+    const source = byId.get(passage.sectionId);
+    if (!source) continue;
     const rows = grouped.get(passage.sectionId) ?? [];
     if (rows.length >= maxPerSource) continue;
+    const rowLength = `[${source.id}] ${passage.text}`.length;
+    const incremental = rows.length
+      ? 1 + rowLength
+      : (grouped.size ? 2 : 0)
+        + `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nRelevant passages:\n`.length
+        + rowLength;
+    if (total + incremental > maxChars) continue;
     rows.push(passage);
     grouped.set(passage.sectionId, rows);
     chosenCount++;
+    total += incremental;
   }
-  const byId = new Map(ranked.map((source) => [source.id, source]));
   const entries: string[] = [];
-  let total = 0;
   for (const [sourceId, rows] of grouped) {
     const source = byId.get(sourceId);
     if (!source) continue;
-    const entry = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nRelevant passages:\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\n')}`;
-    if (total + entry.length > maxChars) continue;
-    entries.push(entry);
-    total += entry.length;
+    entries.push(`[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nRelevant passages:\n${rows.map((row) => `[${source.id}] ${row.text}`).join('\n')}`);
   }
   return entries.join('\n\n').slice(0, maxChars);
 }
