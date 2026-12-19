@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchArticle, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, type ResearchSource } from './research.ts';
+import { buildResearchArticle, buildResearchEvidencePack, dedupeResearchSources, excerptMatchesSource, normalizeFirecrawlResults, normalizeSearxngResults, researchEvidenceBudget, type ResearchSource } from './research.ts';
 import type { AiProvider } from './provider.ts';
 
 const sources: ResearchSource[] = [
@@ -196,4 +196,40 @@ test('excerpt mismatch is claim-local: qualified claim, article still delivered'
   const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources);
   assert.equal(out.claims[1].verificationStatus, 'qualified');
   assert.ok(out.caveats.some((c) => /verifiable source excerpt/.test(c)));
+});
+
+test('writing evidence budget is a guard below the Groq 413 pack size (not proof)', () => {
+  // Prod smoke 2026-12-19: 40k-char quick pack -> Groq 413 in ~25ms on
+  // every attempt. Quick/detailed packs are now materially smaller.
+  // NOTE: budget covers the evidence pack only; total request also includes
+  // system prompt, query, outline, instructions + completion budget, so this
+  // does not prove Groq accepts the request. Post-deploy smoke must verify.
+  assert.equal(researchEvidenceBudget('quick'), 24_000);
+  assert.equal(researchEvidenceBudget('detailed'), 32_000);
+  assert.equal(researchEvidenceBudget('comprehensive'), 64_000);
+});
+
+test('assembled evidence pack never exceeds budget, formatting included', () => {
+  // Per-source text budgeting alone let headers (title/URL/date/labels) and
+  // separators push the formatted pack over budget. The assembled pack —
+  // the thing actually sent — must fit, even with long titles/URLs and the
+  // maximum source count per depth. Still a guard, not proof vs Groq 413.
+  const counts = { quick: 8, detailed: 18, comprehensive: 36 } as const;
+  for (const depth of ['quick', 'detailed', 'comprehensive'] as const) {
+    const many: ResearchSource[] = Array.from({ length: counts[depth] }, (_, i) => ({
+      id: `S${i + 1}`,
+      title: `A very long source title about the topic ${'with extra words '.repeat(20)}${i}`,
+      url: `https://example.org/${'long-path-segment/'.repeat(10)}report-${i}?q=${'x'.repeat(120)}`,
+      publishedDate: '2026-12-01',
+      sourceType: 'peer_reviewed', quality: 'high',
+      content: 'Evidence sentence with measured outcomes and limitations. '.repeat(400),
+    }));
+    const pack = buildResearchEvidencePack(many, depth);
+    assert.ok(pack.length <= researchEvidenceBudget(depth), `${depth} pack ${pack.length} exceeds budget ${researchEvidenceBudget(depth)}`);
+    assert.match(pack, /\[S1\]/);
+    // Few sources: per-source cap still applies, pack well under budget.
+    const few = buildResearchEvidencePack(many.slice(0, 2), depth);
+    assert.ok(few.length <= researchEvidenceBudget(depth));
+  }
+  assert.equal(buildResearchEvidencePack([], 'quick'), '');
 });

@@ -2,6 +2,28 @@ import { config } from '../config.ts';
 import { makeRotation, parseRetryAfter, ProviderError, type PoolMember, type PoolProvider, type PoolStat } from './rotation.ts';
 
 export type AiTask = 'simple' | 'document' | 'complex' | 'research' | 'tapestry';
+/** Consent as stored/transported: boolean in-process, but D1/bridge rows return 1/0 (or '1'/'0'). Normalise at the pool boundary so a consented job (allow_gemini=1) is not treated as consent withheld. */
+export type GeminiConsent = boolean | number | string | null | undefined;
+export function normalizeAllowGemini(value: GeminiConsent): boolean {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+
+/**
+ * Redact secrets from an upstream provider error body before it is logged.
+ * Server logs only: the body must never reach user-facing diagnostics or API
+ * responses, so callers log the redacted detail and throw a generic error.
+ */
+export function redactSecrets(text: string, knownSecret = ''): string {
+  let out = text;
+  if (knownSecret) out = out.split(knownSecret).join('[redacted]');
+  return out
+    .replace(/https?:\/\/[^\s/@:]+:[^\s/@]+@/gi, (m) => m.replace(/\/\/[^@]+@/, '//[redacted]@'))
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|credential)s?\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}&]+)/gi, '$1$2[redacted]')
+    .replace(/\b(sk|gsk|xai|hf|ghp|gho|ghu|ghs|ghr|github_pat)[-_][A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/\bAIza[A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/([?&](?:key|api_key|apikey|token|access_token|secret|password)=)[^&\s]+/gi, '$1[redacted]');
+}
 export interface AiProvider {
   id: string;
   model: string;
@@ -45,20 +67,38 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
     id: m.id, label: m.label, model: m.model,
     async complete(system, user, opts = {}) {
       return withProviderSlot(m.id, async () => {
-      const maxTokens = Math.max(64, Math.min(config.ai.maxOutputTokens, opts.maxTokens ?? 1500));
+      const requestedTokens = Math.max(64, Math.min(config.ai.maxOutputTokens, opts.maxTokens ?? 1500));
+      // Reasoning models (GLM via OpenRouter, GPT-OSS via Groq) spend output
+      // tokens thinking before any visible content: with the small budgets
+      // used for evaluating/planning they returned empty/invalid answers in
+      // production. Cap reasoning effort and, for OpenRouter, add headroom
+      // so reasoning cannot consume the entire answer budget.
+      const maxTokens = m.id === 'openrouter' ? Math.min(config.ai.maxOutputTokens, requestedTokens + 2048) : requestedTokens;
       if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
       reserveBudget(m.id, system, user, maxTokens);
       const headers: Record<string, string> = { 'content-type': 'application/json', ...(m.key ? { Authorization: `Bearer ${m.key}` } : {}) };
       if (m.id === 'openrouter') { headers['HTTP-Referer'] = 'https://theearshelf.app'; headers['X-Title'] = 'Earshelf and Tapestry'; }
+      const reasoning = m.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } }
+        : m.id === 'groq' && m.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
       const res = await f(`${m.base}/chat/completions`, {
         method: 'POST', headers,
-        body: JSON.stringify({ model: m.model, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+        body: JSON.stringify({ model: m.model, ...reasoning, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
         signal: AbortSignal.timeout(m.timeoutMs),
       });
-      if (!res.ok) throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
-      const content = data.choices?.[0]?.message?.content;
+      if (!res.ok) {
+        // Capture a redacted, truncated upstream error body in SERVER LOGS
+        // ONLY: a bare "returned 413" cannot distinguish payload-too-large
+        // from rate-limit/context errors, but the body must never leak into
+        // user-facing job errors/diagnostics, so the thrown error is generic.
+        const detail = redactSecrets(await res.text().catch(() => ''), m.key).replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (detail) console.log(JSON.stringify({ event: 'ai_upstream_error', provider: m.id, model: m.model, status: res.status, detail }));
+        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
+      }
+      const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
+      const choice = data.choices?.[0];
+      const content = choice?.message?.content;
       const output = typeof content === 'string' ? content : Array.isArray(content) ? content.map((x) => x.text ?? '').join('') : '';
+      if (!output.trim()) console.log(JSON.stringify({ event: 'ai_empty_answer', provider: m.id, model: m.model, finishReason: choice?.finish_reason ?? null, hasReasoning: !!(choice?.message?.reasoning || choice?.message?.reasoning_content), maxTokens }));
       const usage = providerUsage.get(m.id); if (usage) { const inputTokens = Math.ceil((system.length + user.length) / 4); const outputTokens = Math.ceil(output.length / 4); const price = costPerMillion[m.id] ?? { input: 0, output: 0 }; usage.inputTokens += inputTokens; usage.outputTokens += outputTokens; usage.estimatedUsd += (inputTokens * price.input + outputTokens * price.output) / 1_000_000; }
       return output;
       });
@@ -157,13 +197,13 @@ function membersFor(allowGemini: boolean, task: AiTask): { members: PoolMember[]
 }
 
 /** Research pool composition + exclusion reasons, for diagnostics (no secrets). */
-export function researchPoolInfo(allowGemini: boolean): PoolInfo {
-  const { members, excluded } = membersFor(allowGemini, 'research');
+export function researchPoolInfo(allowGemini: GeminiConsent): PoolInfo {
+  const { members, excluded } = membersFor(normalizeAllowGemini(allowGemini), 'research');
   return { members: members.map((m) => ({ id: m.id, model: m.model })), excluded };
 }
 
-export function getAiProvider(options: { allowGemini?: boolean; task?: AiTask; poolVariant?: 'standard' | 'critical' } = {}): AiProvider | null {
-  const allowGemini = options.allowGemini === true;
+export function getAiProvider(options: { allowGemini?: GeminiConsent; task?: AiTask; poolVariant?: 'standard' | 'critical' } = {}): AiProvider | null {
+  const allowGemini = normalizeAllowGemini(options.allowGemini);
   const task = options.task ?? 'document';
   // 'critical' isolates writing/verifying rest state from planning/evaluating:
   // non-critical stages must not bench (rest) the providers writing needs.

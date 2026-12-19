@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { rest, storageUpload } from './persistence.ts';
 import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure } from '../../../packages/core/src/index.ts';
-import { getAiProvider } from './ai/provider.ts';
+import { getAiProvider, normalizeAllowGemini } from './ai/provider.ts';
 import { isRetryableProviderError } from './ai/rotation.ts';
 import { refundUsage, usagePeriodStart } from './entitlements.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
 import { queueResearchUpdate, isActiveJobConflict, activeJobConflict } from './research-update.ts';
 
-export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean; allow_gemini: boolean; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
+// allow_gemini widened: D1/bridge rows may return 1/0 or '1'/'0', not boolean.
+export interface ResearchJobRow { id: string; project_id: string; user_id: string; status: string; stage: string; progress: number; error: string | null; cancel_requested: boolean | number; allow_gemini: boolean | number | string; attempts?: number; lease_owner?: string | null; lease_expires_at?: string | null; created_at: string; updated_at: string }
 interface ResearchProjectRow { id: string; document_id?: string | null; user_id: string; title: string; prompt: string; depth: ResearchDepth; scope: string; audience: string; freshness: string; instructions: string; status: string; stage: string; progress: number; brief: ResearchBrief | null; article: ResearchArticle | null; active_revision: number; created_at: string; updated_at: string; completed_at: string | null; error: string | null }
 let workerStarted = false;
 let workerBusy = false;
@@ -182,7 +183,7 @@ async function pollResearchQueue() {
     const claimed = await rest<ResearchJobRow[]>('rpc/claim_research_job', { method: 'POST', body: { p_worker_id: workerId, p_lease_seconds: 900 }, prefer: 'return=representation' });
     const job = one(claimed ?? []); if (!job) return;
     lastClaimAt = new Date().toISOString();
-    logResearch('research_claimed', { jobId: job.id, projectId: job.project_id, attempts: job.attempts ?? null });
+    logResearch('research_claimed', { jobId: job.id, projectId: job.project_id, attempts: job.attempts ?? null, allowGeminiRaw: job.allow_gemini ?? null, allowGeminiType: typeof job.allow_gemini, allowGemini: normalizeAllowGemini(job.allow_gemini) });
     const heartbeat = setInterval(() => {
       void rest(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { heartbeat_at: new Date().toISOString(), lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }, prefer: 'return=minimal' }).catch((error) => console.error('Research worker heartbeat failed:', error instanceof Error ? error.message : error));
     }, 30_000);

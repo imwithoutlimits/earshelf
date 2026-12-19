@@ -76,7 +76,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
         return out;
       } catch (e) {
         last = e;
-        state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
+        state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 400) : 'failed';
         const rest = restFor(e);
         if (rest > 0) state[i].until = now() + rest;
         const name = (e as { name?: string } | null)?.name;

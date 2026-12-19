@@ -35,6 +35,48 @@ const limits: Record<ResearchDepth, { queries: number; sources: number; words: s
   detailed: { queries: 6, sources: 18, words: '1,500–2,500' },
   comprehensive: { queries: 12, sources: 36, words: '4,000–6,000' },
 };
+/**
+ * Writing evidence-pack budget (chars). The previous 40k quick/detailed pack
+ * (~10k tokens + prompt + 4.5k completion) was rejected by Groq with 413 on
+ * every production attempt, removing the first fallback writer. Quick gets a
+ * smaller pack; Gemini (primary, consent-gated) is unaffected in quality at
+ * these sizes for 600-900 word articles.
+ * The budget covers the ASSEMBLED pack, formatting included (headers,
+ * titles, URLs, dates, labels, separators) — see buildResearchEvidencePack.
+ * GUARD, NOT PROOF: this caps only the evidence pack. The total request also
+ * includes the system prompt, user query, approved outline, instructions and
+ * completion budget, so staying under this budget does not prove Groq will
+ * accept the request. Do not raise limits on this basis; the post-deploy
+ * smoke must verify Groq no longer returns 413 (or that Gemini delivers).
+ */
+export function researchEvidenceBudget(depth: ResearchDepth): number {
+  return depth === 'comprehensive' ? 64_000 : depth === 'detailed' ? 32_000 : 24_000;
+}
+/**
+ * Assemble the writing evidence pack within researchEvidenceBudget(depth),
+ * counting formatting overhead (per-source header with title/URL/date/labels
+ * plus separators), not just source text. Each source gets an equal share of
+ * the budget (separators reserved first); its content is capped at the
+ * per-source maximum and at whatever its share leaves after the header, and
+ * an over-long header is truncated to its share. The assembled pack therefore
+ * never exceeds the budget. Guard, not proof: the total writing request also
+ * includes system prompt, query, outline and instructions.
+ */
+export function buildResearchEvidencePack(sources: ResearchSource[], depth: ResearchDepth): string {
+  if (!sources.length) return '';
+  const budget = researchEvidenceBudget(depth);
+  const separators = 2 * (sources.length - 1);
+  const share = Math.floor((budget - separators) / sources.length);
+  const remainder = budget - separators - share * sources.length;
+  const perSourceCap = depth === 'comprehensive' ? 4200 : 3500;
+  return sources.map((source, i) => {
+    const entryBudget = share + (i < remainder ? 1 : 0);
+    const header = `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n`;
+    if (header.length >= entryBudget) return header.slice(0, entryBudget);
+    const contentBudget = Math.min(perSourceCap, entryBudget - header.length);
+    return header + source.content.slice(0, contentBudget);
+  }).join('\n\n');
+}
 export const safeHostname = (raw: string) => { try { return new URL(raw).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
 const safeUrlKey = (raw: string) => { try { const url = new URL(raw); url.hash = ''; for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid|gclid|mc_cid|mc_eid|ref|source)/i.test(key)) url.searchParams.delete(key); url.hostname = url.hostname.toLowerCase().replace(/^www\./, ''); url.pathname = url.pathname.replace(/\/+$/, '') || '/'; return url.toString().replace(/\/$/, ''); } catch { return raw.trim().toLowerCase(); } };
 const normalizedText = (value: string) => value.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -350,9 +392,8 @@ export async function buildResearchArticle(
   const ranked = [...evaluatedAll].sort((a, b) => ((b.relevance ?? 0.5) + qualityWeight(b.quality) + (b.independent ? 0.03 : 0)) - ((a.relevance ?? 0.5) + qualityWeight(a.quality) + (a.independent ? 0.03 : 0)));
   const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
   const evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
-  const evidenceBudget = depth === 'comprehensive' ? 80_000 : 40_000;
-  const perSource = Math.max(1200, Math.min(depth === 'comprehensive' ? 4200 : 3500, Math.floor(evidenceBudget / Math.max(1, evaluated.length))));
-  const evidence = evaluated.map((source) => `[${source.id}] ${source.title}\nURL: ${source.url}\nPublished: ${source.publishedDate ?? 'date not supplied'}\nSource type: ${source.sourceType}; preliminary evidence quality: ${source.quality}\n${source.content.slice(0, perSource)}`).join('\n\n');
+  const evidence = buildResearchEvidencePack(evaluated, depth);
+  if (evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
   const allowed = new Set(evaluated.map((source) => source.id));
   await options.onStage?.('outlining', 50);
   await options.onStage?.('writing', 60);
