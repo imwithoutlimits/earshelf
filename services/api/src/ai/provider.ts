@@ -20,7 +20,7 @@ export function redactSecrets(text: string, knownSecret = ''): string {
     .replace(/https?:\/\/[^\s/@:]+:[^\s/@]+@/gi, (m) => m.replace(/\/\/[^@]+@/, '//[redacted]@'))
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
     .replace(/\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|credential)s?\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}&]+)/gi, '$1$2[redacted]')
-    .replace(/\b(sk|gsk|xai|hf|ghp|github_pat)[-_][A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
+    .replace(/\b(sk|gsk|xai|hf|ghp|gho|ghu|ghs|ghr|github_pat)[-_][A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
     .replace(/\bAIza[A-Za-z0-9._~+/=-]{8,}/g, '[redacted]')
     .replace(/([?&](?:key|api_key|apikey|token|access_token|secret|password)=)[^&\s]+/gi, '$1[redacted]');
 }

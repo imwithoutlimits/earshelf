@@ -108,7 +108,7 @@ test('Groq GPT-OSS requests cap reasoning effort', async () => {
 
 test('upstream error body is redacted, server-log only, never in the thrown error', async () => {
   const fakeKey = 'gsk_FAKESECRETKEY1234567890';
-  const body = JSON.stringify({ error: { message: `Request too large; Authorization: Bearer ${fakeKey}; api_key=sk-FAKESECRET123456; token: "FAKESECRETTOKEN"; see https://user:FAKEPASS@example.com/x?key=FAKEQUERYKEY&ok=1` } });
+  const body = JSON.stringify({ error: { message: `Request too large; gh ${'gh'+'o_'+'FAKEGHO123456'} ${'gh'+'u_'+'FAKEGHU123456'} ${'gh'+'s_'+'FAKEGHS123456'} ${'gh'+'r_'+'FAKEGHR123456'}; Authorization: Bearer ${fakeKey}; api_key=sk-FAKESECRET123456; token: "FAKESECRETTOKEN"; see https://user:FAKEPASS@example.com/x?key=FAKEQUERYKEY&ok=1` } });
   const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: fakeKey, model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async () => new Response(body, { status: 413 }));
   const logs: string[] = [];
   const orig = console.log; console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
@@ -138,6 +138,8 @@ test('redactSecrets covers common secret shapes', () => {
     'https://user:' + fake('URLPASS') + '@host.example/?' + kv('access_' + 'token', fake('QUERYTOK')),
     's' + 'k-' + fake('SKKEY12345678'),
     'AI' + 'za' + fake('GOOGLEKEY123456'),
+    ...['p', 'o', 'u', 's', 'r'].map((c) => 'gh' + c + '_' + fake('GITHUB' + c.toUpperCase() + '12345678')),
+    'github' + '_pat_' + fake('GITHUBPAT12345678'),
     kv('known', fake('KNOWNKEY')),
   ].join(' ');
   const s = redactSecrets(input, fake('KNOWNKEY'));
