@@ -141,3 +141,102 @@ test('describeInvalidOutput reports shape only, never content values', () => {
   assert.equal(fenced.jsonParseable, true);
   assert.equal(fenced.claimReviewsCount, 0);
 });
+
+test('stage affinity: success preferred next chunk, invalid stage-rested, other stage unaffected', async () => {
+  const k = clock();
+  const slow = member('gemini', async () => 'not json');
+  const fast = member('openrouter', async () => '{"ok":true}');
+  const r = makeRotation([slow, fast], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {}, stageOrder: { verifying: ['openrouter', 'gemini'] } });
+  const validate = (out: string) => { try { return JSON.parse(out).ok === true; } catch { return false; } };
+  // Prior puts openrouter first for verifying: gemini never tried.
+  assert.equal(await r.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 0);
+  // Without prior, invalid at a stage rests that provider for that stage only.
+  const r2 = makeRotation([slow, fast], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  assert.equal(await r2.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 1);
+  k.advance(60_000); // global 30s rest over, stage rest (10m) still active
+  assert.equal(await r2.complete('s', 'u', { stage: 'verifying', validate }), '{"ok":true}');
+  assert.equal(slow.calls, 1); // not retried first on next chunk
+  // A pre-verifying stage is unaffected (main rank order tries it first).
+  await r2.complete('s', 'u', { stage: 'writing', validate }).catch(() => {});
+  assert.equal(slow.calls, 2);
+});
+
+test('long daily-quota 429 rest is honoured beyond ten minutes', () => {
+  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000, true), 'verifying'), 6 * 60 * 60_000);
+});
+
+test('verifying stage-rest has no escape hatch; non-verifying keeps main soonest-try', async () => {
+  const k = clock();
+  const a = member('gemini', async () => 'not json');
+  const b = member('groq', async () => 'also not json');
+  const r = makeRotation([a, b], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  const validate = () => false;
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'verifying', validate }));
+  assert.equal(a.calls + b.calls, 2);
+  k.advance(60_000); // global rests over, verifying stage-rest (10m) active
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'verifying', validate }), /resting.*retained qualified/);
+  assert.equal(a.calls + b.calls, 2, 'stage-rested providers must not be retried via escape hatch');
+  // Same providers at a pre-verifying stage: main behaviour, tried in rank order.
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'writing', validate }));
+  assert.ok(a.calls + b.calls > 2);
+});
+
+test('verifying affinity/json/deadline do not touch planning/evaluating/writing', async () => {
+  const seen: Array<{ id: string; stage?: string; json?: boolean; timeoutMs?: number }> = [];
+  const mk = (id: string, out: string): PoolMember => ({ id, label: id, model: `${id}-m`, complete: async (_s, _u, opts) => { seen.push({ id, stage: opts?.stage, json: opts?.json, timeoutMs: opts?.timeoutMs }); return out; } });
+  const r = makeRotation([mk('gemini', '{"ok":true}'), mk('openrouter', '{"ok":true}')], { mode: 'failover', onAttempt: () => {}, onExhausted: () => {}, stageOrder: { verifying: ['openrouter', 'gemini'] } });
+  for (const stage of ['planning', 'evaluating', 'writing']) {
+    seen.length = 0;
+    await r.complete('s', 'u', { stage, validate: () => true });
+    assert.equal(seen[0].id, 'gemini', `${stage} keeps main rank order`);
+    assert.equal(seen[0].json, false, `${stage} gets no JSON mode`);
+    assert.equal(seen[0].timeoutMs, undefined, `${stage} gets no deadline cap`);
+  }
+  seen.length = 0;
+  await r.complete('s', 'u', { stage: 'verifying', validate: () => true, deadlineAt: Date.now() + 5_000 });
+  assert.equal(seen[0].id, 'openrouter', 'verifying prior applies');
+  assert.equal(seen[0].json, true);
+  assert.ok((seen[0].timeoutMs ?? 0) > 0 && (seen[0].timeoutMs ?? 0) <= 5_000, 'attempt capped at remaining deadline');
+});
+
+test('verifying deadline recomputes remaining time per failover attempt', async () => {
+  const k = clock();
+  const timeouts: Array<number | undefined> = [];
+  const slow: PoolMember = { id: 'gemini', label: 'gemini', model: 'g', complete: async (_s, _u, opts) => { timeouts.push(opts?.timeoutMs); k.advance(4_000); throw new ProviderError('gemini 503', 503); } };
+  const fast: PoolMember = { id: 'openrouter', label: 'openrouter', model: 'o', complete: async (_s, _u, opts) => { timeouts.push(opts?.timeoutMs); return '{"ok":true}'; } };
+  const r = makeRotation([slow, fast], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  await r.complete('s', 'u', { stage: 'verifying', validate: () => true, deadlineAt: k.now() + 10_000 });
+  assert.deepEqual(timeouts, [10_000, 6_000]);
+  // Past deadline: no provider is called at all.
+  const before = timeouts.length;
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'verifying', validate: () => true, deadlineAt: k.now() - 1 }), /budget|resting/);
+  assert.equal(timeouts.length, before);
+});
+
+test('daily quota rest honoured at any stage; ordinary 429 capped at ten minutes', () => {
+  for (const stage of ['verifying', 'writing', 'evaluating', 'planning', undefined]) {
+    assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000, true), stage), 6 * 60 * 60_000, `daily quota learned at ${stage}`);
+    assert.equal(restFor(new ProviderError('tpm', 429, 6 * 60 * 60_000), stage), 10 * 60_000, `ordinary 429 at ${stage}`);
+  }
+});
+
+test('daily quota learned at writing blocks verifying and later stages until reset', async () => {
+  const k = clock();
+  const cf = member('cloudflare', async () => { throw new ProviderError('daily allocation exhausted', 429, 6 * 60 * 60_000, true); });
+  const or = member('openrouter', async () => '{"ok":true}');
+  const r = makeRotation([cf, or], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {}, stageOrder: { verifying: ['cloudflare', 'openrouter'] } });
+  assert.equal(await r.complete('s', 'u', { stage: 'writing', validate: () => true }), '{"ok":true}');
+  assert.equal(cf.calls, 1);
+  k.advance(11 * 60_000); // ordinary rests over; daily quota still exhausted
+  assert.equal(await r.complete('s', 'u', { stage: 'verifying', validate: () => true }), '{"ok":true}');
+  assert.equal(await r.complete('s', 'u', { stage: 'evaluating', validate: () => true }), '{"ok":true}');
+  assert.equal(cf.calls, 1, 'quota-exhausted provider never retried before reset, any stage');
+  // Sole quota-rested provider: controlled failure, no escape-hatch retry.
+  const solo = member('cloudflare', async () => { throw new ProviderError('daily allocation exhausted', 429, 6 * 60 * 60_000, true); });
+  const r2 = makeRotation([solo], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  await assert.rejects(() => r2.complete('s', 'u', { stage: 'writing' }));
+  await assert.rejects(() => r2.complete('s', 'u', { stage: 'verifying', validate: () => true }), /daily quota/);
+  assert.equal(solo.calls, 1);
+});

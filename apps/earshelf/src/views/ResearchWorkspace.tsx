@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw, Download, Copy, Share2, Printer, FileDown } from 'lucide-react';
 import { apiGet, apiPost } from '../api';
 import { db } from '../db';
 import { syncNow } from '../sync';
@@ -8,6 +8,7 @@ import { askLibrary, type LibraryAnswer } from '../semantic';
 import type { ResearchBrief, ResearchDepth, ResearchArticle } from './researchTypes';
 import './research.css';
 import { Select, ActionIconRow, type ActionIcon } from '@wells/ui';
+import { buildResearchMarkdown, buildResearchPlainText, buildResearchPrintHtml, copyText, downloadTextFile, researchExportFilename, shareResearch } from '../researchExport';
 
 export type ResearchTab = 'web' | 'library' | 'explore' | 'projects';
 type TopicExploration = { topic: string; overview: string; questions: string[]; relatedTopics: string[]; perspectives: string[]; researchers: string[]; readingDirections: string[]; sources: Array<{ title: string; url: string; publisher: string; excerpt: string }> };
@@ -141,6 +142,8 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [compareVersion, setCompareVersion] = useState<number | null>(null);
   const [updateInstructions, setUpdateInstructions] = useState('');
   const [showUpdate, setShowUpdate] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [exportNote, setExportNote] = useState('');
   const [updating, setUpdating] = useState(false);
   const savedResearchDoc = useLiveQuery(() => project?.document_id ? db.docs.get(project.document_id) : undefined, [project?.document_id]);
   const active = !!job && (job.status === 'queued' || job.status === 'running');
@@ -263,6 +266,14 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update this research.'); }
     finally { setUpdating(false); }
   };
+  const exportMeta = () => ({ depth: project?.depth, revision: project?.active_revision });
+  const printArticle = () => {
+    if (!article) return;
+    const html = buildResearchPrintHtml(article, exportMeta());
+    const win = window.open('', '_blank');
+    if (win) { win.document.write(html); win.document.close(); setExportNote('Print view opened — choose “Save as PDF” in the print dialog.'); }
+    else { downloadTextFile(researchExportFilename(article, 'html'), html, 'text/html'); setExportNote('Popup blocked, so a printable HTML file was downloaded instead.'); }
+  };
   const wordCount = useMemo(() => article?.markdown.replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim().split(/\s+/).length ?? 0, [article?.markdown]);
 
   if (projectId && project) {
@@ -276,9 +287,20 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
             { key: 'listen', label: 'Listen', caption: 'Listen', icon: <Headphones size={22} aria-hidden />, disabled: !project.document_id || !onListenDocument, onClick: () => { if (project.document_id) onListenDocument?.(project.document_id); } },
             { key: 'history', label: 'Revision history', caption: 'History', icon: <History size={22} aria-hidden />, onClick: () => void loadRevisions() },
             ...(['failed', 'cancelled'].includes(project.status) ? [{ key: 'retry', label: 'Retry update', caption: 'Retry', icon: <RotateCw size={22} aria-hidden />, onClick: () => void retry() }] : []),
+            { key: 'export', label: 'Export, download or share article', caption: 'Export', icon: <Download size={22} aria-hidden />, pressed: showExport, active: showExport, onClick: () => setShowExport((v) => !v) },
             { key: 'update', label: 'Update research', caption: 'Update', icon: <RefreshCw size={22} aria-hidden />, disabled: active, pressed: showUpdate, active: showUpdate, onClick: () => setShowUpdate((v) => !v) },
           ] as ActionIcon[]} />
         </div>
+        {showExport && <div className="research-update-panel" role="group" aria-label="Export research article">
+          <div className="research-composer-actions">
+            <button className="btn research-secondary" onClick={() => { downloadTextFile(researchExportFilename(article, 'md'), buildResearchMarkdown(article, exportMeta()), 'text/markdown'); setExportNote('Markdown downloaded — includes brief, caveats, claim status and sources.'); }}><FileDown size={16} /> Markdown</button>
+            <button className="btn research-secondary" onClick={() => { downloadTextFile(researchExportFilename(article, 'txt'), buildResearchPlainText(article, exportMeta()), 'text/plain'); setExportNote('Plain text downloaded.'); }}><FileText size={16} /> Plain text</button>
+            <button className="btn research-secondary" onClick={printArticle}><Printer size={16} /> Print / PDF</button>
+            <button className="btn research-secondary" onClick={() => void copyText(buildResearchMarkdown(article, exportMeta())).then((ok) => setExportNote(ok ? 'Article copied as Markdown.' : 'Copy failed — use Markdown download instead.'))}><Copy size={16} /> Copy</button>
+            <button className="btn primary" onClick={() => void shareResearch(article, exportMeta()).then((r) => setExportNote(r === 'shared' ? 'Shared.' : r === 'copied' ? 'Share unavailable here, so the article was copied instead.' : ''))}><Share2 size={16} /> Share</button>
+          </div>
+          {exportNote && <p className="hint" role="status">{exportNote}</p>}
+        </div>}
         {showUpdate && <div className="research-update-panel"><label className="field">What should this revision investigate?<textarea className="text-input" rows={3} maxLength={1200} value={updateInstructions} onChange={(e) => setUpdateInstructions(e.target.value)} placeholder="For example: Include developments published since the previous research, verify whether the key statistics have changed, and add any new policy announcements." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowUpdate(false)}>Cancel</button><button className="btn primary" disabled={updating || updateInstructions.trim().length < 5} onClick={() => void updateResearch()}>{updating ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Create new revision</button></div><p className="hint">The previous article remains preserved. This update creates a new revision rather than overwriting your research history.</p></div>}
         <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>
         {saveError && <p className="research-error" role="alert">{saveError}</p>}</div>
