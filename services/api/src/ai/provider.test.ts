@@ -109,3 +109,16 @@ test('upstream error body is captured truncated in provider error', async () => 
   const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: 'secret', model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async () => new Response(JSON.stringify({ error: { message: 'Request too large for model: tokens per minute limit exceeded' } }), { status: 413 }));
   await assert.rejects(member.complete('s', 'u'), /Groq returned 413: .*tokens per minute/);
 });
+
+test('claim RPC row shape: consent survives DB-to-worker path', () => {
+  // Bridge claim_research_job returns RETURNING * raw D1 row: allow_gemini
+  // is integer 1/0, not boolean. getAiProvider previously strict-checked
+  // === true, so consented jobs lost Gemini in the worker pools.
+  for (const row of [{ allow_gemini: 1 }, { allow_gemini: true }, { allow_gemini: '1' }]) {
+    assert.equal(normalizeAllowGemini(row.allow_gemini), true);
+    assert.ok(!researchPoolInfo(row.allow_gemini).excluded.some((e) => e.id === 'gemini' && /consent/.test(e.reason)));
+  }
+  for (const row of [{ allow_gemini: 0 }, { allow_gemini: false }, { allow_gemini: null }, {}]) {
+    assert.equal(normalizeAllowGemini((row as { allow_gemini?: unknown }).allow_gemini as never), false);
+  }
+});

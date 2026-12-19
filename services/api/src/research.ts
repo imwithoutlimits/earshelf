@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { rest, storageUpload } from './persistence.ts';
 import { analyze, cleanPages, DEFAULT_CLEANUP, estimateMinutes, parseStructure } from '../../../packages/core/src/index.ts';
-import { getAiProvider } from './ai/provider.ts';
+import { getAiProvider, normalizeAllowGemini } from './ai/provider.ts';
 import { isRetryableProviderError } from './ai/rotation.ts';
 import { refundUsage, usagePeriodStart } from './entitlements.ts';
 import { buildResearchArticle, type ResearchBrief, type ResearchDepth, type ResearchArticle } from './ai/research.ts';
@@ -182,7 +182,7 @@ async function pollResearchQueue() {
     const claimed = await rest<ResearchJobRow[]>('rpc/claim_research_job', { method: 'POST', body: { p_worker_id: workerId, p_lease_seconds: 900 }, prefer: 'return=representation' });
     const job = one(claimed ?? []); if (!job) return;
     lastClaimAt = new Date().toISOString();
-    logResearch('research_claimed', { jobId: job.id, projectId: job.project_id, attempts: job.attempts ?? null });
+    logResearch('research_claimed', { jobId: job.id, projectId: job.project_id, attempts: job.attempts ?? null, allowGeminiRaw: job.allow_gemini ?? null, allowGeminiType: typeof job.allow_gemini, allowGemini: normalizeAllowGemini(job.allow_gemini) });
     const heartbeat = setInterval(() => {
       void rest(`research_jobs?id=eq.${job.id}&status=eq.running&lease_owner=eq.${encodeURIComponent(workerId)}`, { method: 'PATCH', body: { heartbeat_at: new Date().toISOString(), lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }, prefer: 'return=minimal' }).catch((error) => console.error('Research worker heartbeat failed:', error instanceof Error ? error.message : error));
     }, 30_000);
