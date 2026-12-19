@@ -163,24 +163,35 @@ test('verifying deadline is absolute across needs_research rounds, never refresh
   assert.ok(out.caveats.some((caveat) => /time budget|qualified/.test(caveat)));
 });
 
-test('absolute deadline bounds follow-up search and evaluation; progress monotonic', async () => {
+test('absolute deadline cancels follow-up search (abort signal) and bounds evaluation; progress monotonic', async () => {
   const firstDraft = `# A useful article\n\n${'A reported figure needs a primary source. '.repeat(12)} [S1]`;
   const mkAi = () => fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown: firstDraft, caveats: [] }),
     JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'needs_research', note: 'A primary source is needed.', supportingEvidence: [] }] }),
   ]);
-  // Slow follow-up search: abandoned at deadline, no evaluation/recursion.
+  // Slow follow-up search: genuinely cancelled at deadline (signal aborts,
+  // underlying work stops), not merely abandoned/ignored.
   const progressSeen: number[] = [];
   let searches = 0;
+  let initialSignal: AbortSignal | undefined;
+  let followupSignal: AbortSignal | undefined;
+  let underlyingStopped = false;
   const started = Date.now();
-  const out = await buildResearchArticle(mkAi(), 'Explain this subject.', async () => {
+  const out = await buildResearchArticle(mkAi(), 'Explain this subject.', async (_queries, opts) => {
     searches++;
-    if (searches === 1) return sources;
-    return new Promise<ResearchSource[]>(() => {}); // never resolves
+    if (searches === 1) { initialSignal = opts?.signal; return sources; }
+    followupSignal = opts?.signal;
+    assert.ok(followupSignal, 'follow-up search receives a deadline signal');
+    return new Promise<ResearchSource[]>((_resolve, reject) => {
+      followupSignal!.addEventListener('abort', () => { underlyingStopped = true; reject(followupSignal!.reason); }, { once: true });
+    });
   }, { depth: 'quick', auditBudgetMs: 60, onStage: (_s, p) => { progressSeen.push(p); } });
-  assert.ok(Date.now() - started < 2_000, 'slow follow-up search abandoned at deadline');
+  assert.ok(Date.now() - started < 2_000, 'slow follow-up search cancelled at deadline');
   assert.equal(searches, 2);
+  assert.equal(initialSignal, undefined, 'pre-verifying search unchanged: no signal');
+  assert.equal(followupSignal?.aborted, true, 'deadline aborts the follow-up search signal');
+  assert.equal(underlyingStopped, true, 'underlying search work stops on abort, not ignored');
   assert.ok(out.claims.every((claim) => claim.verificationStatus !== 'verified'), 'unresolved claims qualified, never verified');
   assert.ok(out.caveats.some((caveat) => /time budget/.test(caveat)));
   assert.ok(progressSeen.every((p, i) => i === 0 || p >= progressSeen[i - 1]), `progress monotonic, got ${progressSeen.join(',')}`);

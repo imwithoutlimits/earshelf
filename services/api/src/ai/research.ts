@@ -31,6 +31,12 @@ async function reserveResearchBudget(provider: 'tavily' | 'brave') {
   const allowed = await rest<boolean>('rpc/reserve_research_provider_budget', { method: 'POST', body: { p_provider: provider, p_usage_day: new Date().toISOString().slice(0, 10), p_units: units, p_daily_limit: limit }, prefer: 'return=representation' });
   if (allowed !== true) throw new Error(`The daily ${provider === 'tavily' ? 'Tavily research-credit' : 'Brave Search'} safeguard has been reached. Try again tomorrow.`);
 }
+// Follow-up (verifying) search cancellation: the audit deadline signal is
+// combined with each provider's own timeout so expiry genuinely aborts the
+// underlying fetch, not merely abandons its result. Pre-verifying search
+// passes no signal and keeps main behaviour exactly.
+const withDeadlineSignal = (timeoutMs: number, signal?: AbortSignal) =>
+  signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs);
 const limits: Record<ResearchDepth, { queries: number; sources: number; words: string }> = {
   quick: { queries: 3, sources: 8, words: '600–900' },
   detailed: { queries: 6, sources: 18, words: '1,500–2,500' },
@@ -171,56 +177,62 @@ export function normalizeSearxngResults(input: unknown): ResearchSource[] {
   });
 }
 
-async function tavily(query: string): Promise<ResearchSource[]> {
+async function tavily(query: string, signal?: AbortSignal): Promise<ResearchSource[]> {
+  signal?.throwIfAborted();
   await reserveResearchBudget('tavily');
+  signal?.throwIfAborted();
   const res = await fetch('https://api.tavily.com/search', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ api_key: config.ai.research.tavilyKey, query, search_depth: 'advanced', topic: 'general', max_results: config.ai.research.maxResults, include_answer: false, include_raw_content: true, ...( /\b(current|latest|today|recent|this year|2026)\b/i.test(query) ? { time_range: 'year' } : {}) }),
-    signal: AbortSignal.timeout(25_000),
+    signal: withDeadlineSignal(25_000, signal),
   });
   if (!res.ok) throw new Error(`Tavily search returned ${res.status}`);
   const data = await res.json() as { results?: Array<{ title?: string; url?: string; content?: string; raw_content?: string; published_date?: string }> };
   return (data.results ?? []).filter((r) => typeof r.url === 'string' && /^https:\/\//i.test(r.url)).map((r) => ({ id: '', title: String(r.title ?? r.url), url: r.url!, publishedDate: r.published_date ?? null, content: String(r.raw_content || r.content || '').slice(0, 12_000) }));
 }
-async function brave(query: string): Promise<ResearchSource[]> {
+async function brave(query: string, signal?: AbortSignal): Promise<ResearchSource[]> {
+  signal?.throwIfAborted();
   await reserveResearchBudget('brave');
+  signal?.throwIfAborted();
   const url = new URL('https://api.search.brave.com/res/v1/web/search'); url.searchParams.set('q', query); url.searchParams.set('count', String(config.ai.research.maxResults));
-  const res = await fetch(url, { headers: { 'X-Subscription-Token': config.ai.research.braveKey, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(url, { headers: { 'X-Subscription-Token': config.ai.research.braveKey, Accept: 'application/json' }, signal: withDeadlineSignal(20_000, signal) });
   if (!res.ok) throw new Error(`Brave Search returned ${res.status}`);
   const data = await res.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string; page_age?: string }> } };
   return (data.web?.results ?? []).filter((r) => typeof r.url === 'string' && /^https:\/\//i.test(r.url)).map((r) => ({ id: '', title: String(r.title ?? r.url), url: r.url!, publishedDate: r.page_age ?? null, content: String(r.description ?? '').slice(0, 4000) }));
 }
 
-async function searxng(query: string): Promise<ResearchSource[]> {
+async function searxng(query: string, signal?: AbortSignal): Promise<ResearchSource[]> {
+  signal?.throwIfAborted();
   const base = config.ai.research.searxngUrl;
   if (!base) return [];
   const url = new URL('/search', base); url.searchParams.set('q', query); url.searchParams.set('format', 'json'); url.searchParams.set('language', 'all');
-  const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25_000) });
+  const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: withDeadlineSignal(25_000, signal) });
   if (!res.ok) throw new Error(`SearXNG returned ${res.status}`);
   const data: unknown = await res.json();
   return normalizeSearxngResults(data);
 }
-async function firecrawl(query: string): Promise<ResearchSource[]> {
+async function firecrawl(query: string, signal?: AbortSignal): Promise<ResearchSource[]> {
+  signal?.throwIfAborted();
   const key = config.ai.research.firecrawlKey;
   if (!key) return [];
-  const res = await fetch(`${config.ai.research.firecrawlBaseUrl}/v2/search`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ query, limit: config.ai.research.maxResults, scrapeOptions: config.ai.research.firecrawlSearchScrape ? { formats: ['markdown'] } : undefined }), signal: AbortSignal.timeout(45_000) });
+  const res = await fetch(`${config.ai.research.firecrawlBaseUrl}/v2/search`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ query, limit: config.ai.research.maxResults, scrapeOptions: config.ai.research.firecrawlSearchScrape ? { formats: ['markdown'] } : undefined }), signal: withDeadlineSignal(45_000, signal) });
   if (!res.ok) throw new Error(`Firecrawl Search returned HTTP ${res.status}`);
   const data: unknown = await res.json();
   return normalizeFirecrawlResults(data);
 }
 
-async function enrichSources(items: ResearchSource[]): Promise<ResearchSource[]> {
+async function enrichSources(items: ResearchSource[], signal?: AbortSignal): Promise<ResearchSource[]> {
   return Promise.all(items.map(async (item) => {
     if (item.content.length >= 1500) return item;
-    try { const page = await fetchArticle(item.url); const { parseHTML } = await import('linkedom'); const parsed = parseHTML(page.html); const text = (parsed.document.body?.textContent ?? '').replace(/\s+/g, ' ').trim(); return { ...item, title: page.title || item.title, author: page.byline, publisher: safeHostname(item.url), content: text.slice(0, 12_000) || item.content }; }
-    catch { return item; }
+    try { signal?.throwIfAborted(); const page = await fetchArticle(item.url, signal); const { parseHTML } = await import('linkedom'); const parsed = parseHTML(page.html); const text = (parsed.document.body?.textContent ?? '').replace(/\s+/g, ' ').trim(); return { ...item, title: page.title || item.title, author: page.byline, publisher: safeHostname(item.url), content: text.slice(0, 12_000) || item.content }; }
+    catch (error) { if (signal?.aborted) throw error; return item; }
   }));
 }
 export const hasResearchSearch = () => !!(config.ai.research.tavilyKey || config.ai.research.braveKey || config.ai.research.searxngUrl || config.ai.research.firecrawlKey);
 
 /** Preferred order: Tavily (deep content) → Firecrawl (scrape) → Brave (broad web) → SearXNG (self-hosted). */
-function orderedSearchProviders(): Array<{ name: string; run: (q: string) => Promise<ResearchSource[]> }> {
-  const tasks: Array<{ name: string; run: (q: string) => Promise<ResearchSource[]> }> = [];
+function orderedSearchProviders(): Array<{ name: string; run: (q: string, signal?: AbortSignal) => Promise<ResearchSource[]> }> {
+  const tasks: Array<{ name: string; run: (q: string, signal?: AbortSignal) => Promise<ResearchSource[]> }> = [];
   if (config.ai.research.tavilyKey) tasks.push({ name: 'Tavily', run: tavily });
   if (config.ai.research.firecrawlKey) tasks.push({ name: 'Firecrawl', run: firecrawl });
   if (config.ai.research.braveKey) tasks.push({ name: 'Brave', run: brave });
@@ -228,7 +240,8 @@ function orderedSearchProviders(): Array<{ name: string; run: (q: string) => Pro
   return tasks;
 }
 
-export async function searchResearchSources(queries: string | string[], opts: { depth?: ResearchDepth; mode?: ResearchMode } = {}): Promise<ResearchSource[]> {
+export async function searchResearchSources(queries: string | string[], opts: { depth?: ResearchDepth; mode?: ResearchMode; signal?: AbortSignal } = {}): Promise<ResearchSource[]> {
+  opts.signal?.throwIfAborted();
   const depth = opts.depth ?? 'detailed';
   const isDraftSearch = opts.mode === 'draft';
   const wanted = [...new Set((Array.isArray(queries) ? queries : [queries]).map((q) => q.trim().slice(0, 350)).filter(Boolean))].slice(0, limits[depth].queries);
@@ -246,7 +259,8 @@ export async function searchResearchSources(queries: string | string[], opts: { 
     let gotForQuery = 0;
     for (const provider of tasks) {
       try {
-        const rows = await provider.run(query);
+        opts.signal?.throwIfAborted();
+        const rows = await provider.run(query, opts.signal);
         if (rows.length) {
           collected.push(...rows);
           gotForQuery += rows.length;
@@ -256,6 +270,9 @@ export async function searchResearchSources(queries: string | string[], opts: { 
           failures.push(`${provider.name}: returned 0 results for "${query.slice(0, 80)}"`);
         }
       } catch (error) {
+        // Deadline abort stops the whole search: never fall through to the
+        // next provider/query after expiry.
+        if (opts.signal?.aborted) throw error;
         failures.push(`${provider.name}: ${error instanceof Error ? error.message : 'request failed'}`);
       }
       // Soft stop when we already have plenty of unique candidates
@@ -267,7 +284,8 @@ export async function searchResearchSources(queries: string | string[], opts: { 
     const uniqueFailures = [...new Set(failures)].slice(0, 8);
     throw new Error(`All configured research search providers failed or returned no usable results. Tried: ${tasks.map((t) => t.name).join(', ')}.${uniqueFailures.length ? ` Details: ${uniqueFailures.join(' | ')}` : ' Check API keys, daily budgets (Tavily/Brave), and outbound network access from the API host.'}`);
   }
-  const enriched = await enrichSources(merged.slice(0, limits[depth].sources));
+  opts.signal?.throwIfAborted();
+  const enriched = await enrichSources(merged.slice(0, limits[depth].sources), opts.signal);
   const usable = enriched.filter((s) => s.content.trim().length >= (isDraftSearch ? 40 : 80));
   if (!usable.length && !isDraftSearch) {
     throw new Error(`Search found ${merged.length} page(s) but none had extractable text (≥80 chars). This is an extraction/network issue, not a missing topic. Failures: ${[...new Set(failures)].slice(0, 4).join(' | ') || 'none logged'}.`);
@@ -578,7 +596,7 @@ async function writeResearchArticleInSections(
 export async function buildResearchArticle(
   ai: AiProvider,
   prompt: string,
-  searcher: (queries: string[], opts?: { depth?: ResearchDepth; mode?: ResearchMode }) => Promise<ResearchSource[]> = searchResearchSources,
+  searcher: (queries: string[], opts?: { depth?: ResearchDepth; mode?: ResearchMode; signal?: AbortSignal }) => Promise<ResearchSource[]> = searchResearchSources,
   options: { depth?: ResearchDepth; mode?: ResearchMode; brief?: ResearchBrief; criticalAi?: AiProvider; onStage?: (stage: string, progress: number) => Promise<void> | void; onBrief?: (brief: ResearchBrief) => Promise<void> | void; context?: { scope?: string; audience?: string; freshness?: string; instructions?: string; previousResearch?: string }; evaluateSources?: boolean; strictVerification?: boolean; evidenceRound?: number; auditBudgetMs?: number; auditDeadlineAt?: number; now?: () => number; progressFloor?: number; checkpoint?: { draft: { title: string; summary: string; markdown: string; caveats: string[] }; evaluated: ResearchSource[]; draftCaveats: string[] } } = {},
 ): Promise<ResearchArticle> {
   // Writing/verifying use an isolated pool so planning/evaluating failures cannot rest their providers.
@@ -747,7 +765,13 @@ export async function buildResearchArticle(
         return { value: raced.value, expired: raced.expired || auditNow() >= auditDeadlineAt };
       };
       await reportStage('verifying', 84);
-      const searched = await withinDeadline(searcher(expanded, { depth, mode }), [] as ResearchSource[]);
+      // Genuinely cancellable: the deadline aborts the signal threaded into
+      // the searcher and on to provider/enrichment fetches, so underlying
+      // work stops at expiry instead of running on ignored.
+      const searchAbort = new AbortController();
+      const searchTimer = setTimeout(() => searchAbort.abort(new Error('Evidence-audit deadline reached during follow-up search.')), Math.max(0, auditDeadlineAt - auditNow()));
+      const searched = await withinDeadline(searcher(expanded, { depth, mode, signal: searchAbort.signal }), [] as ResearchSource[])
+        .finally(() => clearTimeout(searchTimer));
       if (!searched.expired) {
         const additions = searched.value;
         const knownUrls = new Set(evaluated.map((source) => source.url));
