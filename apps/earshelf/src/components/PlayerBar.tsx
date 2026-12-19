@@ -1,4 +1,4 @@
-import { sharedTransitionName, withViewTransition } from '@wells/ui';
+import { sharedTransitionName, withViewTransition, ActionIconRow } from '@wells/ui';
 import { ChevronDown, ChevronUp, Bookmark, Moon, Pause, Play, RotateCcw, SkipBack, SkipForward, FileText, Rewind, FastForward } from 'lucide-react';
 import { SPEEDS, chooseRate, formatClock as clock, formatDuration, player, usePlayer } from '../hooks';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -167,11 +167,11 @@ export function PlayerBar({ onOpenReader, reading, open, onOpenChange }: { onOpe
             <button className="icon-btn" onClick={() => player.nextSection()} aria-label="Next section"><SkipForward size={24} /></button>
           </div>
 
-          <div className="fp-actions">
-            <button className="chip" aria-label="Replay sentence" onClick={() => player.replaySentence()}><RotateCcw size={15} /> Sentence</button>
-            <button className="chip" aria-label="Replay paragraph" onClick={() => player.replayParagraph()}><RotateCcw size={15} /> Paragraph</button>
-            <button className="chip" onClick={() => void addBookmark()}><Bookmark size={15} /> Bookmark</button>
-          </div>
+          <ActionIconRow label="Player actions" actions={[
+            { key: 'sentence', label: 'Replay sentence', caption: 'Sentence', icon: <RotateCcw size={22} aria-hidden />, onClick: () => player.replaySentence() },
+            { key: 'paragraph', label: 'Replay paragraph', caption: 'Paragraph', icon: <RotateCcw size={22} aria-hidden />, onClick: () => player.replayParagraph() },
+            { key: 'bookmark', label: 'Bookmark', caption: 'Bookmark', icon: <Bookmark size={22} aria-hidden />, onClick: () => void addBookmark() },
+          ]} />
 
           <p className="fp-label">Speed</p>
           <div className="seg-row" role="group" aria-label="Speed">

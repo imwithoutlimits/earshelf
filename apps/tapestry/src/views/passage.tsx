@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { alignVerses, GENERIC_PROMPTS, hideWords, loopPlan, nextReview, parseRefKey, scheduleRecall, STARTER_WELLS, type Token, type TranslationInfo } from '@wells/scripture';
 import { speakAloud, stopSpeaking, wait } from '../speech';
 import { hasFeature } from '@wells/billing/src/plans.ts';
-import { Sheet, openPlans } from '@wells/ui';
+import { Sheet, openPlans, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { uid } from '@wells/offline';
 import { api, currentSession } from '../api';
 import { VoiceLine } from './narrate';
@@ -70,16 +70,16 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
       {p === undefined && <p className="mut" style={{ marginTop: 16 }}>Loading…</p>}
       {p === null && <p className="mut" style={{ marginTop: 16 }} role="status">This passage is not available in this translation on this device yet. Connect to the internet once and it will be saved for offline use. If it never appears, the owner has not loaded this translation.</p>}
       {p && <p className="read" style={{ marginTop: 16 }}>{p.verses.map((v) => <span key={v.n}>{p.verses.length > 1 && <sup>{v.n}</sup>}{v.text} </span>)}</p>}
-      <div className="row" style={{ marginTop: 16, flexWrap: 'wrap' }}>
-        {p && <button className="btn primary" onClick={() => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); nav.go({ t: 'player' }); }}><PlayGlyph />Listen</button>}
-        <button className="btn" aria-pressed={!!marked} aria-label={marked ? 'Remove bookmark' : 'Bookmark'} onClick={async () => { if (marked) await db.bookmarks.where('ref').equals(k).delete(); else { await db.bookmarks.add({ id: uid(), ref: k, createdAt: Date.now() }); await award('save_passage', k); } }} style={marked ? { color: 'var(--acc)', borderColor: 'var(--acc)' } : undefined}><Icon n="mark" s={20} fill={!!marked} />Bookmark</button>
-        <button className="btn" onClick={() => nav.save([k])}><Icon n="plus" s={20} />Add to well</button>
-        {p && <button className="btn" onClick={() => nav.go({ t: 'memorize', key: k })}>Memorize</button>}
-        <button className="btn" onClick={async () => setCtx(ctx ? null : await loadChapter(k))}>{ctx ? 'Hide context' : 'Context'}</button>
-        <button className="btn" onClick={async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(k, id) })))); }}>Compare</button>
-        <button className="btn" onClick={() => setRelated(true)}>Related</button>
-        <button className="btn" onClick={() => setOrig(true)}>Original</button>
-      </div>
+      {p && <div><button className="btn primary big" onClick={() => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); nav.go({ t: 'player' }); }}><PlayGlyph />Listen</button></div>}
+      <ActionIconRow label="Passage actions" actions={[
+        { key: 'bookmark', label: marked ? 'Remove bookmark' : 'Bookmark', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={!!marked} />, pressed: !!marked, active: !!marked, onClick: async () => { if (marked) await db.bookmarks.where('ref').equals(k).delete(); else { await db.bookmarks.add({ id: uid(), ref: k, createdAt: Date.now() }); await award('save_passage', k); } } },
+        { key: 'add', label: 'Add to well', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => nav.save([k]) },
+        ...(p ? [{ key: 'memorize', label: 'Memorize', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: k }) }] : []),
+        { key: 'context', label: ctx ? 'Hide context' : 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, pressed: !!ctx, active: !!ctx, onClick: async () => setCtx(ctx ? null : await loadChapter(k)) },
+        { key: 'compare', label: 'Compare translations', caption: 'Compare', icon: <Icon n="compare" s={22} />, onClick: async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(k, id) })))); } },
+        { key: 'related', label: 'Related passages', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => setRelated(true) },
+        { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => setOrig(true) },
+      ] as ActionIcon[]} />
       <VoiceLine />
       {ctx && <div className="sec"><div className="label">Whole chapter · {ctx.title}</div><p className="read" style={{ fontSize: 18, marginTop: 6 }}>{ctx.verses.map((v) => <span key={v.n}><sup>{v.n}</sup>{v.text} </span>)}</p></div>}
       <div className="sec"><div className="row between"><span className="b">Reflect</span><span className="sm tx">{prompts?.label ?? 'Editorial prompt'}</span></div>{(prompts?.list ?? list).map((x) => <p key={x} className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{x}</p>)}{api.apiUrl && <button className="btn" onClick={() => void ai()}>Suggest prompts with AI</button>}</div>
@@ -228,10 +228,13 @@ export function Memorize({ k }: { k: string }) {
       <h1 className="h1" style={{ fontSize: 30, marginTop: 4 }}>Memorize</h1><p className="mut">{p?.title}</p>
       {memo && <p className="sm mut">Last practised with confidence {memo.confidence} of 5. Review {new Date(memo.reviewAt).toLocaleDateString()}.</p>}
       <p className="read" style={{ marginTop: 18 }} aria-live="polite">{toks.map((t, i) => t.hidden ? <span key={i} className="hide" aria-label="hidden word">{t.text}</span> : <span key={i}>{t.text}</span>)}</p>
-      <div className="row" style={{ margin: '18px 0', flexWrap: 'wrap' }}>
-        {p && <button className="btn" onClick={() => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); }}><PlayGlyph />Hear it</button>}
-        <button className="btn" disabled={level >= 4} onClick={() => { setShow(false); setLevel(level + 1); }}>Hide more words</button><button className="btn" disabled={level === 0} onClick={() => { setShow(false); setLevel(level - 1); }}>Show some</button><button className="btn" onClick={() => setShow(!show)}>{show ? 'Hide again' : 'Reveal'}</button>{p && canLoop && (loop ? <button className="btn" onClick={stopLoop}>Stop loop</button> : <button className="btn" onClick={() => void runLoop()}>Guided loop</button>)}
-      </div>
+      <ActionIconRow label="Memorize actions" actions={[
+        ...(p ? [{ key: 'hear', label: 'Hear it', caption: 'Hear', primary: true, icon: <PlayGlyph s={22} />, onClick: () => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); } }] : []),
+        { key: 'hide', label: 'Hide more words', caption: 'Hide', icon: <Icon n="eye-off" s={22} />, disabled: level >= 4, onClick: () => { setShow(false); setLevel(level + 1); } },
+        { key: 'show', label: 'Show some words', caption: 'Show', icon: <Icon n="eye" s={22} />, disabled: level === 0, onClick: () => { setShow(false); setLevel(level - 1); } },
+        { key: 'reveal', label: show ? 'Hide again' : 'Reveal', caption: show ? 'Hide' : 'Reveal', icon: <Icon n={show ? 'eye-off' : 'eye'} s={22} />, pressed: show, active: show, onClick: () => setShow(!show) },
+        ...(p && canLoop ? [{ key: 'loop', label: loop ? 'Stop loop' : 'Guided loop', caption: 'Loop', icon: <Icon n="repeat" s={22} />, pressed: !!loop, active: !!loop, onClick: () => { if (loop) stopLoop(); else void runLoop(); } }] : []),
+      ] as ActionIcon[]} />
       <p className="sm mut">Level {level} of 4. Say the passage aloud, then reveal it and rate how it went.</p>{loop && <p role="status" className="b" style={{ marginTop: 8 }}>Step {loop.step} of {loop.of}: {loop.label}</p>}{!canLoop && <UpgradeNote>A guided audio loop reads the passage, pauses for you to say it, then hides more words each round. Included with Plus.</UpgradeNote>}
       {p && <MemoryGames text={p.text} refKey={k} onRate={(c) => void rate(c)} />}
       <div className="sec"><div className="b">How well did you recall it?</div><div className="pills" style={{ marginTop: 10 }}>{([1, 2, 3, 4, 5] as const).map((c) => <button key={c} className="pill" onClick={() => void rate(c)}>{c}</button>)}</div><p className="sm mut" style={{ marginTop: 8 }}>1 = barely, 5 = word for word. A higher number means a longer wait before the next review.</p>{!pro && <UpgradeNote>Pro adapts the wait to how well you remember each passage, and lists what is ready to recall each day.</UpgradeNote>}</div>

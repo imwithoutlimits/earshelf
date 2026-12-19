@@ -1,7 +1,7 @@
 import { WellIllustration } from '../components/WellIllustration';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Sheet, openPlans, useBackLayer } from '@wells/ui';
+import { Sheet, openPlans, useBackLayer, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
@@ -149,17 +149,17 @@ export function WellDetail({ id }: { id: string }) {
       <div>
         <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
       </div>
-      {/* Secondary well actions: one compact, centred icon row. The tiny caption keeps
-          each action readable on touch (no hover); the tooltip + aria-label carry the
-          full wording. Handlers and visibility rules are unchanged from the pill row. */}
-      <div className="well-actions" role="group" aria-label="Well actions">
-        {w.items.length > 0 && <button type="button" className="well-action" aria-label="Add to listening queue" data-tooltip="Add to listening queue" onClick={async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[Tapestry] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } }}><span className="well-action-icon"><Icon n="list-plus" s={22} /></span><span className="well-action-caption" aria-hidden="true">Queue</span></button>}
-        {w.items.length > 0 && <button type="button" className="well-action" aria-label="Share to a vault" data-tooltip="Share to a vault" onClick={() => setShare(true)}><span className="well-action-icon"><Icon n="share" s={22} /></span><span className="well-action-caption" aria-hidden="true">Share</span></button>}
-        {!w.starter && !pick && <button type="button" className="well-action" aria-label="Add a passage" data-tooltip="Add a passage" onClick={() => setAdd(true)}><span className="well-action-icon"><Icon n="plus" s={22} /></span><span className="well-action-caption" aria-hidden="true">Add</span></button>}
-        {w.items.length > 0 && <button type="button" className="well-action" aria-label="Study guide" data-tooltip="Study guide" onClick={() => setGuide(true)}><span className="well-action-icon"><Icon n="book" s={22} /></span><span className="well-action-caption" aria-hidden="true">Study</span></button>}
-        {!w.starter && !pick && w.items.length > 1 && <button type="button" className="well-action" aria-label="Select passages to remove" aria-pressed={false} data-tooltip="Select passages to remove" onClick={() => setPick(new Set())}><span className="well-action-icon"><Icon n="list-checks" s={22} /></span><span className="well-action-caption" aria-hidden="true">Select</span></button>}
-        {w.starter && <button type="button" className="well-action" aria-label="Save as my well" data-tooltip="Save as my well" onClick={async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } }}><span className="well-action-icon"><Icon n="mark" s={22} /></span><span className="well-action-caption" aria-hidden="true">Save</span></button>}
-      </div>
+      {/* Secondary well actions: one compact centred icon row (shared ActionIconRow).
+          Tiny captions keep meaning visible on touch; tooltip + aria-label carry the
+          full wording. Handlers and visibility rules unchanged from the pill row. */}
+      <ActionIconRow label="Well actions" actions={[
+        ...(w.items.length > 0 ? [{ key: 'queue', label: 'Add to listening queue', caption: 'Queue', icon: <Icon n="list-plus" s={22} />, onClick: async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[Tapestry] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } } }] : []),
+        ...(w.items.length > 0 ? [{ key: 'share', label: 'Share to a vault', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => setShare(true) }] : []),
+        ...(!w.starter && !pick ? [{ key: 'add', label: 'Add a passage', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => setAdd(true) }] : []),
+        ...(w.items.length > 0 ? [{ key: 'study', label: 'Study guide', caption: 'Study', icon: <Icon n="book" s={22} />, onClick: () => setGuide(true) }] : []),
+        ...(!w.starter && !pick && w.items.length > 1 ? [{ key: 'select', label: 'Select passages to remove', caption: 'Select', icon: <Icon n="list-checks" s={22} />, pressed: false, onClick: () => setPick(new Set()) }] : []),
+        ...(w.starter ? [{ key: 'save', label: 'Save as my well', caption: 'Save', icon: <Icon n="mark" s={22} />, onClick: async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } } }] : []),
+      ] as ActionIcon[]} />
       {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={() => { if (confirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
       {!w.starter && w.items.length === 0 && <div className="well-empty wells-rise-in" role="region" aria-label="Empty well"><WellIllustration /><h2>This well is quiet.</h2><p className="mut">Give it a first passage to return to. You can add one from Scripture search or choose a passage now.</p><button className="btn primary" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
       {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap the Save icon to make your own copy, where you can add, remove and reorder passages.</p>}
@@ -231,7 +231,7 @@ function GuideSheet({ well, onClose }: { well: WellView; onClose: () => void }) 
             </div>
           ))}
           {out.closing.length > 0 && <div className="sec"><div className="b">To close</div><ul className="guide-q">{out.closing.map((q) => <li key={q}>{q}</li>)}</ul></div>}
-          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => void copy()}>Copy as text</button><button className="btn" onClick={() => void share()}>Share</button><button className="btn" onClick={() => setOut(null)}>Change</button></div>
+          <ActionIconRow label="Study guide actions" actions={[{ key: 'copy', label: 'Copy as text', caption: 'Copy', primary: true, icon: <Icon n="copy" s={22} />, onClick: () => void copy() }, { key: 'share', label: 'Share', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => void share() }, { key: 'change', label: 'Change passages', caption: 'Change', icon: <Icon n="refresh" s={22} />, onClick: () => setOut(null) }]} />
           <DraftBox refs={out.sections.flatMap((s) => s.refs)} title={well.name} texts={texts} translation={tr.abbreviation} />
           <p className="sm mut" style={{ marginTop: 8 }}>{out.source === 'ai' ? 'Questions were suggested by AI. ' : ''}The Scripture text is not AI-written. {tr.notice}</p>
         </>
@@ -277,7 +277,7 @@ function DraftBox({ refs, title, texts, translation }: { refs: string[]; title: 
             </div>
           ))}
           {draft.closing && <p style={{ marginTop: 12 }}>{draft.closing}</p>}
-          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => void copy()}>Copy draft</button><button className="btn" onClick={() => void share()}>Share</button><button className="btn" onClick={() => setDraft(null)}>Write another</button></div>
+          <ActionIconRow label="Draft actions" actions={[{ key: 'copy', label: 'Copy draft', caption: 'Copy', primary: true, icon: <Icon n="copy" s={22} />, onClick: () => void copy() }, { key: 'share', label: 'Share', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => void share() }, { key: 'another', label: 'Write another draft', caption: 'Rewrite', icon: <Icon n="refresh" s={22} />, onClick: () => setDraft(null) }]} />
           <p className="sm mut" style={{ marginTop: 8 }}>The Scripture text above is not AI-written. The rest of this draft is.</p>
         </>
       )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ListMusic, Play, X } from 'lucide-react';
+import { ListMusic, ListPlus, Moon, Play, X } from 'lucide-react';
+import { ActionIconRow } from '@wells/ui';
 import { activeItems, currentItem, queueSummary, rankRecovery, type RecoveryGroup, type Recommendation } from '@wells/core';
 import { db } from '../db';
 import { formatDuration, player, usePlayer } from '../hooks';
@@ -55,11 +56,11 @@ function RecRow({ rec, title, author, doc, onContinue, onQueueStart, onQueued, o
       <div className="rec-body">
         <p className="rec-title">{title}</p>
         <p className="rec-reason">{rec.reason}{author ? ` · ${author}` : ''}</p>
-        <div className="rec-actions">
-          <button className="chip primary" onClick={() => { player.prime(); onContinue(); }}><Play size={14} fill="currentColor" aria-hidden /> Continue</button>
-          <button className="chip" disabled={queued} onClick={() => { if (exiting) return; void queueAdd(rec.docId); if (onQueued) { setExiting(true); onQueueStart?.(rec.docId); window.setTimeout(() => onQueued(rec.docId), 230); } }}>{queued ? 'In queue' : 'Add to queue'}</button>
-          <button className="chip" onClick={() => { if (onSnoozed) { setExiting(true); window.setTimeout(() => onSnoozed(rec.docId), 260); } void recoverySnooze(rec.docId, WEEK); }} aria-label={`Snooze ${title} for a week`}>Snooze</button>
-        </div>
+        <ActionIconRow label={`Actions for ${title}`} align="start" actions={[
+          { key: 'continue', label: `Continue ${title}`, caption: 'Continue', primary: true, icon: <Play size={22} fill="currentColor" aria-hidden />, onClick: () => { player.prime(); onContinue(); } },
+          { key: 'queue', label: queued ? `${title} is in your queue` : `Add ${title} to queue`, caption: queued ? 'In queue' : 'Queue', icon: <ListPlus size={22} aria-hidden />, disabled: queued, active: queued, onClick: () => { if (exiting) return; void queueAdd(rec.docId); if (onQueued) { setExiting(true); onQueueStart?.(rec.docId); window.setTimeout(() => onQueued(rec.docId), 230); } } },
+          { key: 'snooze', label: `Snooze ${title} for a week`, caption: 'Snooze', icon: <Moon size={22} aria-hidden />, onClick: () => { if (onSnoozed) { setExiting(true); window.setTimeout(() => onSnoozed(rec.docId), 260); } void recoverySnooze(rec.docId, WEEK); } },
+        ]} />
       </div>
     </li>
   );

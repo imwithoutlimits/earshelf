@@ -28,3 +28,5 @@
 .research-project-filters{display:flex;gap:7px;overflow-x:auto;padding:2px 0 12px}.research-project-filters button{flex:none;border:1px solid var(--rule);border-radius:30px;background:var(--raised-2);color:var(--ink-2);padding:7px 12px;font:600 .76rem var(--font-ui)}.research-project-filters button.active{background:color-mix(in srgb,var(--accent) 16%,var(--raised));border-color:color-mix(in srgb,var(--accent) 55%,var(--rule));color:var(--ink)}
 
 .research-home-group+.research-home-group{margin-top:18px}.research-home-projects{margin:16px 0 22px}.research-home-projects .research-section-heading{margin-bottom:9px}.research-home-caption{font-size:.74rem;color:var(--ink-3)}
+
+.research-article-toolbar .action-icon-row { margin-top: 0; flex: 2 1 260px; }
