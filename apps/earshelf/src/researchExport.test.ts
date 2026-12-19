@@ -31,7 +31,8 @@ test('plain text and filename are clean; print html escapes markup', () => {
   assert.doesNotMatch(txt, /^#/m);
   assert.match(txt, /\[qualified\] Body text/);
   assert.equal(researchExportFilename(article, 'md'), 'a-useful-article-evidence.md');
-  const html = buildResearchPrintHtml(article);
+  const html = buildResearchPrintHtml(article, { exportedAt: new Date('2026-12-20T12:00:00Z') });
+  assert.match(html, /Researched 2026-12-19 · Exported 2026-12-20/, 'print metadata parity: research and export dates');
   assert.match(html, /A &lt;Useful&gt; Article/);
   assert.doesNotMatch(html, /<Useful>/);
   assert.match(html, /window\.print/);
