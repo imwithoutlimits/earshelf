@@ -242,3 +242,24 @@ body { font-size: var(--text-body); }
  .auth-screen--tapestry .auth-story-title { font-size:clamp(1.65rem,7vw,2rem); }
  .auth-screen--tapestry .auth-card-v2 { padding:20px 14px 16px; }
 }
+
+/* Well detail secondary actions: one compact, centred icon row (replaces scattered pills).
+   Tiny captions keep meaning visible on touch; the full label appears as a tooltip on
+   hover (fine pointers) and on keyboard focus, and is always the aria-label. */
+.well-actions { display: flex; flex-wrap: nowrap; justify-content: center; align-items: flex-start; gap: clamp(2px, 2vw, 14px); margin-top: 16px; }
+.well-action { position: relative; flex: 0 1 64px; min-width: 52px; min-height: 64px; padding: 4px 2px 2px; border: 0; border-radius: var(--radius-md, 16px); background: none; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 5px; -webkit-tap-highlight-color: transparent; }
+.well-action-icon { width: 48px; height: 48px; border-radius: 99px; background: var(--soft); color: var(--tx); display: inline-flex; align-items: center; justify-content: center; transition: background 160ms ease, color 160ms ease, transform 160ms ease; }
+.well-action-caption { font: 600 11px/1.1 var(--f); letter-spacing: .01em; color: var(--mut); white-space: nowrap; }
+.well-action:active .well-action-icon { transform: scale(.94); background: color-mix(in srgb, var(--acc) 22%, var(--soft)); }
+.well-action:disabled { opacity: .45; cursor: not-allowed; }
+.well-action::after { content: attr(data-tooltip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translate(-50%, 3px); padding: 6px 10px; border-radius: 99px; background: var(--ink); color: var(--bg); font: 600 12px/1.2 var(--f); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 140ms ease, transform 140ms ease; z-index: 20; }
+.well-action:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
+@media (hover: hover) and (pointer: fine) {
+  .well-action:hover .well-action-icon { background: color-mix(in srgb, var(--acc) 18%, var(--soft)); color: var(--ink); }
+  .well-action:hover .well-action-caption { color: var(--ink); }
+  .well-action:hover::after { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .well-action-icon, .well-action::after { transition: none; }
+  .well-action:active .well-action-icon { transform: none; }
+}
