@@ -177,3 +177,13 @@ test('provider selection path: numeric consent puts Gemini in the actual researc
   assert.ok(pools.tru.includes('gemini'));
   for (const k of ['zero', 'fals', 'nul', 'missing']) assert.ok(!pools[k].includes('gemini'), `${k} pool must exclude gemini: ${out}`);
 });
+
+test('Cloudflare requests add reasoning headroom like OpenRouter', async () => {
+  const sent: { body?: Record<string, unknown> } = {};
+  const member = openAiMember({ id: 'cloudflare', label: 'Cloudflare', base: 'https://api.cloudflare.com/client/v4/accounts/abc/ai/v1', key: 'cf-token', model: '@cf/qwen/qwen3.8-27b', timeoutMs: 1000 }, async (_url, init) => {
+    sent.body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }), { status: 200 });
+  });
+  assert.equal(await member.complete('system', 'user', { maxTokens: 900 }), '{"ok":true}');
+  assert.equal(sent.body?.max_tokens, 2948);
+});

@@ -8,10 +8,18 @@ const sources: ResearchSource[] = [
   { id: 'S2', title: 'Independent review', url: 'https://example.net/review', publishedDate: '2026-11-20', content: 'Independent context, methodological limitations and alternative interpretations.'.repeat(25) },
 ];
 function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number; prompts: string[]; callOpts: Array<{ stage?: string; maxTokens?: number }> } {
-  const ai = { id: 'fake', model: 'fake-model', calls: 0, prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number }) {
+  const ai = { id: 'fake', model: 'fake-model', calls: 0, lastAuditReply: '', prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number }) {
     ai.prompts.push(user);
     ai.callOpts.push(opts ?? {});
-    const reply = replies[ai.calls++] ?? '';
+    ai.calls++;
+    // Chunked audit makes several verifying calls: audit prompts consume
+    // audit-shaped replies only (reusing the last one when chunks outnumber
+    // fixtures), so extra chunks never shift planning/writing reply order.
+    const isAudit = user.includes('NUMBERED CLAIM UNITS:');
+    const queueIndex = replies.findIndex((r) => r.includes('"approved"') === isAudit);
+    let reply = queueIndex >= 0 ? replies.splice(queueIndex, 1)[0] : '';
+    if (!reply && isAudit) reply = ai.lastAuditReply;
+    if (isAudit && reply) ai.lastAuditReply = reply;
     if (!expandAudit || !user.includes('NUMBERED CLAIM UNITS:')) return reply;
     let parsed: { approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: Array<{ claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> }> };
     let units: Array<{ index: number; kind: string; blockIndex?: number; text: string; sourceIds: string[] }>;
@@ -46,7 +54,7 @@ test('research article uses a research outline, writes with source references, a
     JSON.stringify({ approved: true, issues: [], caveats: ['One study is observational.'], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The cited source supports this statement.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain the evidence and practical implications.', async (queries) => { assert.equal(queries.length, 2); assert.match(queries[0], /current evidence/); return sources; });
-  assert.equal(ai.calls, 3);
+  assert.ok(ai.calls >= 3, 'plan + write + chunked audit calls');
   assert.equal(out.sources[0].id, 'S1');
   assert.equal(out.caveats[0], 'One study is observational.');
   assert.match(out.markdown, /\[S1\]/);
@@ -68,7 +76,7 @@ test('research article withholds when the audit leaves no claim with verifiable 
   const ai = fakeAi([
     JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
     JSON.stringify({ title: 'A useful article', summary: 'Summary', markdown, caveats: [] }),
-    JSON.stringify({ approved: false, issues: ['Unsupported numerical claim.'], caveats: [] }),
+    JSON.stringify({ approved: false, issues: ['Unsupported numerical claim.'], caveats: [], claimReviews: [] }),
   ]);
   await assert.rejects(buildResearchArticle(ai, 'Explain this subject.', async () => sources), /no cited claim with verifiable supporting evidence/);
 });
@@ -115,7 +123,7 @@ test('durable research mode requires an evaluation for every source and a review
     JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The citation supports the statement.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain the subject.', async () => sources, { evaluateSources: true, strictVerification: true });
-  assert.equal(ai.calls, 4);
+  assert.ok(ai.calls >= 4, 'chunked audit adds verifying calls');
   assert.equal(out.sources[0].quality, 'moderate');
   assert.equal(out.sources[0].independent, true);
   assert.equal(out.claims[0].verificationStatus, 'verified');
@@ -292,7 +300,7 @@ test('research writer makes one bounded generation call per outline section', as
     JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] }),
   ]);
   const out = await buildResearchArticle(ai, 'Explain the evidence.', async () => sources);
-  assert.equal(ai.calls, 4);
+  assert.ok(ai.calls >= 4, 'chunked audit adds verifying calls');
   assert.match(out.markdown, /Section One/);
   assert.match(out.markdown, /Section Two/);
 });
@@ -326,7 +334,7 @@ test('criticalAi (isolated pool) handles section writing and verification, gener
   ]);
   const out = await buildResearchArticle(general, 'Explain the evidence.', async () => sources, { criticalAi: critical });
   assert.equal(general.calls, 1, 'general pool must only plan/evaluate, never write or verify');
-  assert.equal(critical.calls, 2, 'critical pool must write the section and run the audit');
+  assert.ok(critical.calls >= 2, 'critical pool must write the section and run the audit chunks');
   assert.match(out.markdown, /Evidence/);
 });
 
@@ -434,4 +442,68 @@ test('failed section gets exactly one smaller retry; successful sections are not
   assert.ok(sectionTwo[1].prompt.length < sectionTwo[0].prompt.length, 'retry uses a smaller evidence pack');
   assert.match(out.markdown, /Section One/);
   assert.match(out.markdown, /Section Two/);
+});
+
+test('evidence audit is chunked: every unit audited once, each call well under Groq TPM', async () => {
+  const sentences = Array.from({ length: 30 }, (_, i) => `Finding number ${i + 1} is supported by the retrieved evidence and its stated limitations. [S1]`).join(' ');
+  const markdown = `## Evidence\n\n${sentences}`;
+  const auditReply = JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }] });
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown, caveats: [] }),
+    ...Array.from({ length: 12 }, () => auditReply),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick' });
+  const auditPrompts = ai.prompts.filter((prompt) => prompt.includes('NUMBERED CLAIM UNITS:'));
+  const auditOpts = ai.callOpts.filter((opts) => opts.stage === 'verifying');
+  assert.ok(auditPrompts.length > 1, 'audit must be split into multiple chunks');
+  const seen: number[] = [];
+  for (const prompt of auditPrompts) {
+    // ~10.6k chars prompt + 900 maxTokens ≈ 3.6k tokens, well under 8,000 TPM.
+    assert.ok(prompt.length <= 11_500, `audit prompt too large: ${prompt.length}`);
+    assert.ok(!prompt.includes('ARTICLE:\n'), 'audit chunk must not duplicate the full article');
+    const units = JSON.parse(prompt.split('NUMBERED CLAIM UNITS:\n')[1].split('\n\nSOURCES:')[0]) as Array<{ index: number }>;
+    assert.ok(units.length <= 8);
+    seen.push(...units.map((unit) => unit.index));
+  }
+  assert.deepEqual(seen, Array.from({ length: 33 }, (_, i) => i), 'chunk indices must equal the complete expected range (title, summary, heading, 30 sentences), each exactly once');
+  assert.ok(auditOpts.every((opts) => (opts.maxTokens ?? 0) <= 900));
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
+});
+
+test('one failed audit chunk retains its units as qualified instead of stranding the job', async () => {
+  const sentences = Array.from({ length: 20 }, (_, i) => `Result ${i + 1} follows from the evidence presented in the retrieved report. [S1]`).join(' ');
+  let auditCalls = 0;
+  const ai: AiProvider = {
+    id: 'fake', model: 'fake-model',
+    async complete(_system: string, user: string) {
+      if (user.includes('Interpret this research assignment')) return JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] });
+      if (user.includes('Write one self-contained section')) return JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown: `## Evidence\n\n${sentences}`, caveats: [] });
+      auditCalls++;
+      if (auditCalls === 2) throw new Error('all providers failed: groq error 413; cloudflare invalid 502; openrouter invalid 502');
+      const units = JSON.parse(user.split('NUMBERED CLAIM UNITS:\n')[1].split('\n\nSOURCES:')[0]) as Array<{ index: number; kind: string; text: string }>;
+      return JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: units.map((unit) => unit.kind === 'article_block' && !/^#{1,6}\s/.test(unit.text)
+        ? { claimIndex: unit.index, status: 'verified', note: 'Supported.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic, including measured outcomes and limitations.' }] }
+        : { claimIndex: unit.index, status: 'verified', note: 'NON_FACTUAL', supportingEvidence: [] }) });
+    },
+  };
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick' });
+  assert.ok(auditCalls > 2);
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'verified'));
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'), 'failed chunk units retained qualified');
+  assert.ok(out.caveats.some((caveat) => /audit chunk\(s\) could not be completed/.test(caveat)));
+});
+
+test('audit reply with approved:true but missing claimReviews is incomplete, never verified', async () => {
+  const markdown = `## Evidence\n\n${'The evidence supports this finding with stated limitations. '.repeat(8)} [S1]`;
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Evidence', purpose: 'Explain' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'Summary sentence.', markdown, caveats: [] }),
+    // Exact ChatGPT shape: approved with no claimReviews at all.
+    JSON.stringify({ approved: true, issues: [], caveats: [] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain this subject.', async () => sources, { depth: 'quick' });
+  assert.ok(!out.claims.some((claim) => claim.verificationStatus === 'verified'), 'no claim may be verified by an audit with no reviews');
+  assert.ok(out.claims.some((claim) => claim.verificationStatus === 'qualified'));
+  assert.ok(out.caveats.some((caveat) => /not independently audited|audit chunk/.test(caveat)));
 });

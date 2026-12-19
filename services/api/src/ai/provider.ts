@@ -71,9 +71,12 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       // Reasoning models (GLM via OpenRouter, GPT-OSS via Groq) spend output
       // tokens thinking before any visible content: with the small budgets
       // used for evaluating/planning they returned empty/invalid answers in
-      // production. Cap reasoning effort and, for OpenRouter, add headroom
-      // so reasoning cannot consume the entire answer budget.
-      const maxTokens = m.id === 'openrouter' ? Math.min(config.ai.maxOutputTokens, requestedTokens + 2048) : requestedTokens;
+      // production. Cap reasoning effort where supported and, for OpenRouter/Cloudflare
+      // (Qwen reasoning ate the whole 2,400-token audit budget in production:
+      // finishReason length, empty answer), add headroom so reasoning cannot
+      // consume the entire answer budget. Groq gets no headroom: its TPM
+      // accounting counts max_completion_tokens against the limit.
+      const maxTokens = (m.id === 'openrouter' || m.id === 'cloudflare') ? Math.min(config.ai.maxOutputTokens, requestedTokens + 2048) : requestedTokens;
       if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
       reserveBudget(m.id, system, user, maxTokens);
       const headers: Record<string, string> = { 'content-type': 'application/json', ...(m.key ? { Authorization: `Bearer ${m.key}` } : {}) };
