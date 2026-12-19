@@ -2,7 +2,7 @@ import { ResearchHomeSection } from './ResearchWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, BookOpenCheck, Bookmark, BrainCircuit, Check, FolderPlus, Layers, LayoutGrid, Library, List, List as ListIcon, ListPlus, MoreHorizontal, Pause, Play, Plus, Search, Share2, Sparkles, Trash2, X } from 'lucide-react';
-import { useBackLayer, Select } from '@wells/ui';
+import { useBackLayer, Select, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { addTag, chapterAtFraction, makeShareLink, removeTag, tagCounts, wellsForTag } from '@wells/core';
 import { checkUsage, hasFeature } from '@wells/billing/src/plans.ts';
 import { db, deleteDocument, queueSync, uid, type DocRecord } from '../db';
@@ -137,11 +137,11 @@ export function WellPicker({ docId, onClose, tagSuggestions = [], onHelp }: { do
     <Sheet onClose={onClose} label="Document options">
         <header className="sheet-head"><h2>{doc?.title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={22} /></button></header>
         <h3 className="sub">Listening</h3>
-        <div className="row-end start">
-          <button className="btn" onClick={() => { void queueAdd(docId); onClose(); }}><ListPlus size={16} aria-hidden /> Add to queue</button>
-          <button className="btn" onClick={() => { void queuePlayNext(docId); onClose(); }}>Play next</button>
-          {onHelp && <button className="btn" onClick={() => onHelp(docId)}>Help me understand</button>}
-        </div>
+        <ActionIconRow label="Listening actions" align="start" actions={[
+          { key: 'queue', label: 'Add to queue', caption: 'Queue', icon: <ListPlus size={22} aria-hidden />, onClick: () => { void queueAdd(docId); onClose(); } },
+          { key: 'next', label: 'Play next', caption: 'Play next', icon: <Play size={22} aria-hidden />, onClick: () => { void queuePlayNext(docId); onClose(); } },
+          ...(onHelp ? [{ key: 'help', label: 'Help me understand', caption: 'Help', icon: <Sparkles size={22} aria-hidden />, onClick: () => onHelp(docId) }] : []),
+        ] as ActionIcon[]} />
         <h3 className="sub">Details</h3>
         <div className="stack">
           <label className="field">Title

@@ -11,7 +11,7 @@ import { apiGet, apiPost } from '../api';
 import { useSetting } from '../hooks';
 import { DocCard, useLibrary } from './Home';
 import { DueCard } from './Review';
-import { Select } from '@wells/ui';
+import { Select, ActionIconRow } from '@wells/ui';
 const ICON = { bookmark: Bookmark, highlight: Highlighter, note: StickyNote } as const;
 const LABEL = { bookmark: 'Bookmark', highlight: 'Highlight', note: 'Note' } as const;
 
@@ -247,11 +247,11 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
       )}
 
       <div className="row-end activity-section-head"><h2 className="sub grow">Highlights, bookmarks and notes</h2>
-        {anns.length > 0 && <div className="row-end export-row">
-          <button className="chip" onClick={() => void exportAnnotations('md')}><Download size={16} /> Markdown</button>
-          <button className="chip" onClick={() => void exportAnnotations('csv')}><Download size={16} /> CSV</button>
-          <button className="chip" onClick={() => void exportAnnotations('readwise')}><Download size={16} /> Readwise</button>
-        </div>}
+        {anns.length > 0 && <ActionIconRow label="Export highlights, bookmarks and notes" actions={[
+          { key: 'md', label: 'Export as Markdown', caption: 'Markdown', icon: <Download size={22} aria-hidden />, onClick: () => void exportAnnotations('md') },
+          { key: 'csv', label: 'Export as CSV', caption: 'CSV', icon: <Download size={22} aria-hidden />, onClick: () => void exportAnnotations('csv') },
+          { key: 'readwise', label: 'Export for Readwise', caption: 'Readwise', icon: <Download size={22} aria-hidden />, onClick: () => void exportAnnotations('readwise') },
+        ]} />}
       </div>
       {anns.length === 0 ? <div className="empty"><p>Tap a sentence in the reader to bookmark it, highlight it or add a note.</p></div> : (
         <div className="activity-folders">
@@ -281,7 +281,10 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
       )}
 
       <div className="row-end activity-section-head"><h2 className="sub grow">AI learning resources</h2>
-        {resources.some((r) => r.status === 'complete') && <div className="row-end export-row"><button className="chip" onClick={() => downloadAiResources(resources, docs, 'md')}><Download size={16} /> Export</button><button className="chip" onClick={() => downloadAiResources(resources, docs, 'json')}><Download size={16} /> JSON</button></div>}
+        {resources.some((r) => r.status === 'complete') && <ActionIconRow label="Export AI learning resources" actions={[
+          { key: 'md', label: 'Export as Markdown', caption: 'Export', icon: <Download size={22} aria-hidden />, onClick: () => downloadAiResources(resources, docs, 'md') },
+          { key: 'json', label: 'Export as JSON', caption: 'JSON', icon: <Download size={22} aria-hidden />, onClick: () => downloadAiResources(resources, docs, 'json') },
+        ]} />}
       </div>
       <p className="hint">Saved automatically by book. Resources are kept for 90 days. Flashcards added to spaced review remain until you delete them.</p>
       {resources.length === 0 ? <div className="empty"><p>Summaries, answers, quizzes and learning materials you generate will appear here automatically.</p></div> : (

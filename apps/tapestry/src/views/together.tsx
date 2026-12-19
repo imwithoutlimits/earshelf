@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Sheet, VaultsPanel, openPlans, type VaultItemView, type VaultKindOption } from '@wells/ui';
+import { Sheet, VaultsPanel, openPlans, ActionIconRow, type ActionIcon, type VaultItemView, type VaultKindOption } from '@wells/ui';
 import { useUser } from '@wells/auth';
 import { formatReference, parseRefKey } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -7,6 +7,7 @@ import { api } from '../api';
 import { createWell, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { useNav } from '../nav';
+import { Icon } from '../ui';
 
 const vaultApi = { get: api.apiGet, post: api.apiPost };
 const label = (k: string) => { const r = parseRefKey(k); return r ? formatReference(r) : k; };
@@ -19,10 +20,10 @@ function WellItem({ item, onClose }: { item: VaultItemView; onClose: () => void 
       <div className="b">{item.title}</div>
       {desc && <p className="sm mut">{desc}</p>}
       <p className="sm">{refs.map(label).join(' · ')}</p>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        {refs[0] && <button className="btn" onClick={() => { onClose(); nav.go({ t: 'passage', key: refs[0] }); }}>Read first passage</button>}
-        <button className="btn" disabled={saved} onClick={async () => { await createWell(item.title, desc, refs); setSaved(true); nav.toast('Saved to your wells'); }}>{saved ? 'Saved' : 'Save as my well'}</button>
-      </div>
+      <ActionIconRow label="Shared well actions" align="start" actions={[
+        ...(refs[0] ? [{ key: 'read', label: 'Read first passage', caption: 'Read', primary: true, icon: <Icon n="book" s={22} />, onClick: () => { onClose(); nav.go({ t: 'passage', key: refs[0] }); } }] : []),
+        { key: 'save', label: saved ? 'Saved to your wells' : 'Save as my well', caption: saved ? 'Saved' : 'Save', icon: <Icon n="mark" s={22} fill={saved} />, disabled: saved, active: saved, onClick: async () => { await createWell(item.title, desc, refs); setSaved(true); nav.toast('Saved to your wells'); } },
+      ] as ActionIcon[]} />
     </div>
   );
 }

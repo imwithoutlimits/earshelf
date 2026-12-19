@@ -7,7 +7,7 @@ import { syncNow } from '../sync';
 import { askLibrary, type LibraryAnswer } from '../semantic';
 import type { ResearchBrief, ResearchDepth, ResearchArticle } from './researchTypes';
 import './research.css';
-import { Select } from '@wells/ui';
+import { Select, ActionIconRow, type ActionIcon } from '@wells/ui';
 
 export type ResearchTab = 'web' | 'library' | 'explore' | 'projects';
 type TopicExploration = { topic: string; overview: string; questions: string[]; relatedTopics: string[]; perspectives: string[]; researchers: string[]; readingDirections: string[]; sources: Array<{ title: string; url: string; publisher: string; excerpt: string }> };
@@ -272,10 +272,12 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
         {active && <p className="research-note" role="status">A new research run is underway. Your previous completed revision remains available until the updated article is ready.</p>}
         <div className="research-article-header"><span className="research-kicker">{project.depth.toUpperCase()} RESEARCH · {fmtDate(article.researchedAt)}</span><h1>{article.title}</h1><p className="research-deck">{article.summary}</p><div className="research-article-meta"><span><Clock3 size={15} /> {readMinutes(article.markdown)} min read</span><span><FileText size={15} /> {wordCount.toLocaleString()} words</span><span><BookOpen size={15} /> {article.sources.length} sources</span><span>Revision {project.active_revision}</span></div><div className="research-article-actions research-article-toolbar" role="toolbar" aria-label="Research article actions">
           <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!project.document_id && !saveError}><BookOpen size={16} /> Read</button>
-          <button className="btn research-secondary" onClick={() => project.document_id && onListenDocument?.(project.document_id)} disabled={!project.document_id || !onListenDocument}><Headphones size={16} /> Listen</button>
-          <button className="btn research-secondary" onClick={() => void loadRevisions()}><History size={16} /> History</button>
-          {['failed','cancelled'].includes(project.status) && <button className="btn research-secondary" onClick={() => void retry()}><RotateCw size={16} /> Retry update</button>}
-          <button className="btn research-secondary" disabled={active} onClick={() => setShowUpdate((v) => !v)}><RefreshCw size={16} /> Update research</button>
+          <ActionIconRow label="More article actions" actions={[
+            { key: 'listen', label: 'Listen', caption: 'Listen', icon: <Headphones size={22} aria-hidden />, disabled: !project.document_id || !onListenDocument, onClick: () => { if (project.document_id) onListenDocument?.(project.document_id); } },
+            { key: 'history', label: 'Revision history', caption: 'History', icon: <History size={22} aria-hidden />, onClick: () => void loadRevisions() },
+            ...(['failed', 'cancelled'].includes(project.status) ? [{ key: 'retry', label: 'Retry update', caption: 'Retry', icon: <RotateCw size={22} aria-hidden />, onClick: () => void retry() }] : []),
+            { key: 'update', label: 'Update research', caption: 'Update', icon: <RefreshCw size={22} aria-hidden />, disabled: active, pressed: showUpdate, active: showUpdate, onClick: () => setShowUpdate((v) => !v) },
+          ] as ActionIcon[]} />
         </div>
         {showUpdate && <div className="research-update-panel"><label className="field">What should this revision investigate?<textarea className="text-input" rows={3} maxLength={1200} value={updateInstructions} onChange={(e) => setUpdateInstructions(e.target.value)} placeholder="For example: Include developments published since the previous research, verify whether the key statistics have changed, and add any new policy announcements." /></label><div className="research-composer-actions"><button className="btn research-secondary" onClick={() => setShowUpdate(false)}>Cancel</button><button className="btn primary" disabled={updating || updateInstructions.trim().length < 5} onClick={() => void updateResearch()}>{updating ? <LoaderCircle size={16} className="research-spin" /> : <RefreshCw size={16} />} Create new revision</button></div><p className="hint">The previous article remains preserved. This update creates a new revision rather than overwriting your research history.</p></div>}
         <p className="hint">The article is a standard EarShelf document. Reading, listening, position, highlights, notes and library search use the existing document lifecycle.</p>

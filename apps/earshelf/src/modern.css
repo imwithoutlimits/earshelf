@@ -1009,3 +1009,5 @@ h1 { letter-spacing: -.01em; }
 .queue-builder-controls .icon-btn svg{width:17px;height:17px}
 .queue-sheet .queue-list{max-height:min(48svh,520px);overflow-y:auto;overscroll-behavior:contain}
 @media(max-width:380px){.queue-builder-controls{gap:5px}.queue-builder-controls select{font-size:.72rem;padding-left:7px;padding-right:20px}}
+
+.activity-section-head .action-icon-row { margin-top: 0; }

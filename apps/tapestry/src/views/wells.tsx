@@ -1,7 +1,7 @@
 import { WellIllustration } from '../components/WellIllustration';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Sheet, openPlans, useBackLayer } from '@wells/ui';
+import { Sheet, openPlans, useBackLayer, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db } from '../db';
@@ -146,17 +146,23 @@ export function WellDetail({ id }: { id: string }) {
       <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (confirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
       <h1 className="h1" style={{ fontSize: 34, marginTop: 6 }}>{w.name}</h1><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
-      <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+      <div>
         <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
-        {w.items.length > 0 && <button className="btn big" onClick={async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[Tapestry] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } }}><Icon n="list-plus" s={20} />Add to listening queue</button>}
-        {w.items.length > 0 && <button className="btn big" onClick={() => setGuide(true)}>Study guide</button>}
-        {w.items.length > 0 && <button className="btn big" onClick={() => setShare(true)}>Share to a vault</button>}
-        {w.starter && <button className="btn big" onClick={async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } }}>Save as my well</button>}
       </div>
-      {!w.starter && !pick && <div className="row" style={{ marginTop: 14, flexWrap: 'wrap' }}><button className="btn" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button>{w.items.length > 1 && <button className="btn" onClick={() => setPick(new Set())}>Select</button>}</div>}
+      {/* Secondary well actions: one compact centred icon row (shared ActionIconRow).
+          Tiny captions keep meaning visible on touch; tooltip + aria-label carry the
+          full wording. Handlers and visibility rules unchanged from the pill row. */}
+      <ActionIconRow label="Well actions" actions={[
+        ...(w.items.length > 0 ? [{ key: 'queue', label: 'Add to listening queue', caption: 'Queue', icon: <Icon n="list-plus" s={22} />, onClick: async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; try { const added = await enqueueWell(w); if (!added) { nav.toast('No new passages were added. This Well may already be queued, or its Scripture may not be available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[Tapestry] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } } }] : []),
+        ...(w.items.length > 0 ? [{ key: 'share', label: 'Share to a vault', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => setShare(true) }] : []),
+        ...(!w.starter && !pick ? [{ key: 'add', label: 'Add a passage', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => setAdd(true) }] : []),
+        ...(w.items.length > 0 ? [{ key: 'study', label: 'Study guide', caption: 'Study', icon: <Icon n="book" s={22} />, onClick: () => setGuide(true) }] : []),
+        ...(!w.starter && !pick && w.items.length > 1 ? [{ key: 'select', label: 'Select passages to remove', caption: 'Select', icon: <Icon n="list-checks" s={22} />, pressed: false, onClick: () => setPick(new Set()) }] : []),
+        ...(w.starter ? [{ key: 'save', label: 'Save as my well', caption: 'Save', icon: <Icon n="mark" s={22} />, onClick: async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } } }] : []),
+      ] as ActionIcon[]} />
       {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={() => { if (confirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
       {!w.starter && w.items.length === 0 && <div className="well-empty wells-rise-in" role="region" aria-label="Empty well"><WellIllustration /><h2>This well is quiet.</h2><p className="mut">Give it a first passage to return to. You can add one from Scripture search or choose a passage now.</p><button className="btn primary" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
-      {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap “Save as my well” to make your own copy, where you can add, remove and reorder passages.</p>}
+      {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap the Save icon to make your own copy, where you can add, remove and reorder passages.</p>}
       <div style={{ marginTop: 16 }}>{w.items.map((it, i) => { const r = parseRefKey(it.key); return (
         <div key={it.key} data-well-item={it.id} className="item" style={{ alignItems: 'flex-start', outline: pick && it.id && pick.has(it.id) ? '2px solid var(--acc)' : dragging === it.id ? '2px dashed var(--acc)' : 'none', opacity: dragging === it.id ? 0.65 : 1 }}>
           {pick && it.id && <input type="checkbox" aria-label={`Select ${r ? formatReference(r) : it.key}`} checked={pick.has(it.id)} onChange={() => setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; })} style={{ width: 22, height: 22, marginTop: 2 }} />}
@@ -225,7 +231,7 @@ function GuideSheet({ well, onClose }: { well: WellView; onClose: () => void }) 
             </div>
           ))}
           {out.closing.length > 0 && <div className="sec"><div className="b">To close</div><ul className="guide-q">{out.closing.map((q) => <li key={q}>{q}</li>)}</ul></div>}
-          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => void copy()}>Copy as text</button><button className="btn" onClick={() => void share()}>Share</button><button className="btn" onClick={() => setOut(null)}>Change</button></div>
+          <ActionIconRow label="Study guide actions" actions={[{ key: 'copy', label: 'Copy as text', caption: 'Copy', primary: true, icon: <Icon n="copy" s={22} />, onClick: () => void copy() }, { key: 'share', label: 'Share', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => void share() }, { key: 'change', label: 'Change passages', caption: 'Change', icon: <Icon n="refresh" s={22} />, onClick: () => setOut(null) }]} />
           <DraftBox refs={out.sections.flatMap((s) => s.refs)} title={well.name} texts={texts} translation={tr.abbreviation} />
           <p className="sm mut" style={{ marginTop: 8 }}>{out.source === 'ai' ? 'Questions were suggested by AI. ' : ''}The Scripture text is not AI-written. {tr.notice}</p>
         </>
@@ -271,7 +277,7 @@ function DraftBox({ refs, title, texts, translation }: { refs: string[]; title: 
             </div>
           ))}
           {draft.closing && <p style={{ marginTop: 12 }}>{draft.closing}</p>}
-          <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => void copy()}>Copy draft</button><button className="btn" onClick={() => void share()}>Share</button><button className="btn" onClick={() => setDraft(null)}>Write another</button></div>
+          <ActionIconRow label="Draft actions" actions={[{ key: 'copy', label: 'Copy draft', caption: 'Copy', primary: true, icon: <Icon n="copy" s={22} />, onClick: () => void copy() }, { key: 'share', label: 'Share', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => void share() }, { key: 'another', label: 'Write another draft', caption: 'Rewrite', icon: <Icon n="refresh" s={22} />, onClick: () => setDraft(null) }]} />
           <p className="sm mut" style={{ marginTop: 8 }}>The Scripture text above is not AI-written. The rest of this draft is.</p>
         </>
       )}

@@ -242,3 +242,4 @@ body { font-size: var(--text-body); }
  .auth-screen--tapestry .auth-story-title { font-size:clamp(1.65rem,7vw,2rem); }
  .auth-screen--tapestry .auth-card-v2 { padding:20px 14px 16px; }
 }
+

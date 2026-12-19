@@ -7,6 +7,7 @@ import '@fontsource-variable/literata/index.css';
 import '../../../packages/ui/src/settings-primitives.css';
 import './styles.css';
 import './modern.css';
+import '@wells/ui/src/action-icon-row.css';
 
 import { registerSW } from 'virtual:pwa-register';
 import { ErrorBoundary } from '@wells/ui';

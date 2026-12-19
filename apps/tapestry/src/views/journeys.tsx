@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { journeyProgress, availableDays, enrolmentFor, latestFor, nextDay, parseRefKey, formatReference, versionStatus, daysBetween, type Enrolment, type JourneyDay, type JourneyDefinition } from '@wells/scripture';
-import { Sheet } from '@wells/ui';
+import { Sheet, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { loadPassage, type Passage } from '../data';
 import { useTranslation } from '../tr';
 import { player } from '../audio';
@@ -126,11 +126,11 @@ export function JourneyDayView({ id, day }: { id: string; day: number }) {
       ))}
       {missing && <p className="mut" style={{ marginTop: 12 }} role="status">Some passages are not on this device yet. Connect to the internet once and they will be saved for offline use.</p>}
       <p className="sm mut" style={{ marginTop: 8 }}>{tr.name}</p>
-      <div className="row" style={{ marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
-        <button className="btn primary" disabled={!have.length} onClick={listen}><PlayGlyph />Listen</button>
-        <button className="btn" onClick={() => nav.save(d.passageRefs)}><Icon n="plus" s={20} />Save to a well</button>
-        {d.memorizationRef && <button className="btn" onClick={() => nav.go({ t: 'memorize', key: d.memorizationRef! })}>Memorize a verse</button>}
-      </div>
+      <div><button className="btn primary big" disabled={!have.length} onClick={listen}><PlayGlyph />Listen</button></div>
+      <ActionIconRow label="Journey day actions" actions={[
+        { key: 'save', label: 'Save to a well', caption: 'Save', icon: <Icon n="plus" s={22} />, onClick: () => nav.save(d.passageRefs) },
+        ...(d.memorizationRef ? [{ key: 'memorize', label: 'Memorize a verse', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: d.memorizationRef! }) }] : []),
+      ] as ActionIcon[]} />
       <div className="sec"><div className="b">To think about</div>{d.reflectionPrompts.map((x) => <p key={x} className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{x}</p>)}<PromptNote /></div>
       {d.prayerPrompt && <div className="sec"><div className="b">A way to pray</div><p className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{d.prayerPrompt}</p></div>}
       {e && (done
