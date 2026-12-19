@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sharedTransitionName, Select } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, BookOpen, Bookmark, ExternalLink, Highlighter, List, MoreVertical, Play, Search, SlidersHorizontal, Sparkles, StickyNote, Volume2, X } from 'lucide-react';
@@ -18,6 +18,7 @@ import { reprocess } from '../pipeline';
 import { CleanupPanel } from '../components/CleanupPanel';
 import { AiPanel } from '../components/AiPanel';
 import { registerDocument } from '../serverVoice';
+import { shouldChasePlayback, shouldRebaselineOpening } from '../readerOpening';
 
 interface Explanation { kind: 'table' | 'figure'; explanation: string; keyPoints: string[]; note?: string }
 type ResearchSourceRecord = { source_id: string; title: string; url: string; published_date?: string | null; author?: string | null; publisher?: string; source_type?: string; evidence_quality?: string; excerpt?: string; rationale?: string; independent?: boolean; duplicate_of?: string | null };
@@ -56,7 +57,9 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const focused = useRef(false);
-  const followArmed = useRef(false);
+  const openingIndex = useRef<number | null>(null);
+  const openingAt = useRef<number | null>(null);
+  const landedFor = useRef<string | null>(null);
   const user = useUser();
   const caps = useCapabilities(!!user);
   const canExplain = useHasFeature('table_figure_explain');
@@ -73,7 +76,22 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
   }, [doc?.id, doc?.updatedAt, utterances, style.pause, narr]);
   // A well's voice style sets the pace for documents opened from it.
   useEffect(() => { player.setRate(style.rate); }, [style.rate, docId]);
-  useEffect(() => { focused.current = false; followArmed.current = false; if (!focusBlockId) window.scrollTo(0, 0); }, [docId, focusBlockId]);
+  useEffect(() => { focused.current = false; openingIndex.current = null; openingAt.current = null; landedFor.current = null; }, [docId, focusBlockId]);
+  // Land on the title once the document has actually rendered. Scrolling on
+  // mount alone was not enough: the document loads asynchronously, and by
+  // the time its blocks replaced the loading placeholder the browser had
+  // restored/anchored the previous scroll position at the Introduction.
+  // The rAF repeat defeats view-transition/scroll-anchoring adjustments.
+  useLayoutEffect(() => {
+    if (!doc || focusBlockId) return;
+    const key = `${docId}:top`;
+    if (landedFor.current === key) return;
+    landedFor.current = key;
+    window.scrollTo(0, 0);
+    const raf = requestAnimationFrame(() => { if (landedFor.current === key) window.scrollTo(0, 0); });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id, docId, focusBlockId]);
 
   const mine = ps.documentId === docId;
   const playing = mine && ps.status === 'playing';
@@ -107,14 +125,20 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
     document.querySelector(`[data-b="${focusBlockId}"]`)?.scrollIntoView({ block: 'center' });
   }, [focusBlockId, byBlock, mine]);
 
-  // Follow playback. The first position after opening is not chased: reading
-  // starts at the title/top, then follow-along takes over as narration moves.
+  // Follow playback. The opening position is not chased: reading starts at
+  // the title/top, then follow-along takes over once narration has moved a
+  // few utterances past where it was when the article opened (a restored
+  // position at the Introduction must not scroll the title away).
   useEffect(() => {
     if (!follow || !playing) return;
-    if (!followArmed.current) { followArmed.current = true; return; }
+    if (doc?.researchProjectId) {
+      if (openingIndex.current === null) { openingIndex.current = ps.index; openingAt.current = Date.now(); return; }
+      if (!shouldChasePlayback(openingIndex.current, ps.index)) return;
+      if (shouldRebaselineOpening(openingAt.current, Date.now())) { openingIndex.current = ps.index; return; }
+    }
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.querySelector(`[data-u="${ps.index}"]`)?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-  }, [ps.index, follow, playing]);
+  }, [ps.index, follow, playing, doc?.researchProjectId]);
 
   useEffect(() => {
     if (!byMeaning || query.trim().length < 3) { setMeaningHits([]); setMeaningError(null); return; }
@@ -296,7 +320,7 @@ export function Reader({ docId, focusBlockId, onBack, onOpenPlayer }: { docId: s
       )}
 
       <div className={`reading-body reading${mine ? ' following' : ''}`} style={type.style}>
-        {doc.researchProjectId && <div className="reader-doc-title" aria-hidden="true">{doc.title}</div>}
+        {doc.researchProjectId && <h2 className="reader-doc-title">{doc.title}</h2>}
         {doc.parsed.blocks.map((b) => {
           const us = byBlock.get(b.id);
           const skipped = !us;
