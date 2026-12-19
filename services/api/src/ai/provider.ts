@@ -68,10 +68,17 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
         body: JSON.stringify({ model: m.model, ...reasoning, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
         signal: AbortSignal.timeout(m.timeoutMs),
       });
-      if (!res.ok) throw new ProviderError(`${m.label} returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
-      const content = data.choices?.[0]?.message?.content;
+      if (!res.ok) {
+        // Capture a safe, truncated upstream error body: a bare "returned 413"
+        // cannot distinguish payload-too-large from rate-limit/context errors.
+        const detail = (await res.text().catch(() => '')).replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]').replace(/\s+/g, ' ').trim().slice(0, 300);
+        throw new ProviderError(`${m.label} returned ${res.status}${detail ? `: ${detail}` : ''}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
+      }
+      const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
+      const choice = data.choices?.[0];
+      const content = choice?.message?.content;
       const output = typeof content === 'string' ? content : Array.isArray(content) ? content.map((x) => x.text ?? '').join('') : '';
+      if (!output.trim()) console.log(JSON.stringify({ event: 'ai_empty_answer', provider: m.id, model: m.model, finishReason: choice?.finish_reason ?? null, hasReasoning: !!(choice?.message?.reasoning || choice?.message?.reasoning_content), maxTokens }));
       const usage = providerUsage.get(m.id); if (usage) { const inputTokens = Math.ceil((system.length + user.length) / 4); const outputTokens = Math.ceil(output.length / 4); const price = costPerMillion[m.id] ?? { input: 0, output: 0 }; usage.inputTokens += inputTokens; usage.outputTokens += outputTokens; usage.estimatedUsd += (inputTokens * price.input + outputTokens * price.output) / 1_000_000; }
       return output;
       });

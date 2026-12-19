@@ -104,3 +104,8 @@ test('Groq GPT-OSS requests cap reasoning effort', async () => {
   assert.equal(sent.body?.reasoning_effort, 'low');
   assert.equal(sent.body?.max_completion_tokens, 800);
 });
+
+test('upstream error body is captured truncated in provider error', async () => {
+  const member = openAiMember({ id: 'groq', label: 'Groq', base: 'https://api.groq.com/openai/v1', key: 'secret', model: 'openai/gpt-oss-120b', timeoutMs: 1000 }, async () => new Response(JSON.stringify({ error: { message: 'Request too large for model: tokens per minute limit exceeded' } }), { status: 413 }));
+  await assert.rejects(member.complete('s', 'u'), /Groq returned 413: .*tokens per minute/);
+});
