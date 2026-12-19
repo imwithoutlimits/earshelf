@@ -6,6 +6,7 @@ import { dataApiGet as apiGet, dataApiPost as apiPost, dataApiPut as apiPut, dat
 import type { AppSession } from '@wells/auth';
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { canonicalSyncTable as canon, coalesceOutbox, makeStatusStore, mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
+import { normalizeDocumentFileKey } from './documentSyncPath';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PRODUCT = 'earshelf';
@@ -227,7 +228,7 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
     const wasSuppressed = suppress;
     suppress = false;
     let blob: Blob;
-    try { blob = await apiDownload(`/v1/files/download?key=${encodeURIComponent(r.content_path)}`); }
+    try { blob = await apiDownload(`/v1/files/download?key=${encodeURIComponent(normalizeDocumentFileKey(r.content_path, uid, r.id))}`); }
     finally { suppress = wasSuppressed; }
     const content = JSON.parse(await blob.text()) as { parsed: DocRecord['parsed']; pages: string[]; cleanup: DocRecord['cleanup']; report: DocRecord['report']; researchProjectId?: string; researchRevision?: number };
     const doc: DocRecord = {
@@ -243,7 +244,7 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
     if (!originalBlob && r.original_path) {
       const previousSuppress = suppress;
       suppress = false;
-      try { originalBlob = await apiDownload(`/v1/files/download?key=${encodeURIComponent(r.original_path)}`); }
+      try { originalBlob = await apiDownload(`/v1/files/download?key=${encodeURIComponent(normalizeDocumentFileKey(r.original_path, uid, r.id))}`); }
       catch { /* original is optional; parsed content remains available */ }
       finally { suppress = previousSuppress; }
     }
@@ -309,9 +310,16 @@ export async function pull() {
 let timer: ReturnType<typeof setInterval> | null = null;
 let tick = 0;
 let activeSync: Promise<void> | null = null;
+let activeSyncFullPull = false;
 let syncGeneration = 0;
 export function syncNow(fullPull = true): Promise<void> {
-  if (activeSync) return activeSync;
+  if (activeSync) {
+    // A caller that needs a pull must not be handed an earlier push-only (or
+    // pre-existing) run and then conclude a just-created server document is
+    // missing locally. Chain a fresh full sync after the in-flight one.
+    if (!fullPull || activeSyncFullPull) return activeSync;
+    return activeSync.then(() => syncNow(true));
+  }
   if (!uid) return Promise.resolve();
   if (!navigator.onLine) { setStatus({ ...statusStore.get(), state: 'offline' }); return Promise.resolve(); }
   const generation = syncGeneration;
@@ -331,10 +339,11 @@ export function syncNow(fullPull = true): Promise<void> {
       }
       reportError(error instanceof Error ? error : new Error(message), 'sync');
     } finally {
-      if (activeSync === run) activeSync = null;
+      if (activeSync === run) { activeSync = null; activeSyncFullPull = false; }
     }
   })();
   activeSync = run;
+  activeSyncFullPull = fullPull;
   return run;
 }
 
@@ -349,6 +358,29 @@ async function enqueueEverything() {
   await add('review_cards', (await db.cards.filter(row => !row.docId || (!row.docId.startsWith('sample-') && !samples.has(row.docId))).primaryKeys()) as string[]);
   await add('document_pronunciations', (await db.pron.toCollection().primaryKeys()) as string[]);
   await add('user_preferences', ['prefs']);
+}
+
+/** Download one account document to this device on demand (reader/listen entry points). */
+export async function ensureDocumentLocal(id: string): Promise<DocRecord | undefined> {
+  const existing = await db.docs.get(id);
+  if (existing || !uid) return existing;
+  if (activeSync) await activeSync;
+  const downloaded = await db.docs.get(id);
+  if (downloaded) return downloaded;
+  const pendingRows = (await db.outbox.toArray()).filter((row) => canon(row.table) === 'documents' && row.recordId === id);
+  if (pendingRows.some((row) => row.op === 'delete')) return undefined;
+  const rows = (await pullTable('documents')).filter((row) => row.id === id);
+  if (rows.length) {
+    const pending = new Set((await db.outbox.toArray()).map((row) => `${canon(row.table)}:${row.recordId}`));
+    pending.delete(`documents:${id}`);
+    const wasSuppressed = suppress;
+    suppress = true;
+    try { await applyDocuments(rows, pending); } finally { suppress = wasSuppressed; }
+  }
+  const local = await db.docs.get(id);
+  if (local) return local;
+  await syncNow(true);
+  return db.docs.get(id);
 }
 
 export async function startSync(session: Exclude<AppSession, null>) {

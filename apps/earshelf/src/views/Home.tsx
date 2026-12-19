@@ -216,12 +216,12 @@ function Hero({ item, starting, onResume, onRead }: { item: LibItem; starting: b
         <FitText as="h2" className="hero-title" text={doc.title} max={26} min={14} lines={3} />
         <span className="segs" aria-hidden>{Array.from({ length: segments }, (_, i) => { const fill = Math.min(1, Math.max(0, f * segments - i)); return <span key={i}><span style={{ width: `${fill * 100}%` }} /></span>; })}</span>
         <p className="hero-meta between"><span>{leftWords(left)} left</span>{doc.author && <span>{doc.author}</span>}</p>
-        <span className="hero-actions">
+      </div>
+      <span className="hero-actions">
           {/* prime() must run inside the tap itself: browsers only allow sound and speech to start from a real tap. */}
           <button className="resume-pill" disabled={starting || loading} onClick={() => { if (active && (playback.status === 'playing' || playback.status === 'paused')) player.toggle(); else { player.prime(); onResume(); } }}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {starting || loading ? 'Starting…' : playing ? 'Pause' : 'Resume'}</button>
           <button className="hero-read-btn" onClick={(e) => { const title = e.currentTarget.closest('.hero')?.querySelector('.hero-title') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('document-title', doc.id); onRead(); }}><BookOpen size={17} /> Read</button>
-        </span>
-      </div>
+      </span>
     </section>
   );
 }

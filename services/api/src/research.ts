@@ -129,9 +129,10 @@ export async function ensureResearchLibraryDocument(userId: string, projectId: s
     const report = analyze(pages);
     const safeTitle = article.title.replace(/[^a-z0-9 -]/gi, '').trim().replace(/\s+/g, '-').slice(0, 72) || 'Research-article';
     const sourceName = `${safeTitle}.md`;
-    const contentPath = `${userId}/${documentId}/content.json`;
+    const storagePath = `${userId}/${documentId}/content.json`;
+    const contentPath = `originals/${storagePath}`;
     // The project/revision remains the source of truth; the linked library document is refreshed in place.
-    await storageUpload('originals', contentPath, JSON.stringify({ parsed, pages, cleanup, report, researchProjectId: projectId, researchRevision: version }), 'application/json');
+    await storageUpload('originals', storagePath, JSON.stringify({ parsed, pages, cleanup, report, researchProjectId: projectId, researchRevision: version }), 'application/json');
     const documentPayload = { id: documentId, user_id: userId, title: article.title, author: null, source_type: 'md', language: null, word_count: parsed.wordCount, page_count: null, duration_min: estimateMinutes(parsed.wordCount), status: 'ready', reading_mode: 'clean', tags: [...new Set([...(existingDocument?.tags ?? []), 'research'])], content_path: contentPath, cleanup, report, deleted_at: null, updated_at: new Date().toISOString(), source_name: sourceName };
     if (existingDocument) await rest(`documents?id=eq.${documentId}&user_id=eq.${userId}`, { method: 'PATCH', body: documentPayload, prefer: 'return=minimal' });
     else await rest('documents', { method: 'POST', body: { ...documentPayload, last_played_at: null, created_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });

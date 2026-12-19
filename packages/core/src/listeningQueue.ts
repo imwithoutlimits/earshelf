@@ -106,6 +106,15 @@ export function advanceQueue(q: ListeningQueue, now: number, how: 'completed' | 
   return { queue: touch(q, now, items, next.id), next: { ...next, status: 'playing' } };
 }
 
+/**
+ * Should finishing `docId` advance the queue? Only when it is the queue's
+ * current item. Research Listen plays in place without touching the queue,
+ * so a research article finishing (or being paused/resumed) must never
+ * complete, skip, or reorder the queue's current item; returning to the
+ * queue afterwards resumes that same item via startQueue.
+ */
+export const shouldAdvanceQueueOnFinish = (q: ListeningQueue, docId: string): boolean => currentItem(q)?.docId === docId;
+
 export function markUnavailable(q: ListeningQueue, itemId: string, note: string, now: number): ListeningQueue {
   const items = q.items.map((i) => (i.id === itemId ? { ...i, status: 'unavailable' as const, note } : i));
   return touch(q, now, items, q.currentId === itemId ? null : q.currentId);
