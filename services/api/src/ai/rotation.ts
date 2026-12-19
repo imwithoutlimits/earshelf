@@ -7,7 +7,8 @@
  * - A provider that answers 429 (slow down) or fails is rested for a while and skipped. If everyone is resting, the one that
  *   comes back soonest is tried anyway, so a request is never refused only because of the rest timers.
  */
-export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean }): Promise<string> }
+export interface Completion { (system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string }): Promise<string> }
+export interface ProviderAttempt { provider: string; model: string; stage: string; outcome: 'ok' | 'error' | 'invalid' | 'timeout'; status: number; latencyMs: number; restMs: number; error?: string }
 export interface PoolMember { id: string; label: string; model: string; complete: Completion }
 export interface PoolProvider { id: string; model: string; complete: Completion; stats(): PoolStat[]; lastProvider?: string; lastModel?: string }
 export interface PoolStat { id: string; label: string; model: string; ok: number; failed: number; restingMs: number; lastError: string; avgLatencyMs?: number; lastLatencyMs?: number; inputTokens?: number; outputTokens?: number; estimatedUsd?: number; requestsToday?: number }
@@ -35,7 +36,11 @@ export function parseRetryAfter(h: string | null | undefined, now = Date.now()):
   return Number.isFinite(t) ? Math.max(0, t - now) : 0;
 }
 
-export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 'failover'; now?: () => number } = {}): PoolProvider {
+export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 'failover'; now?: () => number; onAttempt?: (a: ProviderAttempt) => void; onExhausted?: (stage: string, attempts: ProviderAttempt[]) => void } = {}): PoolProvider {
+  // Structured per-attempt logging (no prompt/content): without this, a failed
+  // research job only surfaces the last provider's error and the rest of the
+  // failover chain is invisible in production logs.
+  const logAttempt = o.onAttempt ?? ((a: ProviderAttempt) => console.log(JSON.stringify({ event: 'ai_provider_attempt', ...a })));
   const now = o.now ?? Date.now;
   const mode = o.mode ?? 'round-robin';
   const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
@@ -51,26 +56,41 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
     // Everyone is resting: try the one that is back soonest rather than refusing.
     const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => state[a].until - state[b].until)[0]];
     let last: unknown = null;
+    const attempts: ProviderAttempt[] = [];
     for (const i of tryOrder) {
       const started = now();
+      let invalid = false;
       try {
         const memberOpts = opts ? { maxTokens: opts.maxTokens } : undefined;
         let out = await members[i].complete(system, user, memberOpts);
-        if (!out || !out.trim()) throw new ProviderError(`${members[i].label} sent an empty answer.`, 502);
+        if (!out || !out.trim()) { invalid = true; throw new ProviderError(`${members[i].label} sent an empty answer.`, 502); }
         if (opts?.validate && !opts.validate(out)) {
           // A malformed structured response is a provider failure: move to the next model
           // instead of spending another long request asking the same model to repair itself.
+          invalid = true;
           throw new ProviderError(`${members[i].label} returned an invalid response format.`, 502);
         }
         lastProvider = members[i].id; lastModel = members[i].model;
         state[i].ok++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++;
+        logAttempt({ provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', outcome: 'ok', status: 200, latencyMs: state[i].lastLatencyMs, restMs: 0 });
         return out;
       } catch (e) {
         last = e;
         state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 160) : 'failed';
         const rest = restFor(e);
         if (rest > 0) state[i].until = now() + rest;
+        const name = (e as { name?: string } | null)?.name;
+        const attempt: ProviderAttempt = { provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', outcome: invalid ? 'invalid' : (name === 'TimeoutError' || name === 'AbortError') ? 'timeout' : 'error', status: e instanceof ProviderError ? e.status : 0, latencyMs: state[i].lastLatencyMs, restMs: rest, error: state[i].lastError };
+        attempts.push(attempt);
+        logAttempt(attempt);
       }
+    }
+    (o.onExhausted ?? ((stage, list) => console.log(JSON.stringify({ event: 'ai_pool_exhausted', stage, attempts: list }))))(opts?.stage ?? 'unknown', attempts);
+    if (attempts.length > 1 && last instanceof Error) {
+      // Aggregate: keep the last error first (UI/retry classification key off it)
+      // but name every provider tried, so job errors self-diagnose.
+      const summary = attempts.map((a) => `${a.provider} ${a.outcome}${a.status ? ` ${a.status}` : ''} ${a.latencyMs}ms`).join('; ');
+      throw new ProviderError(`${last.message} (all providers failed: ${summary})`, last instanceof ProviderError ? last.status : 504);
     }
     throw last instanceof Error ? last : new Error('The AI providers did not answer.');
   };

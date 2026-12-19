@@ -143,19 +143,20 @@ async function processResearchJob(job: ResearchJobRow) {
   const project = one(await rest<ResearchProjectRow[]>(`research_projects?id=eq.${job.project_id}&user_id=eq.${job.user_id}&select=*`));
   if (!project) throw new Error('Research project was not found.');
   const ai = getAiProvider({ allowGemini: job.allow_gemini, task: 'research' });
+  const criticalAi = getAiProvider({ allowGemini: job.allow_gemini, task: 'research', poolVariant: 'critical' }) ?? undefined;
   if (!ai) throw new Error('AI features are not switched on for this server. Configure at least one of GROQ_API_KEY, GOOGLE_AI_API_KEY, CLOUDFLARE_AI_TOKEN, or OPENROUTER_API_KEY.');
   const modeMatch = /\[research-mode:(draft|strict)\]/i.exec(project.instructions ?? '');
   const mode = (modeMatch?.[1]?.toLowerCase() === 'draft' || project.depth === 'quick') ? 'draft' as const : 'strict' as const;
   const cleanInstructions = (project.instructions ?? '').replace(/\[research-mode:(?:draft|strict)\]\s*/ig, '').trim();
   const article = await buildResearchArticle(ai, project.prompt, undefined, {
     depth: project.depth, mode, brief: project.brief ?? undefined,
-    context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: cleanInstructions, previousResearch: cleanInstructions.includes('Research update requested') ? project.article?.markdown : undefined }, evaluateSources: true, strictVerification: mode === 'strict',
+    criticalAi, context: { scope: project.scope, audience: project.audience, freshness: project.freshness, instructions: cleanInstructions, previousResearch: cleanInstructions.includes('Research update requested') ? project.article?.markdown : undefined }, evaluateSources: true, strictVerification: mode === 'strict',
     onBrief: async (brief) => { await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { brief, title: brief.workingTitle }, prefer: 'return=minimal' }); },
     onStage: (stage, progress) => setStage(job, stage, progress),
   });
   const { sourceEvidence = [], ...storedArticle } = article;
   const revisionId = randomUUID(); const version = project.active_revision + 1;
-  await rest('research_revisions', { method: 'POST', body: { id: revisionId, project_id: project.id, user_id: job.user_id, product: 'earshelf', version, article: storedArticle, brief: article.brief, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v2', search_queries: article.brief.searchQueries, created_at: new Date().toISOString() }, prefer: 'return=minimal' });
+  await rest('research_revisions', { method: 'POST', body: { id: revisionId, project_id: project.id, user_id: job.user_id, product: 'earshelf', version, article: storedArticle, brief: article.brief, provider: criticalAi?.lastProvider ?? ai.lastProvider ?? ai.id, model: criticalAi?.lastModel ?? ai.lastModel ?? ai.model, prompt_version: 'research-v2', search_queries: article.brief.searchQueries, created_at: new Date().toISOString() }, prefer: 'return=minimal' });
   const sourceRows = article.sources.map((source) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', source_id: source.id, title: source.title, url: source.url, published_date: source.publishedDate, author: source.author, publisher: source.publisher, source_type: source.sourceType, evidence_quality: source.quality, relevance: source.relevance, rationale: source.rationale, excerpt: source.excerpt, content: sourceEvidence.find((item) => item.id === source.id)?.content ?? '', independent: source.independent, duplicate_of: source.duplicateOf, canonical_url: source.url, domain: safeDomain(source.url), publication_date_valid: !!source.publishedDate && !Number.isNaN(Date.parse(source.publishedDate)), authority_signals: { sourceType: source.sourceType, evidenceQuality: source.quality, independent: source.independent } }));
   if (sourceRows.length) await rest('research_sources', { method: 'POST', body: sourceRows, prefer: 'return=minimal' });
   const claimRows = article.claims.map((claim) => ({ id: randomUUID(), project_id: project.id, revision_id: revisionId, user_id: job.user_id, product: 'earshelf', claim_text: claim.text, source_ids: claim.sourceIds, verification_status: claim.verificationStatus, verification_note: claim.verificationNote ?? null, supporting_evidence: claim.supportingEvidence ?? [] }));
@@ -166,11 +167,11 @@ async function processResearchJob(job: ResearchJobRow) {
   await rest(`research_projects?id=eq.${project.id}`, { method: 'PATCH', body: { title: article.title, brief: article.brief, status: 'running', stage: 'delivering', progress: 96, article: storedArticle, active_revision: version, updated_at: now, error: null }, prefer: 'return=minimal' });
 
   const documentId = await ensureResearchLibraryDocument(job.user_id, project.id, storedArticle, version);
-  const completed = await rest<boolean | number>('rpc/complete_research_job', { method: 'POST', body: { p_job_id: job.id, p_project_id: project.id, p_worker_id: workerId, p_document_id: documentId, p_completed_at: now, p_provider: ai.lastProvider ?? ai.id, p_model: ai.lastModel ?? ai.model }, prefer: 'return=representation' });
+  const completed = await rest<boolean | number>('rpc/complete_research_job', { method: 'POST', body: { p_job_id: job.id, p_project_id: project.id, p_worker_id: workerId, p_document_id: documentId, p_completed_at: now, p_provider: criticalAi?.lastProvider ?? ai.lastProvider ?? ai.id, p_model: criticalAi?.lastModel ?? ai.lastModel ?? ai.model }, prefer: 'return=representation' });
   // Tolerate both boolean true (current bridge/PG) and legacy rows-changed 1.
   if (completed !== true && completed !== 1) { logResearch('research_complete_not_confirmed', { jobId: job.id, projectId: project.id, completed: String(completed) }); throw new Error('RESEARCH_LEASE_LOST'); }
-  logResearch('research_completed', { jobId: job.id, projectId: project.id, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, revision: version });
-  void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: job.user_id, product: 'earshelf', kind: 'research-article', provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: 'research-v2', input_ref: { projectId: project.id, prompt: project.prompt }, output: { title: article.title, sourceCount: article.sources.length, revision: version } } }).catch(() => {});
+  logResearch('research_completed', { jobId: job.id, projectId: project.id, provider: criticalAi?.lastProvider ?? ai.lastProvider ?? ai.id, model: criticalAi?.lastModel ?? ai.lastModel ?? ai.model, revision: version });
+  void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: job.user_id, product: 'earshelf', kind: 'research-article', provider: criticalAi?.lastProvider ?? ai.lastProvider ?? ai.id, model: criticalAi?.lastModel ?? ai.lastModel ?? ai.model, prompt_version: 'research-v2', input_ref: { projectId: project.id, prompt: project.prompt }, output: { title: article.title, sourceCount: article.sources.length, revision: version } } }).catch(() => {});
 }
 
 async function pollResearchQueue() {

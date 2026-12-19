@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, openAiMember } from './provider.ts';
+import { getAiProvider, isLocalAiBase, isMismatchedLegacyConfig, isResearchEligibleMember, openAiMember, researchExclusionReason, researchPoolInfo } from './provider.ts';
 
 test('Groq GPT-OSS requests use max_completion_tokens and return content', async () => {
   const sent: { body?: Record<string, unknown> } = {};
@@ -40,4 +40,26 @@ test('research eligibility excludes free router and local models', () => {
   assert.equal(isResearchEligibleMember({ id: 'ollama', model: 'qwen2.5:3b' }), false);
   assert.equal(isResearchEligibleMember({ id: 'groq', model: 'openai/gpt-oss-120b' }), true);
   assert.equal(isResearchEligibleMember({ id: 'gemini', model: 'gemini-3.8-flash' }), true);
+});
+
+test('research exclusion reasons explain free router and local models', () => {
+  assert.match(researchExclusionReason({ id: 'openrouter', model: 'openrouter/free' }) ?? '', /OPENROUTER_MODEL/);
+  assert.match(researchExclusionReason({ id: 'ollama', model: 'qwen2.5:3b' }) ?? '', /local/);
+  assert.equal(researchExclusionReason({ id: 'openrouter', model: 'z-ai/glm-5.3-flash' }), null);
+  assert.equal(researchExclusionReason({ id: 'groq', model: 'openai/gpt-oss-120b' }), null);
+});
+
+test('research pool info reports members in rank order and exclusions (no Gemini without consent)', () => {
+  const info = researchPoolInfo(false);
+  assert.ok(!info.members.some((m) => m.id === 'gemini'));
+  const order = ['gemini', 'groq', 'cloudflare', 'openrouter'];
+  const idx = info.members.map((m) => order.indexOf(m.id)).filter((i) => i >= 0);
+  assert.deepEqual(idx, [...idx].sort((a, b) => a - b));
+  for (const e of info.excluded) assert.ok(e.reason.length > 0);
+});
+
+test('critical pool variant is a separate rotation from standard', () => {
+  const a = getAiProvider({ allowGemini: false, task: 'research' });
+  const b = getAiProvider({ allowGemini: false, task: 'research', poolVariant: 'critical' });
+  if (a && b) assert.notEqual(a.complete, b.complete);
 });
