@@ -30,3 +30,7 @@
 .research-home-group+.research-home-group{margin-top:18px}.research-home-projects{margin:16px 0 22px}.research-home-projects .research-section-heading{margin-bottom:9px}.research-home-caption{font-size:.74rem;color:var(--ink-3)}
 
 .research-article-toolbar .action-icon-row { margin-top: 0; flex: 2 1 260px; }
+
+.research-hero-actions{flex-wrap:wrap;margin-top:18px}
+.research-hero-actions .action-icon-row{margin-top:0}
+@media(max-width:640px){.research-hero-actions .resume-pill,.research-hero-actions .hero-read-btn{flex:1 1 auto;justify-content:center}}

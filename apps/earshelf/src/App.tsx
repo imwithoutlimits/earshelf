@@ -176,6 +176,9 @@ export default function App() {
 
   const open = (docId: string, blockId?: string) => withViewTransition(() => setReader({ docId, blockId }));
   const startListening = (docId: string) => { setReader(null); setStarting(docId); setFullPlayer(true); };
+  // Research Listen: play in place/background. The queue is left exactly as it
+  // is (no queue-choice sheet, no queue mutation) and the article stays open.
+  const startListeningInPlace = (docId: string) => { setStarting(docId); setFullPlayer(false); };
   // The listening queue starts books through here, and a finished book hands over to the next one without popping the player open.
   const queue = useQueue(); const notice = useQueueNotice();
   const [choice, setChoice] = useState<string | null>(null);
@@ -381,7 +384,7 @@ export default function App() {
         <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
         <Suspense fallback={<div className="view-loading" role="status"><span className="view-loading-mark" aria-hidden="true" />Loading your library…</div>}>
-        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); open(id); }} onListenDocument={(id) => { setResearchWorkspace(null); setView(researchReturnView); requestStart(id); }} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
+        {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => open(id)} onListenDocument={(id) => startListeningInPlace(id)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (
           <>
             {view === 'home' && <Home onOpen={(d) => open(d)} onResume={requestStart} startingId={starting} onImport={(mode = 'file') => { setImportMode(mode); setImporting(true); }} onReview={() => setReviewing(true)} welcomeKind={welcomeKind} welcomeVisible={welcomeVisible} onResearch={openResearch} />}
             {view === 'wells' && <Wells onOpen={open} onResearch={openResearch} />}
@@ -394,7 +397,7 @@ export default function App() {
 
       <SoundscapeHost />
       {voiceOpen && <Suspense fallback={<div className="view-loading" role="status">Preparing voice assistant…</div>}><VoiceAssistant onCommand={handleVoiceCommand} onClose={() => setVoiceOpen(false)} /></Suspense>}
-      {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; setChoice(null); startListening(d); }} />}
+      {choice && <QueueChoiceSheet docId={choice} onClose={() => setChoice(null)} onNow={() => { const d = choice; player.prime(); setChoice(null); startListening(d); }} />}
       {recap && <RecapSheet docId={recap} />}
       {notice && <p className="toast" role="status">{notice}</p>}
       {starting && <ResumeLoader key={starting} docId={starting} onDone={(ok) => { setStarting(null); if (!ok) setFullPlayer(false); }} />}

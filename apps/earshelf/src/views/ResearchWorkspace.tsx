@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, Headphones, MessageCircle, GitCompare, RefreshCw, Download, Copy, Share2, Printer, FileDown } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, Clock3, ExternalLink, FileText, ListChecks, LoaderCircle, RotateCw, Search, Sparkles, Square, X, Compass, History, MessageCircle, Pause, Play, GitCompare, RefreshCw, Download, Copy, Share2, Printer, FileDown } from 'lucide-react';
 import { apiGet, apiPost } from '../api';
-import { db } from '../db';
-import { syncNow } from '../sync';
+import { db, queueSync, type DocRecord } from '../db';
+import { ensureDocumentLocal } from '../sync';
+import { player, usePlayer } from '../hooks';
+import { analyze, cleanPages, estimateMinutes, parseStructure, DEFAULT_CLEANUP } from '@wells/core';
 import { askLibrary, type LibraryAnswer } from '../semantic';
 import type { ResearchBrief, ResearchDepth, ResearchArticle } from './researchTypes';
 import './research.css';
 import { Select, ActionIconRow, type ActionIcon } from '@wells/ui';
-import { buildResearchMarkdown, buildResearchPlainText, buildResearchPrintHtml, copyText, downloadTextFile, researchExportFilename, shareResearch } from '../researchExport';
+import { buildResearchMarkdown, buildResearchPlainText, buildResearchPrintHtml, copyText, downloadBlob, downloadResearchPdf, downloadTextFile, researchExportFilename, shareResearch } from '../researchExport';
 
 export type ResearchTab = 'web' | 'library' | 'explore' | 'projects';
 type TopicExploration = { topic: string; overview: string; questions: string[]; relatedTopics: string[]; perspectives: string[]; researchers: string[]; readingDirections: string[]; sources: Array<{ title: string; url: string; publisher: string; excerpt: string }> };
@@ -145,7 +146,8 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const [showExport, setShowExport] = useState(false);
   const [exportNote, setExportNote] = useState('');
   const [updating, setUpdating] = useState(false);
-  const savedResearchDoc = useLiveQuery(() => project?.document_id ? db.docs.get(project.document_id) : undefined, [project?.document_id]);
+  const [openingAction, setOpeningAction] = useState<'read' | 'listen' | null>(null);
+  const playback = usePlayer();
   const active = !!job && (job.status === 'queued' || job.status === 'running');
 
   const loadProjects = async () => {
@@ -211,24 +213,63 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
     void apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: project.id }).then(({ documentId }) => {
       if (live) {
         setProject((current) => current?.id === project.id ? { ...current, document_id: documentId } : current);
-        void syncNow(true);
+        void ensureDocumentLocal(documentId).catch(() => undefined);
       }
     }).catch((e) => { if (live) setSaveError(e instanceof Error ? e.message : 'Could not add this research article to your library.'); });
     return () => { live = false; };
   }, [project?.id, project?.active_revision, article?.markdown]);
-  const openArticleInReader = async () => {
+  const materialiseArticleLocally = async (documentId: string): Promise<DocRecord> => {
+    if (!project || !article) throw new Error('The research article is not ready yet.');
+    const existing = await db.docs.get(documentId);
+    const pages = [article.markdown];
+    const cleanup = existing?.cleanup ?? { ...DEFAULT_CLEANUP };
+    const parsed = parseStructure(cleanPages(pages, cleanup), { title: article.title, sourceType: 'md' });
+    const now = Date.now();
+    const local: DocRecord = {
+      id: documentId, title: article.title, sourceType: 'md', wordCount: parsed.wordCount,
+      durationMin: estimateMinutes(parsed.wordCount), readingMode: existing?.readingMode ?? 'clean',
+      cleanup, report: analyze(pages), tags: [...new Set([...(existing?.tags ?? []), 'research'])],
+      researchProjectId: project.id, researchRevision: project.active_revision, parsed,
+      createdAt: existing?.createdAt ?? now, updatedAt: now, lastPlayedAt: existing?.lastPlayedAt,
+    };
+    await db.docs.put(local);
+    const safeTitle = article.title.replace(/[^a-z0-9 -]/gi, '').trim().replace(/\s+/g, '-').slice(0, 72) || 'Research-article';
+    await db.sources.put({ docId: documentId, pages, fileName: `${safeTitle}.md`, mime: 'text/markdown', blob: new Blob([article.markdown], { type: 'text/markdown' }) });
+    await queueSync('documents', documentId);
+    return local;
+  };
+  const ensureArticleLocal = async (): Promise<DocRecord> => {
     const currentProject = project;
-    if (!currentProject) return;
-    setSaveError('');
+    if (!currentProject || !article) throw new Error('The research article is not ready yet.');
+    let documentId = currentProject.document_id ?? undefined;
     try {
       const linked = await apiPost<{ documentId: string }>('/v1/research/library-document', { projectId: currentProject.id });
-      const documentId = linked.documentId;
+      documentId = linked.documentId;
       setProject((current) => current?.id === currentProject.id ? { ...current, document_id: documentId } : current);
-      if (!savedResearchDoc) await syncNow(true);
-      const local = await db.docs.get(documentId);
-      if (!local) throw new Error('The article is saved to your account, but this device has not downloaded it yet. Check your connection and try again.');
-      onOpenDocument?.(local.id);
-    } catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not open the research article in your library.'); }
+    } catch (e) {
+      if (!documentId) throw e;
+    }
+    try {
+      const local = await ensureDocumentLocal(documentId);
+      if (local && local.researchRevision === currentProject.active_revision) return local;
+      if (local && !local.researchProjectId) return local;
+    } catch { /* The article is already on screen; rebuild the local document below. */ }
+    return materialiseArticleLocally(documentId);
+  };
+  const openArticleInReader = async () => {
+    setSaveError(''); setOpeningAction('read');
+    try { const local = await ensureArticleLocal(); onOpenDocument?.(local.id); }
+    catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not open the research article in your library.'); }
+    finally { setOpeningAction(null); }
+  };
+  const listenToArticle = async () => {
+    const activeHere = !!project?.document_id && playback.documentId === project.document_id;
+    if (activeHere && (playback.status === 'playing' || playback.status === 'paused')) { player.toggle(); return; }
+    player.prime();
+    setSaveError(''); setOpeningAction('listen');
+    try { const local = await ensureArticleLocal(); onListenDocument?.(local.id); }
+    catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not start listening to this research article.'); }
+    finally { setOpeningAction(null); }
   };
   const openProject = async (id: string) => { setError(''); setProject(null); setJob(null); setProjectId(id); setTab('web'); setShowComposer(false); };
   const ask = async () => {
@@ -270,9 +311,10 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   const printArticle = () => {
     if (!article) return;
     const html = buildResearchPrintHtml(article, exportMeta());
-    const win = window.open('', '_blank');
-    if (win) { win.document.write(html); win.document.close(); setExportNote('Print view opened — choose “Save as PDF” in the print dialog.'); }
-    else { downloadTextFile(researchExportFilename(article, 'html'), html, 'text/html'); setExportNote('Popup blocked, so a printable HTML file was downloaded instead.'); }
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const win = window.open(url, '_blank');
+    if (win) { setExportNote('Print view opened in a new tab.'); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+    else { URL.revokeObjectURL(url); downloadBlob(researchExportFilename(article, 'html'), new Blob([html], { type: 'text/html' })); setExportNote('Popup blocked, so a printable HTML file was downloaded instead.'); }
   };
   const wordCount = useMemo(() => article?.markdown.replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim().split(/\s+/).length ?? 0, [article?.markdown]);
 
@@ -281,10 +323,10 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
       <header className="page-head research-page-head"><button className="icon-btn" onClick={() => { setProjectId(null); setProject(null); setJob(null); void loadProjects(); }} aria-label="Back to research workspace"><ArrowLeft size={22} /></button><span className="research-kicker">MY RESEARCH</span><span className="research-status-chip">{project.status}</span></header>
       {article ? <>
         {active && <p className="research-note" role="status">A new research run is underway. Your previous completed revision remains available until the updated article is ready.</p>}
-        <div className="research-article-header"><span className="research-kicker">{project.depth.toUpperCase()} RESEARCH · {fmtDate(article.researchedAt)}</span><h1>{article.title}</h1><p className="research-deck">{article.summary}</p><div className="research-article-meta"><span><Clock3 size={15} /> {readMinutes(article.markdown)} min read</span><span><FileText size={15} /> {wordCount.toLocaleString()} words</span><span><BookOpen size={15} /> {article.sources.length} sources</span><span>Revision {project.active_revision}</span></div><div className="research-article-actions research-article-toolbar" role="toolbar" aria-label="Research article actions">
-          <button className="btn primary" onClick={() => void openArticleInReader()} disabled={!project.document_id && !saveError}><BookOpen size={16} /> Read</button>
+        <div className="research-article-header"><span className="research-kicker">{project.depth.toUpperCase()} RESEARCH · {fmtDate(article.researchedAt)}</span><h1>{article.title}</h1><p className="research-deck">{article.summary}</p><div className="research-article-meta"><span><Clock3 size={15} /> {readMinutes(article.markdown)} min read</span><span><FileText size={15} /> {wordCount.toLocaleString()} words</span><span><BookOpen size={15} /> {article.sources.length} sources</span><span>Revision {project.active_revision}</span></div><div className="hero-actions research-hero-actions" role="toolbar" aria-label="Research article actions">
+          {(() => { const activeHere = !!project.document_id && playback.documentId === project.document_id; const playingHere = activeHere && playback.status === 'playing'; const loadingHere = openingAction === 'listen' || (activeHere && playback.status === 'loading'); return <button className="resume-pill" onClick={() => void listenToArticle()} disabled={loadingHere || openingAction === 'read' || !onListenDocument}>{playingHere ? <Pause size={18} aria-hidden /> : <Play size={18} fill="currentColor" aria-hidden />} {loadingHere ? 'Starting…' : playingHere ? 'Pause' : activeHere && playback.status === 'paused' ? 'Resume' : 'Listen'}</button>; })()}
+          <button className="hero-read-btn" onClick={() => void openArticleInReader()} disabled={openingAction !== null}>{openingAction === 'read' ? <LoaderCircle size={17} className="research-spin" /> : <BookOpen size={17} />} {openingAction === 'read' ? 'Opening…' : 'Read'}</button>
           <ActionIconRow label="More article actions" actions={[
-            { key: 'listen', label: 'Listen', caption: 'Listen', icon: <Headphones size={22} aria-hidden />, disabled: !project.document_id || !onListenDocument, onClick: () => { if (project.document_id) onListenDocument?.(project.document_id); } },
             { key: 'history', label: 'Revision history', caption: 'History', icon: <History size={22} aria-hidden />, onClick: () => void loadRevisions() },
             ...(['failed', 'cancelled'].includes(project.status) ? [{ key: 'retry', label: 'Retry update', caption: 'Retry', icon: <RotateCw size={22} aria-hidden />, onClick: () => void retry() }] : []),
             { key: 'export', label: 'Export, download or share article', caption: 'Export', icon: <Download size={22} aria-hidden />, pressed: showExport, active: showExport, onClick: () => setShowExport((v) => !v) },
@@ -293,11 +335,12 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
         </div>
         {showExport && <div className="research-update-panel" role="group" aria-label="Export research article">
           <div className="research-composer-actions">
+            <button className="btn research-secondary" onClick={() => { downloadResearchPdf(article, exportMeta()); setExportNote('PDF downloading — formatted with headings, sources and dates. You can stay on this page.'); }}><FileDown size={16} /> PDF</button>
             <button className="btn research-secondary" onClick={() => { downloadTextFile(researchExportFilename(article, 'md'), buildResearchMarkdown(article, exportMeta()), 'text/markdown'); setExportNote('Markdown downloaded — includes brief, caveats, claim status and sources.'); }}><FileDown size={16} /> Markdown</button>
             <button className="btn research-secondary" onClick={() => { downloadTextFile(researchExportFilename(article, 'txt'), buildResearchPlainText(article, exportMeta()), 'text/plain'); setExportNote('Plain text downloaded.'); }}><FileText size={16} /> Plain text</button>
-            <button className="btn research-secondary" onClick={printArticle}><Printer size={16} /> Print / PDF</button>
+            <button className="btn research-secondary" onClick={printArticle}><Printer size={16} /> Print</button>
             <button className="btn research-secondary" onClick={() => void copyText(buildResearchMarkdown(article, exportMeta())).then((ok) => setExportNote(ok ? 'Article copied as Markdown.' : 'Copy failed — use Markdown download instead.'))}><Copy size={16} /> Copy</button>
-            <button className="btn primary" onClick={() => void shareResearch(article, exportMeta()).then((r) => setExportNote(r === 'shared' ? 'Shared.' : r === 'copied' ? 'Share unavailable here, so the article was copied instead.' : ''))}><Share2 size={16} /> Share</button>
+            <button className="btn primary" onClick={() => void shareResearch(article, exportMeta()).then((r) => setExportNote(r === 'shared' ? 'Shared.' : r === 'copied' ? 'Sharing is unavailable in this browser, so the article was copied as Markdown instead.' : r === 'failed' ? 'Sharing and copying both failed — use PDF or Markdown download instead.' : ''))}><Share2 size={16} /> Share</button>
           </div>
           {exportNote && <p className="hint" role="status">{exportNote}</p>}
         </div>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchMarkdown, buildResearchPlainText, buildResearchPrintHtml, researchExportFilename } from './researchExport.ts';
+import { buildResearchMarkdown, buildResearchPdf, buildResearchPlainText, buildResearchPrintHtml, researchExportFilename, shareResearch } from './researchExport.ts';
 import type { ResearchArticle } from './views/researchTypes.ts';
 
 const article: ResearchArticle = {
@@ -51,4 +51,52 @@ test('print html includes brief and claim notes; only http(s) source URLs are li
   assert.match(html, /<a href="https:\/\/example\.org\/report">/);
   assert.doesNotMatch(html, /href="javascript:/);
   assert.doesNotMatch(html, /href="data:/);
+});
+
+test('pdf export is a direct paginated PDF with headings, sources and dates', () => {
+  const long: ResearchArticle = { ...article, markdown: `## Findings\n\n${'Evidence matters for the conclusion. '.repeat(600)}` };
+  const pdf = buildResearchPdf(long, { depth: 'detailed', revision: 2, exportedAt: new Date('2026-12-20T12:00:00Z') });
+  const text = new TextDecoder('latin1').decode(pdf);
+  assert.match(text, /^%PDF-1\.4/);
+  assert.match(text, /%%EOF\s*$/);
+  assert.ok((text.match(/\/Type \/Page[^s]/g) ?? []).length > 1, 'long article paginates');
+  assert.match(text, /Findings/);
+  assert.match(text, /Sources/);
+  assert.match(text, /example\.org\/report/);
+  assert.match(text, /Researched 2026-12-19 - Exported 2026-12-20/);
+  assert.match(text, /\/MediaBox \[0 0 595\.28 841\.89\]/, 'A4 full-width page');
+});
+
+test('share prefers PDF file, then concise text, and only copies as last resort', async () => {
+  const calls: ShareData[] = [];
+  const fileResult = await shareResearch(article, {}, {
+    canShare: () => true,
+    share: async (data) => { calls.push(data); },
+  }, async () => { throw new Error('copy must not run'); });
+  assert.equal(fileResult, 'shared');
+  assert.equal(calls[0].files?.[0].type, 'application/pdf');
+
+  calls.length = 0;
+  const textResult = await shareResearch(article, {}, {
+    canShare: () => false,
+    share: async (data) => { calls.push(data); },
+  }, async () => { throw new Error('copy must not run'); });
+  assert.equal(textResult, 'shared');
+  assert.match(String(calls[0].text), /Summary sentence/);
+  assert.doesNotMatch(String(calls[0].text), /Body text \[S1\]/, 'text share must not dump the whole article');
+
+  let copied = '';
+  const copyResult = await shareResearch(article, {}, {}, async (text) => { copied = text; return true; });
+  assert.equal(copyResult, 'copied');
+  assert.match(copied, /Body text \[S1\]/);
+});
+
+test('share cancellation does not copy the article', async () => {
+  let copied = false;
+  const result = await shareResearch(article, {}, {
+    canShare: () => false,
+    share: async () => { throw new DOMException('cancelled', 'AbortError'); },
+  }, async () => { copied = true; return true; });
+  assert.equal(result, 'cancelled');
+  assert.equal(copied, false);
 });

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { loadIntoPlayer, player, useDocStyle, useNarration, useUtterances } from '../hooks';
 import { registerDocument } from '../serverVoice';
+import { ensureDocumentLocal } from '../sync';
 
 /**
  * Loads a book into the player and starts it, without opening the reader. It renders nothing.
@@ -13,9 +14,26 @@ export function ResumeLoader({ docId, onDone }: { docId: string; onDone: (starte
   const utterances = useUtterances(doc ?? undefined);
   const style = useDocStyle(doc?.id); const narr = useNarration();
   const ran = useRef(false);
+  const hydrationTried = useRef(false);
   useEffect(() => {
-    if (doc === undefined && !ran.current) { ran.current = true; onDone(false); } // not on this device (yet)
-  }, [doc, onDone]);
+    // A document can exist in the account before it exists on this device
+    // (research articles especially). Download it on demand instead of
+    // silently giving up, which made queue "Play it now" open Home and do
+    // nothing. The live query re-runs when the download lands.
+    if (doc !== undefined || ran.current || hydrationTried.current) return;
+    hydrationTried.current = true;
+    let live = true;
+    void ensureDocumentLocal(docId)
+      .then(async (local) => {
+        if (!live || ran.current) return;
+        if (!local && !(await db.docs.get(docId))) { ran.current = true; onDone(false); }
+      })
+      .catch(async () => {
+        if (!live || ran.current) return;
+        if (!(await db.docs.get(docId))) { ran.current = true; onDone(false); }
+      });
+    return () => { live = false; };
+  }, [doc, docId, onDone]);
   useEffect(() => {
     if (!doc || !utterances.length || ran.current) return;
     ran.current = true;
