@@ -229,7 +229,7 @@ test('Cloudflare daily quota 429 rests until reset, not ten minutes', async () =
   } finally { console.log = orig; }
 });
 
-test('JSON mode and quota long-rest do not apply pre-verifying; verifying timeout capped', async () => {
+test('JSON mode does not apply pre-verifying; daily quota long-rest applies at any stage, ordinary 429 capped', async () => {
   const sent: { body?: Record<string, unknown>; signal?: AbortSignal } = {};
   const member = openAiMember({ id: 'groq', label: 'groq', base: 'https://example.com/v1', key: 'k', model: 'openai/gpt-oss-120b', timeoutMs: 120_000 }, async (_u, init) => {
     sent.body = JSON.parse(String(init?.body)); sent.signal = init?.signal ?? undefined;
@@ -242,9 +242,18 @@ test('JSON mode and quota long-rest do not apply pre-verifying; verifying timeou
     async () => new Response(JSON.stringify({ errors: [{ message: 'you have used up your daily free allocation of 10,000 neurons' }] }), { status: 429 }));
   const orig = console.log; console.log = () => {};
   try {
-    await assert.rejects(quotaMember.complete('s', 'u', { stage: 'evaluating' }), (err: unknown) => {
-      const e = err as { retryAfterMs: number };
-      assert.ok(e.retryAfterMs <= 10 * 60_000, `pre-verifying quota keeps main cap, got ${e.retryAfterMs}`);
+    // Prod: Cloudflare reported daily allocation exhausted during writing.
+    await assert.rejects(quotaMember.complete('s', 'u', { stage: 'writing' }), (err: unknown) => {
+      const e = err as { retryAfterMs: number; dailyQuota: boolean };
+      assert.equal(e.dailyQuota, true);
+      assert.ok(e.retryAfterMs > 10 * 60_000, `daily quota rests to reset at any stage, got ${e.retryAfterMs}`);
+      return true;
+    });
+    const tpmMember = openAiMember({ id: 'groq', label: 'Groq', base: 'https://example.com/v1', key: 'k', model: 'openai/gpt-oss-120b', timeoutMs: 1000 },
+      async () => new Response(JSON.stringify({ error: { message: 'Rate limit reached on tokens per minute (TPM): Limit 8000. Please try again in 6s.' } }), { status: 429, headers: { 'retry-after': '3600' } }));
+    await assert.rejects(tpmMember.complete('s', 'u', { stage: 'writing' }), (err: unknown) => {
+      const e = err as { retryAfterMs: number; dailyQuota: boolean };
+      assert.equal(e.dailyQuota, false, 'ordinary TPM 429 is not daily quota');
       return true;
     });
   } finally { console.log = orig; }

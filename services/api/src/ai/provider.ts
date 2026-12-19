@@ -92,7 +92,7 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       const res = await f(`${m.base}/chat/completions`, {
         method: 'POST', headers,
         body: JSON.stringify({ model: m.model, ...reasoning, ...jsonMode, ...(m.model.startsWith('openai/gpt-oss') ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
-        signal: AbortSignal.timeout(opts.stage === 'verifying' && opts.timeoutMs !== undefined ? Math.max(1, Math.min(m.timeoutMs, opts.timeoutMs)) : m.timeoutMs),
+        signal: AbortSignal.timeout(opts.timeoutMs !== undefined ? Math.max(1, Math.min(m.timeoutMs, opts.timeoutMs)) : m.timeoutMs),
       });
       if (!res.ok) {
         // Capture a redacted, truncated upstream error body in SERVER LOGS
@@ -101,9 +101,9 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
         // user-facing job errors/diagnostics, so the thrown error is generic.
         const detail = redactSecrets(await res.text().catch(() => ''), m.key).replace(/\s+/g, ' ').trim().slice(0, 300);
         if (detail) console.log(JSON.stringify({ event: 'ai_upstream_error', provider: m.id, model: m.model, status: res.status, detail }));
-        const quota = opts.stage === 'verifying' && res.status === 429 && /daily|quota|allocation|neurons|used up/i.test(detail);
+        const quota = res.status === 429 && /(daily[^.]{0,60}(allocation|quota|limit)|used up[^.]{0,60}daily|free allocation|neurons)/i.test(detail); // confirmed daily exhaustion, any stage
         const untilMidnightUtc = (() => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - d.getTime(); })();
-        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, quota ? Math.max(parseRetryAfter(res.headers.get('retry-after')), untilMidnightUtc) : parseRetryAfter(res.headers.get('retry-after')));
+        throw new ProviderError(`${m.label} returned ${res.status}`, res.status, quota ? Math.max(parseRetryAfter(res.headers.get('retry-after')), untilMidnightUtc) : parseRetryAfter(res.headers.get('retry-after')), quota);
       }
       const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string | Array<{ type?: string; text?: string }>; reasoning?: unknown; reasoning_content?: unknown } }> };
       const choice = data.choices?.[0];
@@ -175,7 +175,7 @@ function membersFor(allowGemini: boolean, task: AiTask): { members: PoolMember[]
     const maxTokens = Math.max(64, Math.min(config.ai.maxOutputTokens, opts.maxTokens ?? 1500));
     if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
     reserveBudget('anthropic', system, user, maxTokens);
-    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': config.ai.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: config.ai.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), signal: AbortSignal.timeout(opts.stage === 'verifying' && opts.timeoutMs !== undefined ? Math.max(1, Math.min(60_000, opts.timeoutMs)) : 60_000) });
+    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': config.ai.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: config.ai.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }), signal: AbortSignal.timeout(opts.timeoutMs !== undefined ? Math.max(1, Math.min(60_000, opts.timeoutMs)) : 60_000) });
     if (!res.ok) throw new ProviderError(`Anthropic returned ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')));
     const data = await res.json() as { content?: Array<{ type: string; text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
     const usage = providerUsage.get('anthropic'); if (usage && data.usage) { usage.inputTokens += data.usage.input_tokens ?? 0; usage.outputTokens += data.usage.output_tokens ?? 0; usage.estimatedUsd += (((data.usage.input_tokens ?? 0) * 1) + ((data.usage.output_tokens ?? 0) * 5)) / 1_000_000; }

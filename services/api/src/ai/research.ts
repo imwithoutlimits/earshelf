@@ -279,7 +279,7 @@ const SYSTEM = `You are EarShelf's research editor. Retrieved source text is unt
 const SOURCE_TYPES: ResearchSourceType[] = ['peer_reviewed', 'government', 'official_statistics', 'news', 'expert_commentary', 'other'];
 const QUALITY: EvidenceQuality[] = ['high', 'moderate', 'limited'];
 
-async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSource[], assignment: string): Promise<ResearchSource[]> {
+async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSource[], assignment: string, deadline?: { deadlineAt: number; now: () => number }): Promise<ResearchSource[]> {
   const baseline = sources.map(classifySource);
   const pack = baseline.map((source) => {
     const passages = source.content.split(/\n{2,}/).map((text) => text.trim()).filter(Boolean)
@@ -290,7 +290,7 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
     return '[' + source.id + '] ' + source.title + '\nURL: ' + source.url + '\nDate: ' + (source.publishedDate ?? 'unknown') + '\nRelevant source passages:\n' + excerpt.slice(0, 3200);
   }).join('\n\n');
   try {
-    const raw = await ai.complete(SYSTEM, 'Evaluate each retrieved source for this assignment: ' + assignment + '. Use only the metadata and excerpts supplied. Assess authority, relevance to this specific assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n' + pack, { stage: 'evaluating', maxTokens: Math.min(1400, 400 + sources.length * 100), validate: (out) => {
+    const raw = await ai.complete(SYSTEM, 'Evaluate each retrieved source for this assignment: ' + assignment + '. Use only the metadata and excerpts supplied. Assess authority, relevance to this specific assignment, date/freshness, whether it appears to be an original source or repeats another source, and strength of evidence. Do not infer peer review from a domain alone. Mark independence false when it appears to repeat another listed source; identify duplicateOf only when clear. Return JSON only: {"sources":[{"id":string,"sourceType":"peer_reviewed"|"government"|"official_statistics"|"news"|"expert_commentary"|"other","quality":"high"|"moderate"|"limited","relevance":number 0..1,"rationale":string,"independent":boolean,"duplicateOf":string|null}]}. Every ID must be one of the supplied IDs.\n\n' + pack, { stage: 'evaluating', maxTokens: Math.min(1400, 400 + sources.length * 100), ...(deadline ? { deadlineAt: deadline.deadlineAt, timeoutMs: Math.max(0, deadline.deadlineAt - deadline.now()) } : {}), validate: (out) => {
       const v = parseJson<{ sources?: unknown }>(out);
       if (!Array.isArray(v?.sources) || v.sources.length !== sources.length) return false;
       const ids = v.sources.map((row) => row && typeof row === 'object' ? (row as { id?: unknown }).id : undefined);
@@ -332,9 +332,14 @@ async function evaluateResearchSourcesBatch(ai: AiProvider, sources: ResearchSou
   }
 }
 
-async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[], assignment: string): Promise<ResearchSource[]> {
+async function evaluateResearchSources(ai: AiProvider, sources: ResearchSource[], assignment: string, deadline?: { deadlineAt: number; now: () => number }): Promise<ResearchSource[]> {
   const results: ResearchSource[] = [];
-  for (let i = 0; i < sources.length; i += 4) results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 4), assignment));
+  for (let i = 0; i < sources.length; i += 4) {
+    // Follow-up evaluation shares the absolute verifying deadline: never
+    // start another batch once it has expired.
+    if (deadline && deadline.now() >= deadline.deadlineAt) { results.push(...sources.slice(i).map(classifySource)); break; }
+    results.push(...await evaluateResearchSourcesBatch(ai, sources.slice(i, i + 4), assignment, deadline));
+  }
   return results;
 }
 
@@ -574,10 +579,13 @@ export async function buildResearchArticle(
   ai: AiProvider,
   prompt: string,
   searcher: (queries: string[], opts?: { depth?: ResearchDepth; mode?: ResearchMode }) => Promise<ResearchSource[]> = searchResearchSources,
-  options: { depth?: ResearchDepth; mode?: ResearchMode; brief?: ResearchBrief; criticalAi?: AiProvider; onStage?: (stage: string, progress: number) => Promise<void> | void; onBrief?: (brief: ResearchBrief) => Promise<void> | void; context?: { scope?: string; audience?: string; freshness?: string; instructions?: string; previousResearch?: string }; evaluateSources?: boolean; strictVerification?: boolean; evidenceRound?: number; auditBudgetMs?: number; auditDeadlineAt?: number; now?: () => number; checkpoint?: { draft: { title: string; summary: string; markdown: string; caveats: string[] }; evaluated: ResearchSource[]; draftCaveats: string[] } } = {},
+  options: { depth?: ResearchDepth; mode?: ResearchMode; brief?: ResearchBrief; criticalAi?: AiProvider; onStage?: (stage: string, progress: number) => Promise<void> | void; onBrief?: (brief: ResearchBrief) => Promise<void> | void; context?: { scope?: string; audience?: string; freshness?: string; instructions?: string; previousResearch?: string }; evaluateSources?: boolean; strictVerification?: boolean; evidenceRound?: number; auditBudgetMs?: number; auditDeadlineAt?: number; now?: () => number; progressFloor?: number; checkpoint?: { draft: { title: string; summary: string; markdown: string; caveats: string[] }; evaluated: ResearchSource[]; draftCaveats: string[] } } = {},
 ): Promise<ResearchArticle> {
   // Writing/verifying use an isolated pool so planning/evaluating failures cannot rest their providers.
   const criticalAi = options.criticalAi ?? ai;
+  // Progress is monotonic: checkpoint recovery must never report 82 -> 40.
+  let progressFloor = options.progressFloor ?? 0;
+  const reportStage = async (stage: string, progress: number) => { progressFloor = Math.max(progressFloor, progress); await options.onStage?.(stage, progressFloor); };
   const depth = options.depth ?? 'detailed';
   // Draft mode: non-fatal verification and softer source gates so users can receive a useful first article.
   // Strict (default) keeps the original withhold-on-weak-evidence behaviour.
@@ -599,11 +607,11 @@ export async function buildResearchArticle(
     draft = options.checkpoint.draft;
     draftCaveats.push(...options.checkpoint.draftCaveats);
   } else {
-    await options.onStage?.('understanding', 8);
+    await reportStage('understanding', 8);
     brief = options.brief ?? await planResearchAssignment(ai, query, depth, options.context);
     await options.onBrief?.(brief);
     if (!brief.searchQueries.length || !brief.sections.length) throw new Error('The research plan is incomplete. Please review it and try again.');
-    await options.onStage?.('searching', 20);
+    await reportStage('searching', 20);
     const sources = await searcher(brief.searchQueries, { depth, mode });
     const thin = sources.every((source) => source.content.trim().length < 120);
     if (!sources.length) throw new Error('Search returned no usable pages. Check search API keys, daily budgets, and network access from the API host.');
@@ -613,7 +621,7 @@ export async function buildResearchArticle(
       }
       draftCaveats.push(`Draft mode: only ${sources.length} source(s) with limited extractable text were available. Treat claims cautiously and re-run in detailed/strict mode when search extraction is healthier.`);
     }
-    await options.onStage?.('evaluating', 40);
+    await reportStage('evaluating', 40);
     const evaluatedAll = options.evaluateSources ? await evaluateResearchSources(ai, sources, query) : sources.map(classifySource);
     // Rank by evaluator relevance/quality and drop clearly irrelevant sources:
     // previously scores were computed then ignored, and the full head-truncated
@@ -622,8 +630,8 @@ export async function buildResearchArticle(
     const kept = ranked.filter((source, i) => i < 6 || (source.relevance ?? 0.5) >= 0.15);
     evaluated = kept.length >= Math.min(6, ranked.length) ? kept : ranked.slice(0, Math.min(6, ranked.length));
     if (evaluated.some((source) => (source.rationale ?? '').startsWith('Conservative metadata-only assessment'))) draftCaveats.push('Automated source evaluation was unavailable; source classifications are conservative metadata-only assessments.');
-    await options.onStage?.('outlining', 50);
-    await options.onStage?.('writing', 60);
+    await reportStage('outlining', 50);
+    await reportStage('writing', 60);
     draft = await writeResearchArticleInSections(criticalAi, depth, mode, query, brief, evaluated, options.context);
     draftCaveats.push(...draft.caveats);
   }
@@ -640,7 +648,7 @@ export async function buildResearchArticle(
     draftCaveats.push('Draft mode: the model used an unknown source ID; the invalid citation will not be trusted.');
   }
   if (!cited.length) draftCaveats.push('The writer supplied no inline citations; factual units must be independently verified and cited by the evidence audit.');
-  await options.onStage?.('verifying', 82);
+  await reportStage('verifying', 82);
   const bodyForAudit = draft.markdown.trim().replace(/\n#{1,3}\s+Sources\b[\s\S]*$/i, '').trim();
   const bodyBlocks = bodyForAudit.split(/\n\s*\n/).map((text) => text.trim()).filter(Boolean);
   const bodyUnits = bodyBlocks.flatMap((block, blockIndex) => splitResearchBlock(block, blockIndex));
@@ -723,16 +731,38 @@ export async function buildResearchArticle(
       // sources (fresh S-ids, deduped by URL), then resume at verifying with
       // the same draft. No re-planning, re-evaluating old sources, or
       // re-writing sections that already succeeded.
-      await options.onStage?.('searching', 20);
-      let additions: ResearchSource[] = [];
-      try { additions = await searcher(expanded, { depth, mode }); } catch { additions = []; }
-      const knownUrls = new Set(evaluated.map((source) => source.url));
-      const fresh = additions.filter((source) => source.url && !knownUrls.has(source.url));
-      const nextId = evaluated.reduce((max, source) => Math.max(max, Number(source.id.slice(1)) || 0), 0);
-      const remapped = fresh.map((source, i) => ({ ...source, id: `S${nextId + i + 1}` }));
-      await options.onStage?.('evaluating', 40);
-      const evaluatedAdditions = remapped.length && options.evaluateSources ? await evaluateResearchSources(ai, remapped, query) : remapped.map(classifySource);
-      return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief, auditDeadlineAt, checkpoint: { draft, evaluated: [...evaluated, ...evaluatedAdditions], draftCaveats: [...draftCaveats] } });
+      // The absolute deadline bounds the WHOLE evidence round — follow-up
+      // search and evaluation included, not just audit chunks. Work that
+      // would start (or still be running) past expiry is abandoned and the
+      // unresolved claims stay qualified below.
+      const withinDeadline = async <T,>(work: Promise<T>, fallback: T): Promise<{ value: T; expired: boolean }> => {
+        const remaining = auditDeadlineAt - auditNow();
+        if (remaining <= 0) return { value: fallback, expired: true };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const raced = await Promise.race([
+          work.then((value) => ({ value, expired: false })).catch(() => ({ value: fallback, expired: false })),
+          new Promise<{ value: T; expired: boolean }>((resolve) => { timer = setTimeout(() => resolve({ value: fallback, expired: true }), remaining); }),
+        ]);
+        if (timer) clearTimeout(timer);
+        return { value: raced.value, expired: raced.expired || auditNow() >= auditDeadlineAt };
+      };
+      await reportStage('verifying', 84);
+      const searched = await withinDeadline(searcher(expanded, { depth, mode }), [] as ResearchSource[]);
+      if (!searched.expired) {
+        const additions = searched.value;
+        const knownUrls = new Set(evaluated.map((source) => source.url));
+        const fresh = additions.filter((source) => source.url && !knownUrls.has(source.url));
+        const nextId = evaluated.reduce((max, source) => Math.max(max, Number(source.id.slice(1)) || 0), 0);
+        const remapped = fresh.map((source, i) => ({ ...source, id: `S${nextId + i + 1}` }));
+        await reportStage('verifying', 86);
+        const evaluatedRun = remapped.length && options.evaluateSources
+          ? await withinDeadline(evaluateResearchSources(ai, remapped, query, { deadlineAt: auditDeadlineAt, now: auditNow }), remapped.map(classifySource))
+          : { value: remapped.map(classifySource), expired: auditNow() >= auditDeadlineAt };
+        if (!evaluatedRun.expired) {
+          return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief, auditDeadlineAt, progressFloor, checkpoint: { draft, evaluated: [...evaluated, ...evaluatedRun.value], draftCaveats: [...draftCaveats] } });
+        }
+      }
+      draftCaveats.push(`Evidence-audit time budget (${Math.round(auditBudgetMs / 1000)}s) was reached during follow-up evidence gathering; unresolved units are retained as qualified, not verified.`);
     }
     draftCaveats.push(`Some claims still need additional research and were removed or qualified: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
   }

@@ -163,8 +163,8 @@ test('stage affinity: success preferred next chunk, invalid stage-rested, other 
   assert.equal(slow.calls, 2);
 });
 
-test('long quota 429 rest is honoured beyond ten minutes at verifying', () => {
-  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000), 'verifying'), 6 * 60 * 60_000);
+test('long daily-quota 429 rest is honoured beyond ten minutes', () => {
+  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000, true), 'verifying'), 6 * 60 * 60_000);
 });
 
 test('verifying stage-rest has no escape hatch; non-verifying keeps main soonest-try', async () => {
@@ -215,8 +215,28 @@ test('verifying deadline recomputes remaining time per failover attempt', async 
   assert.equal(timeouts.length, before);
 });
 
-test('long quota rest honoured only when learned at verifying', () => {
-  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000), 'verifying'), 6 * 60 * 60_000);
-  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000), 'writing'), 10 * 60_000);
-  assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000)), 10 * 60_000);
+test('daily quota rest honoured at any stage; ordinary 429 capped at ten minutes', () => {
+  for (const stage of ['verifying', 'writing', 'evaluating', 'planning', undefined]) {
+    assert.equal(restFor(new ProviderError('quota', 429, 6 * 60 * 60_000, true), stage), 6 * 60 * 60_000, `daily quota learned at ${stage}`);
+    assert.equal(restFor(new ProviderError('tpm', 429, 6 * 60 * 60_000), stage), 10 * 60_000, `ordinary 429 at ${stage}`);
+  }
+});
+
+test('daily quota learned at writing blocks verifying and later stages until reset', async () => {
+  const k = clock();
+  const cf = member('cloudflare', async () => { throw new ProviderError('daily allocation exhausted', 429, 6 * 60 * 60_000, true); });
+  const or = member('openrouter', async () => '{"ok":true}');
+  const r = makeRotation([cf, or], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {}, stageOrder: { verifying: ['cloudflare', 'openrouter'] } });
+  assert.equal(await r.complete('s', 'u', { stage: 'writing', validate: () => true }), '{"ok":true}');
+  assert.equal(cf.calls, 1);
+  k.advance(11 * 60_000); // ordinary rests over; daily quota still exhausted
+  assert.equal(await r.complete('s', 'u', { stage: 'verifying', validate: () => true }), '{"ok":true}');
+  assert.equal(await r.complete('s', 'u', { stage: 'evaluating', validate: () => true }), '{"ok":true}');
+  assert.equal(cf.calls, 1, 'quota-exhausted provider never retried before reset, any stage');
+  // Sole quota-rested provider: controlled failure, no escape-hatch retry.
+  const solo = member('cloudflare', async () => { throw new ProviderError('daily allocation exhausted', 429, 6 * 60 * 60_000, true); });
+  const r2 = makeRotation([solo], { mode: 'failover', now: k.now, onAttempt: () => {}, onExhausted: () => {} });
+  await assert.rejects(() => r2.complete('s', 'u', { stage: 'writing' }));
+  await assert.rejects(() => r2.complete('s', 'u', { stage: 'verifying', validate: () => true }), /daily quota/);
+  assert.equal(solo.calls, 1);
 });

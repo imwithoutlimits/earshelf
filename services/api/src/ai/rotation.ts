@@ -15,8 +15,8 @@ export interface PoolStat { id: string; label: string; model: string; ok: number
 
 /** Thrown by a member so the rotation knows why it failed. */
 export class ProviderError extends Error {
-  status: number; retryAfterMs: number;
-  constructor(message: string, status = 0, retryAfterMs = 0) { super(message); this.name = 'ProviderError'; this.status = status; this.retryAfterMs = retryAfterMs; }
+  status: number; retryAfterMs: number; dailyQuota: boolean;
+  constructor(message: string, status = 0, retryAfterMs = 0, dailyQuota = false) { super(message); this.name = 'ProviderError'; this.status = status; this.retryAfterMs = retryAfterMs; this.dailyQuota = dailyQuota; }
 }
 
 /** How long to leave a provider alone after a failure. A bad request (400) is our fault, not the provider's, so it is not rested. */
@@ -24,12 +24,12 @@ export function restFor(e: unknown, stage?: string): number {
   if (!(e instanceof ProviderError)) return 30_000; // network error or timeout
   if (e.status === 400 || e.status === 413 || e.status === 422) return 0;
   if (e.status === 401 || e.status === 403 || e.status === 404) return 10 * 60_000; // wrong or expired key: stop hammering it
-  // Long quota rests (daily free allocation) are honoured ONLY when the
-  // quota fact was learned at verifying — the stage this PR is scoped to.
-  // A daily quota is a global fact, so that rest then also spares later
-  // stages hammering a dead provider; a 429 learned at any other stage
-  // keeps main's exact 10-minute cap, so pre-verifying behaviour is unchanged.
-  if (e.status === 429) return Math.min(stage === 'verifying' ? 24 * 60 * 60_000 : 10 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000));
+  // Confirmed daily-quota exhaustion is a GLOBAL fact (prod: Cloudflare
+  // reported its daily allocation exhausted during writing, before
+  // verifying): honoured until reset whichever stage learned it. Ordinary
+  // 429s (TPM/rate limits) keep main's exact 10-minute cap at every stage,
+  // so provider selection elsewhere is unchanged.
+  if (e.status === 429) return Math.min(e.dailyQuota ? 24 * 60 * 60_000 : 10 * 60_000, Math.max(15_000, e.retryAfterMs || 60_000));
   return 30_000;
 }
 
@@ -135,7 +135,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
   const logAttempt = o.onAttempt ?? ((a: ProviderAttempt) => console.log(JSON.stringify({ event: 'ai_provider_attempt', ...a })));
   const now = o.now ?? Date.now;
   const mode = o.mode ?? 'round-robin';
-  const state = members.map(() => ({ until: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
+  const state = members.map(() => ({ until: 0, quotaUntil: 0, ok: 0, failed: 0, lastError: '', totalMs: 0, samples: 0, lastLatencyMs: 0 }));
   // Verifying-only affinity: planning/evaluating/writing work (0-80%) and
   // must not be disrupted, so success memory / stage-rest / priors apply
   // ONLY at verifying (82%). There, a provider that succeeds is preferred
@@ -160,18 +160,26 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
     const t = now();
     const score = (i: number) => { const r = srow[i]; const avg = r.samples ? r.totalMs / r.samples : 0; return r.ok * 3 - r.invalid * 4 - r.errors * 2 - avg / 30_000; };
     const affinity = mode === 'failover' && verifying;
-    const ready = order.filter((i) => state[i].until <= t && (!affinity || srow[i].until <= t));
+    const ready = order.filter((i) => state[i].until <= t && state[i].quotaUntil <= t && (!affinity || srow[i].until <= t));
     if (affinity) ready.sort((a, b) => (score(b) - score(a)) || (order.indexOf(a) - order.indexOf(b)));
     // Everyone resting: main tries the soonest back — EXCEPT at verifying,
     // where that escape hatch would immediately retry a stage-rested
     // provider on the next chunk. No eligible verifying provider is a
     // controlled failure; the chunk is retained qualified, never verified.
+    // Daily-quota rest is never bypassed by the soonest-try escape hatch,
+    // at any stage: an exhausted allocation cannot succeed before reset.
+    const quotaEligible = order.filter((i) => state[i].quotaUntil <= t);
+    if (!ready.length && !quotaEligible.length) {
+      const err = new ProviderError('All providers have exhausted their daily quota; resting until reset.', 429);
+      (o.onExhausted ?? ((s, list) => console.log(JSON.stringify({ event: 'ai_pool_exhausted', stage: s, attempts: list }))))(stage, []);
+      throw err;
+    }
     if (verifying && !ready.length) {
       const err = new ProviderError('All verifying providers are resting after invalid, empty, timed-out or quota responses; audit chunk deferred and retained qualified.', 502);
       (o.onExhausted ?? ((s, list) => console.log(JSON.stringify({ event: 'ai_pool_exhausted', stage: s, attempts: list }))))(stage, []);
       throw err;
     }
-    const tryOrder = ready.length ? ready : [order.slice().sort((a, b) => state[a].until - state[b].until)[0]];
+    const tryOrder = ready.length ? ready : [quotaEligible.slice().sort((a, b) => state[a].until - state[b].until)[0]];
     let last: unknown = null;
     const attempts: ProviderAttempt[] = [];
     for (const i of tryOrder) {
@@ -181,7 +189,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
         // Absolute verifying deadline: each attempt gets only the time left,
         // recomputed after earlier failovers, never a fresh full timeout.
         let timeoutMs = opts?.timeoutMs;
-        if (verifying && opts?.deadlineAt !== undefined) {
+        if (opts?.deadlineAt !== undefined) {
           timeoutMs = opts.deadlineAt - now();
           if (timeoutMs <= 0) throw new ProviderError('Evidence-audit time budget reached before this provider attempt; chunk retained qualified.', 504);
         }
@@ -204,6 +212,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
         state[i].failed++; state[i].lastLatencyMs = Math.max(0, now() - started); state[i].totalMs += state[i].lastLatencyMs; state[i].samples++; state[i].lastError = e instanceof Error ? e.message.slice(0, 400) : 'failed';
         const rest = restFor(e, stage);
         if (rest > 0) state[i].until = now() + rest;
+        if (e instanceof ProviderError && e.dailyQuota && rest > 0) state[i].quotaUntil = now() + rest;
         if (verifying) {
           srow[i].samples++; srow[i].totalMs += Math.max(0, now() - started);
           const errName = (e as { name?: string } | null)?.name;
