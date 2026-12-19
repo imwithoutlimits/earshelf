@@ -39,8 +39,8 @@ test('plain text and filename are clean; print html escapes markup', () => {
 
 test('print html includes brief and claim notes; only http(s) source URLs are links', () => {
   const unsafe: ResearchArticle = { ...article, sources: [...article.sources,
-    { id: 'S2', title: 'Bad link', url: 'javascript:alert(1)', publishedDate: null, author: null, publisher: null, sourceType: 'other', quality: 'limited', relevance: 0.1, rationale: '', excerpt: '', independent: true, duplicateOf: null },
-    { id: 'S3', title: 'Data link', url: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==', publishedDate: null, author: null, publisher: null, sourceType: 'other', quality: 'limited', relevance: 0.1, rationale: '', excerpt: '', independent: true, duplicateOf: null }] };
+    { id: 'S2', title: 'Bad link', url: 'javascript:alert(1)', publishedDate: null, author: null, publisher: 'bad.example', sourceType: 'other', quality: 'limited', relevance: 0.1, rationale: '', excerpt: '', independent: true, duplicateOf: null },
+    { id: 'S3', title: 'Data link', url: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==', publishedDate: null, author: null, publisher: 'bad.example', sourceType: 'other', quality: 'limited', relevance: 0.1, rationale: '', excerpt: '', independent: true, duplicateOf: null }] };
   const html = buildResearchPrintHtml(unsafe);
   assert.match(html, /Research brief/);
   assert.match(html, /<strong>Thesis:<\/strong> Evidence matters/);
