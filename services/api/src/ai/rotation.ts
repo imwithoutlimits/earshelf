@@ -28,6 +28,40 @@ export function restFor(e: unknown): number {
   return 30_000;
 }
 
+/**
+ * Shape-only description of a response that failed validation, for server
+ * logs: distinguishes malformed JSON from valid JSON with missing/wrong
+ * fields and from adapter misreads, without logging any content values.
+ * Key names are filtered to short identifier-like tokens.
+ */
+export function describeInvalidOutput(out: string): Record<string, unknown> {
+  const trimmed = out.trim();
+  const shape: Record<string, unknown> = {
+    length: out.length,
+    startsWithBrace: trimmed.startsWith('{'),
+    startsWithBracket: trimmed.startsWith('['),
+    hasCodeFence: trimmed.includes('```'),
+  };
+  try {
+    const value: unknown = JSON.parse(trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+    shape.jsonParseable = true;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const record = value as Record<string, unknown>;
+      shape.topLevelKeys = Object.keys(record).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key)).slice(0, 12);
+      shape.approvedType = typeof record.approved;
+      shape.issuesType = Array.isArray(record.issues) ? 'array' : typeof record.issues;
+      shape.caveatsType = Array.isArray(record.caveats) ? 'array' : typeof record.caveats;
+      shape.claimReviewsType = Array.isArray(record.claimReviews) ? 'array' : typeof record.claimReviews;
+      if (Array.isArray(record.claimReviews)) shape.claimReviewsCount = record.claimReviews.length;
+    } else {
+      shape.topLevelType = Array.isArray(value) ? 'array' : typeof value;
+    }
+  } catch {
+    shape.jsonParseable = false;
+  }
+  return shape;
+}
+
 export function parseRetryAfter(h: string | null | undefined, now = Date.now()): number {
   if (!h) return 0;
   const s = Number(h);
@@ -68,6 +102,7 @@ export function makeRotation(members: PoolMember[], o: { mode?: 'round-robin' | 
           // A malformed structured response is a provider failure: move to the next model
           // instead of spending another long request asking the same model to repair itself.
           invalid = true;
+          console.log(JSON.stringify({ event: 'ai_invalid_format', provider: members[i].id, model: members[i].model, stage: opts?.stage ?? 'unknown', shape: describeInvalidOutput(out) }));
           throw new ProviderError(`${members[i].label} returned an invalid response format.`, 502);
         }
         lastProvider = members[i].id; lastModel = members[i].model;

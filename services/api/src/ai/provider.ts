@@ -73,7 +73,7 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       // used for evaluating/planning they returned empty/invalid answers in
       // production. Cap reasoning effort and, for OpenRouter, add headroom
       // so reasoning cannot consume the entire answer budget.
-      const maxTokens = m.id === 'openrouter' ? Math.min(config.ai.maxOutputTokens, requestedTokens + 2048) : requestedTokens;
+      const maxTokens = (m.id === 'openrouter' || m.id === 'cloudflare') ? Math.min(config.ai.maxOutputTokens, requestedTokens + 2048) : requestedTokens;
       if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
       reserveBudget(m.id, system, user, maxTokens);
       const headers: Record<string, string> = { 'content-type': 'application/json', ...(m.key ? { Authorization: `Bearer ${m.key}` } : {}) };

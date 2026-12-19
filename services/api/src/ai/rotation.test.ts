@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isRetryableProviderError, makeRotation, parseRetryAfter, ProviderError, restFor, type PoolMember } from './rotation.ts';
+import { describeInvalidOutput, isRetryableProviderError, makeRotation, parseRetryAfter, ProviderError, restFor, type PoolMember } from './rotation.ts';
 
 const member = (id: string, fn: () => Promise<string>): PoolMember & { calls: number } => { const m = { id, label: id, model: `${id}-m`, calls: 0, complete: async () => { m.calls++; return fn(); } }; return m; };
 const clock = () => { let t = 1_000_000; return { now: () => t, advance: (ms: number) => { t += ms; } }; };
@@ -124,4 +124,20 @@ test('separate rotation instances isolate rest state (evaluating failure does no
   await assert.rejects(() => evaluating.complete('s', 'u', { stage: 'evaluating' }));
   fail = false;
   assert.equal(await writing.complete('s', 'u', { stage: 'writing' }), 'OK'); // not rested by evaluating pool
+});
+
+test('describeInvalidOutput reports shape only, never content values', () => {
+  const malformed = describeInvalidOutput('Here is the audit: {"approved": true, "claimReviews": [');
+  assert.equal(malformed.jsonParseable, false);
+  assert.equal(malformed.startsWithBrace, false);
+  const wrongShape = describeInvalidOutput(JSON.stringify({ approved: 'yes', claimReviews: 'none', secretNote: 'do not log this value' }));
+  assert.equal(wrongShape.jsonParseable, true);
+  assert.deepEqual(wrongShape.topLevelKeys, ['approved', 'claimReviews', 'secretNote']);
+  assert.equal(wrongShape.approvedType, 'string');
+  assert.equal(wrongShape.claimReviewsType, 'string');
+  assert.ok(!JSON.stringify(wrongShape).includes('do not log this value'));
+  const fenced = describeInvalidOutput('```json\n{"approved":true,"issues":[],"caveats":[],"claimReviews":[]}\n```');
+  assert.equal(fenced.hasCodeFence, true);
+  assert.equal(fenced.jsonParseable, true);
+  assert.equal(fenced.claimReviewsCount, 0);
 });
