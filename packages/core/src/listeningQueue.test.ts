@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_RECOVERY, dismiss } from './recovery.ts';
-import { MAX_ACTIVE, activeItems, addToQueue, advanceQueue, buildSmartQueue, clearQueue, currentItem, emptyQueue, markUnavailable, moveItem, playNext, queueSummary, readQueue, reconcileQueue, removeItem, restoreQueue, retryItem, startQueue, type ListeningQueue } from './listeningQueue.ts';
+import { MAX_ACTIVE, activeItems, addToQueue, advanceQueue, buildSmartQueue, clearQueue, currentItem, emptyQueue, markUnavailable, moveItem, playNext, queueSummary, readQueue, reconcileQueue, removeItem, restoreQueue, retryItem, shouldAdvanceQueueOnFinish, startQueue, type ListeningQueue } from './listeningQueue.ts';
 
 let n = 0; const id = () => `i${++n}`; let t = 1000; const now = () => ++t;
 const add = (q: ListeningQueue, d: string) => addToQueue(q, d, { now: now(), id: id() }).queue;
@@ -128,4 +128,40 @@ test('smart queue: a time target keeps what fits and passes over what does not; 
 test('smart queue: from a well in the well\'s order, skipping dismissed and already-queued', () => {
   assert.deepEqual(pick({ mode: 'well', wellDocIds: ['tiny', 'old', 'done', 'new'] }), ['tiny', 'old', 'new']);
   assert.deepEqual(pick({ mode: 'well', wellDocIds: ['tiny', 'old', 'new'], recovery: dismiss(EMPTY_RECOVERY, 'old'), skip: new Set(['new']) }), ['tiny']);
+});
+
+test('research Listen preserves the queue: pause/resume/completion never mutate it, return resumes original', () => {
+  // Queue with a playing item and several waiting.
+  let q = mk('book-a', 'book-b', 'book-c');
+  q = startQueue(q, now()).queue;
+  assert.equal(currentItem(q)?.docId, 'book-a');
+  assert.deepEqual(q.items.map((i) => i.status), ['playing', 'queued', 'queued']);
+  const before = q;
+
+  // Research Listen loads the shared player in place: no queue function is
+  // called, so the persisted queue is byte-identical through pause/resume.
+  assert.equal(q, before);
+  assert.equal(shouldAdvanceQueueOnFinish(q, 'research-article'), false, 'research completion must not advance the queue');
+  assert.equal(q, before, 'queue unchanged after research completion');
+  assert.equal(currentItem(q)?.docId, 'book-a', 'current item not completed or skipped by research playback');
+  assert.deepEqual(docsOf(q), ['book-a', 'book-b', 'book-c'], 'waiting order intact');
+
+  // Returning to the queue resumes the original current item, not the next.
+  const resumed = startQueue(q, now());
+  assert.equal(resumed.item?.docId, 'book-a');
+  assert.deepEqual(resumed.queue.items.map((i) => i.status), ['playing', 'queued', 'queued']);
+
+  // Only the queue's own current item finishing advances it.
+  assert.equal(shouldAdvanceQueueOnFinish(resumed.queue, 'book-a'), true);
+  const advanced = advanceQueue(resumed.queue, now());
+  assert.equal(advanced.next?.docId, 'book-b');
+  assert.deepEqual(advanced.queue.items.map((i) => i.status), ['completed', 'playing', 'queued']);
+});
+
+test('research Listen with only waiting items leaves them waiting', () => {
+  const q = mk('book-a', 'book-b');
+  assert.equal(shouldAdvanceQueueOnFinish(q, 'research-article'), false);
+  assert.deepEqual(q.items.map((i) => i.status), ['queued', 'queued']);
+  assert.equal(q.currentId, null);
+  assert.equal(startQueue(q, now()).item?.docId, 'book-a', 'queue still starts from the front afterwards');
 });

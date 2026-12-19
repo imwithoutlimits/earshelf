@@ -341,7 +341,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
             <button className="btn research-secondary" onClick={() => { downloadTextFile(researchExportFilename(article, 'txt'), buildResearchPlainText(article, exportMeta()), 'text/plain'); setExportNote('Plain text downloaded.'); }}><FileText size={16} /> Plain text</button>
             <button className="btn research-secondary" onClick={printArticle}><Printer size={16} /> Print</button>
             <button className="btn research-secondary" onClick={() => void copyText(buildResearchMarkdown(article, exportMeta())).then((ok) => setExportNote(ok ? 'Article copied as Markdown.' : 'Copy failed — use Markdown download instead.'))}><Copy size={16} /> Copy</button>
-            <button className="btn primary" onClick={() => void shareResearch(article, exportMeta()).then((r) => setExportNote(r === 'shared' ? 'Shared.' : r === 'copied' ? 'Sharing is unavailable in this browser, so the article was copied as Markdown instead.' : r === 'failed' ? 'Sharing and copying both failed — use PDF or Markdown download instead.' : ''))}><Share2 size={16} /> Share</button>
+            <button className="btn primary" onClick={() => void shareResearch(article, exportMeta()).then((r) => setExportNote(r === 'shared' ? 'Shared.' : r === 'copied' ? 'Sharing is unavailable in this browser, so the article was copied as Markdown instead.' : r === 'failed' ? 'Sharing and copying both failed — use PDF or Markdown download instead.' : 'Share cancelled — nothing was copied.'))}><Share2 size={16} /> Share</button>
           </div>
           {exportNote && <p className="hint" role="status">{exportNote}</p>}
         </div>}

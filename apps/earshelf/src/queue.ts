@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { EMPTY_RECOVERY, addToQueue, advanceQueue, buildSmartQueue, clearQueue, currentItem, dismiss, emptyQueue, markUnavailable, moveItem, playNext, pruneRecovery, readQueue, readRecovery, reconcileQueue, removeItem, restoreQueue, restore, retryItem, snooze, startQueue,
+import { EMPTY_RECOVERY, addToQueue, advanceQueue, buildSmartQueue, clearQueue, dismiss, emptyQueue, markUnavailable, moveItem, playNext, pruneRecovery, readQueue, readRecovery, reconcileQueue, removeItem, restoreQueue, restore, retryItem, shouldAdvanceQueueOnFinish, snooze, startQueue,
   type ListeningQueue, type QueueSource, type RecoveryState, type SmartMode } from '@wells/core';
 import { db, getSetting, setSetting, uid } from './db';
 import { player } from './hooks';
@@ -107,8 +107,9 @@ export async function queueStart(itemId?: string, opts: { open?: boolean } = {})
 /** The book that was playing has ended. If it was the queue's current item, the next one starts. A sleep timer or a pause never ends a book, so they never advance the queue. */
 export async function onDocFinished(docId: string): Promise<void> {
   const q = readQueue(await getSetting<unknown>(QUEUE_KEY, null));
-  const cur = currentItem(q);
-  if (!cur || cur.docId !== docId) return;
+  // Research Listen (and any other in-place playback) finishes without
+  // touching the queue: only the queue's own current item advances it.
+  if (!shouldAdvanceQueueOnFinish(q, docId)) return;
   const next = await mutate((qq, now) => { const r = advanceQueue(qq, now, 'completed'); return { queue: r.queue, value: r.next }; });
   if (!next) { say('Your listening queue is finished.'); return; }
   // Start it through the same path (which checks it can be played), without popping the full player open over whatever the person is doing.

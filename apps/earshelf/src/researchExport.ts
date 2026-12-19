@@ -142,25 +142,54 @@ export async function shareResearch(
 /* Direct client-side PDF generation (no print dialog, no navigation) */
 /* ------------------------------------------------------------------ */
 
-interface PdfLine { text: string; font: 'F1' | 'F2' | 'F3'; size: number; leading: number; spaceBefore: number; indent: number; color: string; link?: string }
+interface PdfLine { text: string; font: 'F1' | 'F2' | 'F3'; size: number; leading: number; spaceBefore: number; indent: number; color: string; link?: string; keepWithNext?: boolean }
 
 const pdfClean = (text: string): string => text
   .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-')
   .replace(/…/g, '...').replace(/•/g, '-').replace(/×/g, 'x').replace(/→/g, '->')
-  .replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/\u00a0/g, ' ')
-  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  .replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/€/g, 'EUR ')
+  .replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4').replace(/\u00a0/g, ' ')
+  // Keep Latin-1 letters (café, naïve) — WinAnsi renders them; decompose the rest.
+  .split('').map((ch) => (ch.charCodeAt(0) <= 0xff ? ch : ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''))).join('');
+
+/** Approximate Helvetica advance widths (em fractions), so wrapping follows
+ * rendered width — wide glyphs (W, M, @) and long URLs cannot overflow the
+ * right margin the way a fixed characters-per-line estimate allowed. */
+const charEm = (ch: string): number => {
+  if (ch === ' ') return 0.278;
+  if ("iIlj.,:;'|!".includes(ch)) return 0.28;
+  if ('ftr()[]-'.includes(ch)) return 0.36;
+  if ('MW@%'.includes(ch)) return 0.88;
+  if (ch >= 'A' && ch <= 'Z') return 0.67;
+  if (ch >= '0' && ch <= '9') return 0.556;
+  return 0.52;
+};
+const textWidth = (text: string, size: number): number => [...text].reduce((sum, ch) => sum + charEm(ch) * size, 0);
 
 function wrapPdfText(text: string, size: number, indent: number): string[] {
   const width = 595.28 - 96 - indent; // A4 with 48pt margins
-  const maxChars = Math.max(24, Math.floor(width / (size * 0.5)));
   const lines: string[] = [];
-  for (const rawWord of pdfClean(text).split(/\s+/).filter(Boolean)) {
-    let word = rawWord;
-    while (word.length > maxChars) { lines.push(word.slice(0, maxChars)); word = word.slice(maxChars); }
-    const last = lines[lines.length - 1];
-    if (last && last.length + 1 + word.length <= maxChars && !last.startsWith('http')) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
+  let line = '';
+  const push = () => { if (line) { lines.push(line); line = ''; } };
+  for (const word of pdfClean(text).split(/\s+/).filter(Boolean)) {
+    // Break over-long tokens (URLs, unbroken words) by rendered width,
+    // filling the current line first instead of wasting it.
+    let rest = word;
+    while (textWidth(rest, size) > width) {
+      const room = width - (line ? textWidth(line, size) + charEm(' ') * size : 0);
+      let take = 0;
+      while (take < rest.length && textWidth(rest.slice(0, take + 1), size) <= Math.max(room, size)) take++;
+      if (take === 0) { push(); continue; }
+      line = line ? `${line} ${rest.slice(0, take)}` : rest.slice(0, take);
+      rest = rest.slice(take);
+      push();
+    }
+    if (!rest) continue;
+    const candidate = line ? `${line} ${rest}` : rest;
+    if (textWidth(candidate, size) <= width) line = candidate;
+    else { push(); line = rest; }
   }
+  push();
   return lines.length ? lines : [''];
 }
 
@@ -168,7 +197,7 @@ function pdfLinesFor(article: ResearchArticle, meta: ResearchExportMeta): PdfLin
   const out: PdfLine[] = [];
   const add = (text: string, font: PdfLine['font'], size: number, spaceBefore = 0, indent = 0, color = '0.07 0.07 0.07', link?: string) => {
     const wrapped = wrapPdfText(text, size, indent);
-    wrapped.forEach((line, i) => out.push({ text: line, font, size, leading: size * 1.45, spaceBefore: i === 0 ? spaceBefore : 0, indent, color, link }));
+    wrapped.forEach((line, i) => out.push({ text: line, font, size, leading: size * 1.45, spaceBefore: i === 0 ? spaceBefore : 0, indent, color, link, keepWithNext: font === 'F2' && size >= 12 }));
   };
   const date = (meta.exportedAt ?? new Date()).toISOString().slice(0, 10);
   add(article.title, 'F2', 23, 0);
@@ -221,8 +250,12 @@ export function buildResearchPdf(article: ResearchArticle, meta: ResearchExportM
   const pages: Array<{ stream: string; links: string[] }> = [];
   let stream = ''; let links: string[] = []; let y = pageHeight - margin;
   const newPage = () => { pages.push({ stream, links }); stream = ''; links = []; y = pageHeight - margin; };
-  for (const line of pdfLinesFor(article, meta)) {
-    const needed = line.spaceBefore + line.leading;
+  const allLines = pdfLinesFor(article, meta);
+  for (let i = 0; i < allLines.length; i++) {
+    const line = allLines[i];
+    let needed = line.spaceBefore + line.leading;
+    // Never strand a heading at the foot of a page.
+    if (line.keepWithNext && allLines[i + 1]) needed += allLines[i + 1].spaceBefore + allLines[i + 1].leading;
     if (y - needed < bottom && stream) newPage();
     y -= line.spaceBefore;
     const x = margin + line.indent;
