@@ -444,13 +444,25 @@ export function buildSectionEvidencePack(
     const chunks = blocks.flatMap((block) => block.length <= 1000 ? [block] : block.match(/[\s\S]{1,1000}(?:\s|$)/g) ?? [block.slice(0, 1000)]);
     chunks.slice(0, 40).forEach((text, index) => passages.push({ id: `${source.id}-P${index + 1}`, sectionId: source.id, sectionTitle: source.title, blockIds: [], text }));
   }
-  const selected = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, maxPassages);
-  const chosen = selected.length ? selected : passages.slice(0, 8);
+  // Retrieve the full BM25-ranked candidate list, then apply the per-source
+  // cap DURING selection: excess passages from a dominant source are skipped
+  // and selection continues down the ranking, backfilling with next-best
+  // passages from other sources until the passage budget is filled or
+  // candidates are exhausted. (Capping after taking the global top
+  // maxPassages discarded the excess with no backfill, so one dominant
+  // source could leave the pack with only maxPerSource passages.)
+  const rankedCandidates = retrieve(passages, `${prompt} ${section.heading} ${section.purpose}`, passages.length);
+  const candidates = rankedCandidates.length ? rankedCandidates : passages;
+  const passageBudget = rankedCandidates.length ? maxPassages : Math.min(8, maxPassages);
   const grouped = new Map<string, Passage[]>();
-  for (const passage of chosen) {
+  let chosenCount = 0;
+  for (const passage of candidates) {
+    if (chosenCount >= passageBudget) break;
     const rows = grouped.get(passage.sectionId) ?? [];
-    if (rows.length < maxPerSource) rows.push(passage);
+    if (rows.length >= maxPerSource) continue;
+    rows.push(passage);
     grouped.set(passage.sectionId, rows);
+    chosenCount++;
   }
   const byId = new Map(ranked.map((source) => [source.id, source]));
   const entries: string[] = [];

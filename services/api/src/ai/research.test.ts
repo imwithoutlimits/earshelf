@@ -7,8 +7,10 @@ const sources: ResearchSource[] = [
   { id: 'S1', title: 'Official research', url: 'https://example.org/report', publishedDate: '2026-12-01', content: 'Evidence about the topic, including measured outcomes and limitations.'.repeat(30) },
   { id: 'S2', title: 'Independent review', url: 'https://example.net/review', publishedDate: '2026-11-20', content: 'Independent context, methodological limitations and alternative interpretations.'.repeat(25) },
 ];
-function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number } {
-  const ai = { id: 'fake', model: 'fake-model', calls: 0, async complete(_system: string, user: string) {
+function fakeAi(replies: string[], expandAudit = true): AiProvider & { calls: number; prompts: string[]; callOpts: Array<{ stage?: string; maxTokens?: number }> } {
+  const ai = { id: 'fake', model: 'fake-model', calls: 0, prompts: [] as string[], callOpts: [] as Array<{ stage?: string; maxTokens?: number }>, async complete(_system: string, user: string, opts?: { stage?: string; maxTokens?: number }) {
+    ai.prompts.push(user);
+    ai.callOpts.push(opts ?? {});
     const reply = replies[ai.calls++] ?? '';
     if (!expandAudit || !user.includes('NUMBERED CLAIM UNITS:')) return reply;
     let parsed: { approved?: boolean; issues?: string[]; caveats?: string[]; claimReviews?: Array<{ claimIndex: number; status: 'verified' | 'qualified' | 'rejected' | 'needs_research'; note: string; supportingEvidence?: Array<{ sourceId: string; excerpt: string }> }> };
@@ -343,4 +345,50 @@ test('source ranking caps same-domain concentration in leading evidence', () => 
   const leading = ranked.slice(0, 8);
   assert.ok(leading.filter((s) => s.url.includes('youtube.com')).length <= 2, 'leading evidence must not be dominated by one domain');
   assert.equal(ranked.length, 14, 'deferred same-domain sources remain available, not dropped');
+});
+
+test('section evidence backfills from other sources when one source dominates BM25', () => {
+  // S1's passages are short and keyword-dense, so they occupy the global
+  // BM25 top ranks; other sources are relevant but diluted. Capping after
+  // taking the top maxPassages would leave only maxPerSource passages.
+  const dominant: ResearchSource = {
+    id: 'S1', title: 'Dominant source', url: 'https://dominant.example.org/report', publishedDate: '2026-12-01',
+    content: Array.from({ length: 12 }, (_, i) => `markerS1P${i + 1} Nigeria youth employment statistics labour survey unemployment Nigeria youth employment statistics.`).join('\n\n'),
+  };
+  const others: ResearchSource[] = Array.from({ length: 5 }, (_, s) => ({
+    id: `S${s + 2}`, title: `Independent source ${s + 2}`, url: `https://source${s + 2}.example.net/report`, publishedDate: '2026-12-01',
+    content: Array.from({ length: 4 }, (_, i) => `markerS${s + 2}P${i + 1} Nigeria youth employment statistics are discussed alongside broader economic context, regional variation, seasonal patterns, informal work, education pathways, migration, household income, and measurement limitations in this longer passage.`).join('\n\n'),
+  }));
+  const pack = buildSectionEvidencePack([dominant, ...others], 'Nigeria youth employment statistics', { heading: 'Labour market outcomes', purpose: 'Assess youth employment and labour-force participation' }, 16_000, 10, 2);
+  const markers = pack.match(/markerS\d+P\d+/g) ?? [];
+  assert.equal(markers.length, 10, 'passage budget must be filled by backfilling, not left at the per-source cap');
+  for (const id of ['S2', 'S3', 'S4', 'S5']) assert.match(pack, new RegExp(`\\[${id}\\]`), `pack must include backfilled source ${id}`);
+  assert.ok(markers.filter((m) => m.startsWith('markerS1')).length <= 2, 'per-source cap still applies to the dominant source');
+  assert.ok(pack.length <= 16_000);
+});
+
+test('failed section gets exactly one smaller retry; successful sections are not regenerated', async () => {
+  const manySources: ResearchSource[] = Array.from({ length: 12 }, (_, s) => ({
+    id: `S${s + 1}`, title: `Report ${s + 1}`, url: `https://report${s + 1}.example.org/evidence`, publishedDate: '2026-12-01',
+    content: Array.from({ length: 6 }, (_, i) => `Evidence about the topic from report ${s + 1} passage ${i + 1}, including measured outcomes and limitations. `.repeat(11)).join('\n\n'),
+  }));
+  const first = '## Section One\n\n' + 'The first section explains the historical background and its evidence. '.repeat(3) + ' [S1]';
+  const second = '## Section Two\n\n' + 'The second section examines competing interpretations and limitations. '.repeat(3) + ' [S1]';
+  const ai = fakeAi([
+    JSON.stringify({ searchQueries: ['subject evidence'], sections: [{ heading: 'Section One', purpose: 'Explain background' }, { heading: 'Section Two', purpose: 'Compare interpretations' }] }),
+    JSON.stringify({ title: 'A useful article', summary: 'A concise evidence summary.', markdown: first, caveats: [] }),
+    'not valid JSON for section two',
+    JSON.stringify({ title: '', summary: '', markdown: second, caveats: [] }),
+    JSON.stringify({ approved: true, issues: [], caveats: [], claimReviews: [{ claimIndex: 0, status: 'verified', note: 'The source supports the statements.', supportingEvidence: [{ sourceId: 'S1', excerpt: 'Evidence about the topic from report 1 passage 1, including measured outcomes and limitations.' }] }] }),
+  ]);
+  const out = await buildResearchArticle(ai, 'Explain the evidence about the topic.', async () => manySources);
+  const writing = ai.callOpts.map((opts, i) => ({ opts, prompt: ai.prompts[i] })).filter((call) => call.opts.stage === 'writing');
+  assert.equal(writing.length, 3, 'one call for section one, first attempt + exactly one retry for section two');
+  assert.equal(writing.filter((call) => call.prompt.includes('section 1 of 2')).length, 1, 'successful section one must not be regenerated');
+  const sectionTwo = writing.filter((call) => call.prompt.includes('section 2 of 2'));
+  assert.equal(sectionTwo.length, 2);
+  assert.ok((sectionTwo[1].opts.maxTokens ?? 0) < (sectionTwo[0].opts.maxTokens ?? 0), 'retry uses a smaller token budget');
+  assert.ok(sectionTwo[1].prompt.length < sectionTwo[0].prompt.length, 'retry uses a smaller evidence pack');
+  assert.match(out.markdown, /Section One/);
+  assert.match(out.markdown, /Section Two/);
 });
