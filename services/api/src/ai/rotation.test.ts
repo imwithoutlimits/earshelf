@@ -92,3 +92,36 @@ test('structured retry classification uses provider status, not message digits',
   assert.equal(isRetryableProviderError(Object.assign(new Error('aborted'), { name: 'TimeoutError' })), true);
   assert.equal(isRetryableProviderError(new Error('The evidence check found no cited claim.')), false);
 });
+
+test('attempt logging records order, outcome, stage and rest; exhausted pool aggregates all providers', async () => {
+  const attempts: unknown[] = []; let exhausted: unknown = null;
+  const gemini = member('gemini', async () => { throw new ProviderError('Google Gemini returned 404', 404); });
+  const groq = member('groq', async () => 'not json');
+  const r = makeRotation([gemini, groq], { mode: 'failover', onAttempt: (a) => attempts.push(a), onExhausted: (stage, list) => { exhausted = { stage, list }; } });
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'writing', validate: () => false }), (e: Error) => {
+    assert.match(e.message, /^groq returned an invalid response format\. \(all providers failed: gemini error 404 \d+ms; groq invalid 502 \d+ms\)$/);
+    assert.equal(isRetryableProviderError(e), true); // last-error status preserved
+    return true;
+  });
+  assert.deepEqual(attempts.map((a) => [(a as { provider: string }).provider, (a as { outcome: string }).outcome, (a as { stage: string }).stage]), [['gemini', 'error', 'writing'], ['groq', 'invalid', 'writing']]);
+  assert.equal((attempts[0] as { restMs: number }).restMs, 10 * 60_000);
+  assert.equal((exhausted as { stage: string }).stage, 'writing');
+});
+
+test('timeout outcome is logged and single-provider error is unchanged', async () => {
+  const attempts: Array<{ outcome: string }> = [];
+  const only = member('gemini', async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); });
+  const r = makeRotation([only], { mode: 'failover', onAttempt: (a) => attempts.push(a), onExhausted: () => {} });
+  await assert.rejects(() => r.complete('s', 'u', { stage: 'writing' }), /aborted due to timeout$/);
+  assert.equal(attempts[0].outcome, 'timeout');
+});
+
+test('separate rotation instances isolate rest state (evaluating failure does not rest writing pool)', async () => {
+  let fail = true;
+  const mk = () => member('gemini', async () => { if (fail) throw new ProviderError('Google Gemini returned 404', 404); return 'OK'; });
+  const evaluating = makeRotation([mk()], { mode: 'failover', onAttempt: () => {}, onExhausted: () => {} });
+  const writing = makeRotation([mk()], { mode: 'failover', onAttempt: () => {}, onExhausted: () => {} });
+  await assert.rejects(() => evaluating.complete('s', 'u', { stage: 'evaluating' }));
+  fail = false;
+  assert.equal(await writing.complete('s', 'u', { stage: 'writing' }), 'OK'); // not rested by evaluating pool
+});

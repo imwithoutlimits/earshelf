@@ -7,7 +7,7 @@ export interface AiProvider {
   model: string;
   lastProvider?: string;
   lastModel?: string;
-  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean }): Promise<string>;
+  complete(system: string, user: string, opts?: { maxTokens?: number; validate?: (output: string) => boolean; stage?: string }): Promise<string>;
   stats?(): PoolStat[];
 }
 
@@ -96,6 +96,13 @@ export function isMismatchedLegacyConfig(cfg: { provider: string; base: string; 
  * above. Those stages need a known, capable model; weak members remain
  * available to lighter tasks.
  */
+/** Why a member is excluded from research, or null when eligible. Surfaced in pool logs/diagnostics so env problems are visible without guessing. */
+export function researchExclusionReason(member: { id: string; model: string }): string | null {
+  if (member.id === 'ollama') return 'local model excluded from research';
+  if (member.id === 'openrouter' && (member.model === 'openrouter/free' || member.model.endsWith(':free'))) return 'free-router model excluded from research; set OPENROUTER_MODEL to a named model';
+  if (member.id === 'legacy-openai-compatible' && isMismatchedLegacyConfig(config.ai)) return 'legacy model/base mismatch';
+  return null;
+}
 export function isResearchEligibleMember(member: { id: string; model: string }): boolean {
   if (member.id === 'ollama') return false;
   if (member.id === 'openrouter' && (member.model === 'openrouter/free' || member.model.endsWith(':free'))) return false;
@@ -106,7 +113,11 @@ export function isResearchEligibleMember(member: { id: string; model: string }):
 let warnedLegacyMismatch = false;
 
 let pools = new Map<string, PoolProvider>();
-function membersFor(allowGemini: boolean, task: AiTask): PoolMember[] {
+export interface PoolInfo { members: Array<{ id: string; model: string }>; excluded: Array<{ id: string; reason: string }> }
+function membersFor(allowGemini: boolean, task: AiTask): { members: PoolMember[]; excluded: Array<{ id: string; reason: string }> } {
+  const excluded: Array<{ id: string; reason: string }> = [];
+  for (const id of ['groq', 'gemini', 'cloudflare', 'openrouter']) if (!config.ai.pool.some((p) => p.id === id)) excluded.push({ id, reason: 'not configured (missing API key or base/account id)' });
+  if (!allowGemini && config.ai.pool.some((p) => p.id === 'gemini')) excluded.push({ id: 'gemini', reason: 'Gemini consent not given for this user/job' });
   const configured = config.ai.pool.filter((p) => p.id !== 'gemini' || allowGemini);
   const legacy: PoolMember[] = [];
   if (config.ai.provider === 'anthropic' && config.ai.key) legacy.push({ id: 'anthropic', label: 'Anthropic (legacy configured provider)', model: config.ai.model, complete: async (system, user, opts = {}) => withProviderSlot('anthropic', async () => {
@@ -137,22 +148,33 @@ function membersFor(allowGemini: boolean, task: AiTask): PoolMember[] {
     // Rank order for research: gemini (consent-gated) > groq > cloudflare >
     // openrouter (non-free) > valid legacy. Weak/unknown members are excluded
     // entirely rather than rotated onto for writing/auditing.
-    return [...ranked, ...legacy].filter(isResearchEligibleMember);
+    const all = [...ranked, ...legacy];
+    for (const m of all) { const reason = researchExclusionReason(m); if (reason) excluded.push({ id: m.id, reason }); }
+    return { members: all.filter(isResearchEligibleMember), excluded };
   }
-  return [...legacy, ...ranked];
+  return { members: [...legacy, ...ranked], excluded };
 }
 
-export function getAiProvider(options: { allowGemini?: boolean; task?: AiTask } = {}): AiProvider | null {
+/** Research pool composition + exclusion reasons, for diagnostics (no secrets). */
+export function researchPoolInfo(allowGemini: boolean): PoolInfo {
+  const { members, excluded } = membersFor(allowGemini, 'research');
+  return { members: members.map((m) => ({ id: m.id, model: m.model })), excluded };
+}
+
+export function getAiProvider(options: { allowGemini?: boolean; task?: AiTask; poolVariant?: 'standard' | 'critical' } = {}): AiProvider | null {
   const allowGemini = options.allowGemini === true;
   const task = options.task ?? 'document';
-  const members = membersFor(allowGemini, task);
+  // 'critical' isolates writing/verifying rest state from planning/evaluating:
+  // non-critical stages must not bench (rest) the providers writing needs.
+  const variant = options.poolVariant ?? 'standard';
+  const { members, excluded } = membersFor(allowGemini, task);
   if (!members.length) return null;
   // Research stages are sequential and quality-sensitive: always fail over in
   // rank order instead of round-robin, whatever AI_ROTATION says for lighter tasks.
   const mode = task === 'research' ? 'failover' as const : config.ai.rotation;
-  const key = `${allowGemini}:${task}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${mode}`;
+  const key = `${allowGemini}:${task}:${variant}:${members.map((m) => `${m.id}:${m.model}`).join(',')}:${mode}`;
   let pool = pools.get(key);
-  if (!pool) { pool = makeRotation(members, { mode }); pools.set(key, pool); }
+  if (!pool) { pool = makeRotation(members, { mode }); pools.set(key, pool); console.log(JSON.stringify({ event: 'ai_pool', task, variant, members: members.map((m) => ({ id: m.id, model: m.model })), excluded })); }
   const activePool = pool;
   return { get id() { return activePool.id; }, get model() { return activePool.model; }, get lastProvider() { return activePool.lastProvider; }, get lastModel() { return activePool.lastModel; }, complete: activePool.complete, stats: () => activePool.stats().map((row) => { const usage = providerUsage.get(row.id); const today = new Date().toISOString().slice(0, 10); return { ...row, inputTokens: usage?.day === today ? usage.inputTokens : 0, outputTokens: usage?.day === today ? usage.outputTokens : 0, estimatedUsd: usage?.day === today ? usage.estimatedUsd : 0, requestsToday: usage?.day === today ? usage.requestsToday : 0 }; }) };
 }
