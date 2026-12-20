@@ -157,10 +157,6 @@ public final class PlaybackService extends MediaSessionService {
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         MediaSession.Builder sessionBuilder = new MediaSession.Builder(this, player)
                 .setId("finishora-spike");
-        if (session != null) {
-            builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
-                    .setShowActionsInCompactView(new int[] {0, 1}));
-        }
         if (launch != null) {
             sessionBuilder.setSessionActivity(PendingIntent.getActivity(
                     this, 0, launch,
