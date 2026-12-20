@@ -14,6 +14,7 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { installGlobalHandlers } from './monitor';
 import { installNativeBridge } from './native/install';
+import { installNativeAuth } from './native/nativeAuth';
 
 document.documentElement.dataset.app = 'earshelf';
 
@@ -22,4 +23,7 @@ installGlobalHandlers();
 // The Finishora shell (Android) forwards ACTION_SEND shares and exposes the native kit;
 // this is a no-op on the plain web build (no window.Capacitor).
 void installNativeBridge();
+// Native Better Auth mapping: restore the bearer mirror from the Keystore-backed store
+// (also a no-op on the plain web build). See docs/android-spike/AUTH-MAP.md.
+void installNativeAuth();
 createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);

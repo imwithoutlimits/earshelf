@@ -6,7 +6,10 @@
   - WebView Local Storage: holds the Better Auth bearer token written by the shared
     client (packages/auth/src/client.ts, key "better-auth-bearer-token").
   - WebView Cookies: hold the Better Auth session cookie (sameSite=none, secure).
-  - The Keystore-backed secure store (non-exportable keys make restores useless, belt and braces).
+  - The Keystore-backed secure-store ciphertext (files/secure-store.json, written by
+    SecureStore.java; the AES key never leaves AndroidKeyStore, so a restored copy is
+    useless anyway).
+  - Temporary share-intake copies (files/spike-shares/).
 
   Dexie (the user library) lives in app_webview/Default/IndexedDB and is deliberately
   NOT excluded: user content should survive backup. The audio-blob-in-IndexedDB size
@@ -17,14 +20,14 @@
         <exclude domain="root" path="app_webview/Default/Local Storage/" />
         <exclude domain="root" path="app_webview/Default/Session Storage/" />
         <exclude domain="root" path="app_webview/Default/Cookies/" />
-        <exclude domain="sharedpref" path="FinishoraSecureStore.xml" />
-        <exclude domain="file" path="import-inbox/" />
+        <exclude domain="file" path="secure-store.json" />
+        <exclude domain="file" path="spike-shares/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="app_webview/Default/Local Storage/" />
         <exclude domain="root" path="app_webview/Default/Session Storage/" />
         <exclude domain="root" path="app_webview/Default/Cookies/" />
-        <exclude domain="sharedpref" path="FinishoraSecureStore.xml" />
-        <exclude domain="file" path="import-inbox/" />
+        <exclude domain="file" path="secure-store.json" />
+        <exclude domain="file" path="spike-shares/" />
     </device-transfer>
 </data-extraction-rules>

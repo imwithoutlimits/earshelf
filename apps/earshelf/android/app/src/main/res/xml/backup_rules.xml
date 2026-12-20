@@ -2,17 +2,19 @@
 <!--
   Auto Backup rules for Android 8-11 (API 26-30).
 
-  SPIKE FINDING, recorded in docs/android-spike/GO-NO-GO.md: on these versions the
-  WebView local-storage directory (app_webview/Default/Local Storage) is not addressable
-  by full-backup-content domains, so the Better Auth bearer token that the shared client
-  keeps in localStorage (packages/auth/src/client.ts) is included in cloud backups on
-  Android 8-11 devices. The durable fix is the post-go P0 SP-AUTH-4: move the token into
-  the Keystore-backed secure store (FinishoraSecureStore.xml below, which IS excluded).
-  Until then this is documented as a residual risk, not hidden.
+  SPIKE FINDING, recorded in docs/android-spike/AUTH-MAP.md (SP-AUTH-4): on these
+  versions the WebView local-storage directory (app_webview/Default/Local Storage) is
+  not addressable by full-backup-content domains, so the Better Auth bearer token that
+  the shared client keeps in localStorage (packages/auth/src/client.ts) is included in
+  cloud backups on Android 8-11 devices. The native mapping (spike work item 4) already
+  copies the token into the Keystore-backed secure store (files/secure-store.json,
+  excluded below - and useless after a restore anyway, because the AES key never
+  leaves AndroidKeyStore). The post-go P0 fix removes the localStorage copy on Android
+  entirely. Until then this stays a documented residual risk, not hidden.
 -->
 <full-backup-content>
-    <!-- Keystore keys are not exportable, so restored ciphertext is useless anyway; excluded regardless. -->
-    <exclude domain="sharedpref" path="FinishoraSecureStore.xml" />
-    <!-- Temporary file copies from the Share menu / SAF before import. Never user content yet. -->
-    <exclude domain="file" path="import-inbox/" />
+    <!-- Secure-store ciphertext (SecureStore.java writes files/secure-store.json). -->
+    <exclude domain="file" path="secure-store.json" />
+    <!-- Temporary copies from the Share menu / SAF before import (ShareIngest stages into files/spike-shares/). -->
+    <exclude domain="file" path="spike-shares/" />
 </full-backup-content>
