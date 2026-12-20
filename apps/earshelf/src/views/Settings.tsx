@@ -46,6 +46,8 @@ import { ApiError, apiPost, authClient, signOutUser } from '../api';
 import { dataApiDownload, dataApiPut, dataApiUpload } from '../dataApi';
 import { stopSync, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
+import { isNativePlatform } from '../native/capacitor';
+import { NativeDiagnostics } from '../components/NativeDiagnostics';
 import {
   PlanSummary,
   openPlans,
@@ -249,8 +251,8 @@ export function Settings() {
         : sync.state === 'error'
           ? `Sync issue: ${sync.error}`
           : pending > 0
-            ? `Saved locally · synced ${ago(sync.lastSyncedAt)} · ${pending} waiting`
-            : `Synced ${ago(sync.lastSyncedAt)}`;
+            ? 'Saved locally · synced ' + ago(sync.lastSyncedAt) + ' · ' + pending + ' waiting'
+            : 'Synced ' + ago(sync.lastSyncedAt);
 
   const activeProfile = VOICE_PROFILES.find((p) => p.id === profile);
   const readAloudOverrides = [nCitations, nEquations, nTables].filter(Boolean).length;
@@ -285,6 +287,9 @@ export function Settings() {
           </p>
         )}
       </div>
+
+      {/* Finishora spike only: native kit diagnostics, visible inside the Android shell. */}
+      {isNativePlatform() && <NativeDiagnostics />}
 
       {/* Tier 2: Atmosphere / Theme Selector (single-line compact pill labels) */}
       <SettingsSection title="Appearance" description="Choose the room look for your listening space.">

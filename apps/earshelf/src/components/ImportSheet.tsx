@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, Link2, ClipboardPaste, X } from 'lucide-react';
 import { analyze, DEFAULT_CLEANUP, cleanPages, listSections } from '@wells/core';
 import type { CleanupFlag, CleanupOptions, CleanupReport, ReadingMode, ShareIntent } from '@wells/core';
@@ -12,9 +12,12 @@ import { Sheet } from './Sheet';
 import { ocrUsed } from '../importers/ocrUsage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Select } from '@wells/ui';
+import { isNativePlatform } from '../native/capacitor';
+import { nativeImport } from '../native/finishoraNative';
+import { bytesToFile } from '../native/shareToImport';
 type Tab = 'file' | 'paste' | 'link';
 
-export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClose: () => void; onDone: (docId: string) => void; defaultWellId?: string; initial?: ShareIntent }) {
+export function ImportSheet({ onClose, onDone, defaultWellId, initial, nativeFiles }: { onClose: () => void; onDone: (docId: string) => void; defaultWellId?: string; initial?: ShareIntent; nativeFiles?: File[] }) {
   const plan = usePlan();
   const canBatch = useHasFeature('batch_processing');
   const canOcr = useHasFeature('ocr');
@@ -69,6 +72,21 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
   });
   const onPaste = () => guard(async () => { ready(importPaste(text, title || undefined)); });
   const onLink = () => guard(async () => { setStage('Fetching page…'); const r = await importUrl(url.trim()); if (!cancelled.current) ready(r); });
+  // A share the native shell picked up arrives as real files: run the normal file flow once.
+  const handledNativeFiles = useRef(false);
+  useEffect(() => {
+    if (!nativeFiles?.length || handledNativeFiles.current) return;
+    handledNativeFiles.current = true;
+    void onFiles(nativeFiles);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  // Inside the shell the dropzone opens the system file browser (SAF) instead of the WebView chooser.
+  const onNativePick = async () => {
+    try {
+      const picked = await nativeImport.pick(canBatch);
+      const files = picked.files.map((f) => bytesToFile(f));
+      if (files.length) void onFiles(files);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not open the file picker.'); }
+  };
 
   const finish = async () => {
     if (!imp) return;
@@ -97,10 +115,11 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
 
             {tab === 'file' && (
               <label className={`dropzone ${drag ? 'drag' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-                onDrop={(e) => { e.preventDefault(); setDrag(false); void onFiles(e.dataTransfer.files); }}>
+                onDrop={(e) => { e.preventDefault(); setDrag(false); void onFiles(e.dataTransfer.files); }}
+                onClick={(e) => { if (isNativePlatform()) { e.preventDefault(); void onNativePick(); } }}>
                 <FileUp size={28} aria-hidden />
                 <strong>Choose a file or drop it here</strong>
-                <span>PDF, EPUB, Word, Markdown, text or HTML</span>
+                <span>{isNativePlatform() ? 'Opens the system file browser — PDF, EPUB, Word, Markdown, text or HTML' : 'PDF, EPUB, Word, Markdown, text or HTML'}</span>
                 <input type="file" accept={ACCEPT} multiple onChange={(e) => e.target.files && void onFiles(e.target.files)} />
               </label>
             )}

@@ -20,6 +20,8 @@ import { installQueueAdvance, setQueueStarter, useQueue, useQueueNotice } from '
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { setMonitorUser } from './monitor';
 import { parseShare } from '@wells/core';
+import { clearNativeSharedFiles, setNativeShareHandler } from './native/install';
+import type { AppSharePayload } from './native/shareToImport';
 import { useAutoIndex } from './semantic';
 import { useCapabilities } from './serverVoice';
 import { askLibrary, voiceChat } from './semantic';
@@ -67,7 +69,8 @@ export default function App() {
   const welcomeInitialized = useRef(false);
   const [fullPlayer, setFullPlayer] = useState(false);
   // Something shared from the phone's Share menu or the browser extension arrives in the address.
-  const [share, setShare] = useState(() => parseShare(location.search));
+  // Inside the Finishora shell, native ACTION_SEND shares arrive through the same state (see setNativeShareHandler).
+  const [share, setShare] = useState<AppSharePayload | null>(() => parseShare(location.search));
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
   // Documents are prepared for search by meaning in the background, after each sync.
@@ -89,7 +92,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const load = () => { if (!cancelled) void import('@fontsource-variable/literata'); };
-    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => void; cancelIdleCallback?: (id: number) => void };
     if (typeof idleWindow.requestIdleCallback === 'function') {
       const id = idleWindow.requestIdleCallback(load, { timeout: 2500 });
       return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
@@ -102,7 +105,7 @@ export default function App() {
     if (look !== 'dark') return;
     let cancelled = false;
     const load = () => { if (!cancelled) void import('@fontsource/barlow-condensed/600.css'); };
-    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const idleWindow = window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => void; cancelIdleCallback?: (id: number) => void };
     if (typeof idleWindow.requestIdleCallback === 'function') {
       const id = idleWindow.requestIdleCallback(load, { timeout: 2000 });
       return () => { cancelled = true; idleWindow.cancelIdleCallback?.(id); };
@@ -171,6 +174,8 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [welcomeVisible]);
   useEffect(() => { if (share && gateOpen) { setImportMode(share.kind === 'text' ? 'paste' : share.kind === 'url' ? 'link' : 'file'); setImporting(true); history.replaceState(null, '', location.pathname); } }, [share, gateOpen]);
+  // The native shell forwards ACTION_SEND shares here; they open the same ImportSheet as PWA shares.
+  useEffect(() => setNativeShareHandler((payload) => setShare(payload)), []);
   // Moving to a new screen moves keyboard and screen-reader focus to it, instead of leaving it on the old button.
   useEffect(() => { if (firstRender.current) { firstRender.current = false; return; } if (searching && !reader && !reviewing) return; mainRef.current?.focus({ preventScroll: true }); }, [view, reader?.docId, reviewing, searching]);
 
@@ -243,7 +248,7 @@ export default function App() {
       if (!pendingResearchTopic) { setPendingResearchTopic(command); return 'Who is this research for: a casual reader, a student, a researcher, or a professional?'; }
       const audience = /\b(casual|general reader|everyday reader)\b/.test(lower) ? 'Casual reader'
         : /\b(student|school|university|learner)\b/.test(lower) ? 'Student'
-        : /\b(researcher|academic|scholar)\b/.test(lower) ? 'Researcher'
+        : /\b(researcher|academic)\b/.test(lower) ? 'Researcher'
         : /\b(professional|industry|practitioner|executive)\b/.test(lower) ? 'Professional' : '';
       if (!audience) return 'Please say casual reader, student, researcher, or professional.';
       const topic = pendingResearchTopic; setPendingResearchTopic(null); openResearch('web', undefined, topic, audience);
@@ -314,7 +319,7 @@ export default function App() {
 
     if (voiceContextDoc.current && /\b(this book|that book|this author|that author|the author|it|they|he|she)\b/i.test(command) && /\b(what|who|when|where|why|how|explain|tell me|say|says)\b/i.test(command)) {
       const answer = await askLibrary(command, [voiceContextDoc.current]);
-      const cited = answer.citations.map((x) => x.documentTitle + (x.sectionTitle ? ', ' + x.sectionTitle : '')).join('; ');
+      const cited = answer.citations.map((c) => c.documentTitle + (c.sectionTitle ? ', ' + c.sectionTitle : '')).join('; ');
       return answer.found ? answer.answer + (cited ? ' I found that in ' + cited + '.' : '') : 'I am still looking at the book we just discussed, but I cannot find that answer in its text. Would you like to open it or ask about another book?';
     }
     if (/\b(what was|which was|show me).*(last|recent).*(book|read)|\b(last book i read|what did i last read)\b/.test(lower)) {
@@ -411,7 +416,7 @@ export default function App() {
         ))}
       </nav>
 
-      {importing && <Suspense fallback={<div className="view-loading" role="status">Preparing importer…</div>}><ImportSheet initial={share ?? (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} onClose={() => { setImporting(false); setShare(null); }} onDone={(id) => { setImporting(false); setShare(null); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} /></Suspense>}
+      {importing && <Suspense fallback={<div className="view-loading" role="status">Preparing importer…</div>}><ImportSheet initial={share && share.kind !== 'files' ? share : (importMode === 'paste' ? { kind: 'text', text: '' } : importMode === 'link' ? { kind: 'url', url: '' } : undefined)} nativeFiles={share?.kind === 'files' ? share.files : undefined} onClose={() => { setImporting(false); setShare(null); clearNativeSharedFiles(); }} onDone={(id) => { setImporting(false); setShare(null); clearNativeSharedFiles(); if (player.getSnapshot().documentId?.startsWith('sample-')) { player.pause(); player.load({ documentId: '', title: '', sectionTitles: {} }, []); } void db.docs.filter((doc) => !doc.ephemeral).count().then((count) => count === 1 ? setSetting('firstImportReady', id) : undefined); open(id); }} /></Suspense>}
     </div>
     </AuthContext.Provider>
   );
