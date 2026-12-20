@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.speech.RecognitionSupport;
+import android.speech.RecognitionSupportCallback;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
@@ -146,7 +147,7 @@ public final class FinishoraNativePlugin extends Plugin {
                         new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-NG"),
                         getContext().getMainExecutor(),
-                        new SpeechRecognizer.RecognitionSupportCallback() {
+                        new RecognitionSupportCallback() {
                             @Override
                             public void onSupportResult(RecognitionSupport support) {
                                 List<String> installed = support.getInstalledOnDeviceLanguages();
