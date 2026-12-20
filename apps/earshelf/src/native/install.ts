@@ -18,7 +18,7 @@ export async function installNativeShell(): Promise<void> {
     new Promise<void>((resolve) => setTimeout(resolve, 3000)),
   ]);
   try {
-    const pending = await drainPendingImports();
+    const pending = await Promise.race([drainPendingImports(), new Promise<never[]>((r) => setTimeout(() => r([]), 3000))]);
     if (!pending.length) return;
     const [{ importFile, importPaste }, { saveImport, defaultCleanup }] = await Promise.all([
       import('../importers/index'),

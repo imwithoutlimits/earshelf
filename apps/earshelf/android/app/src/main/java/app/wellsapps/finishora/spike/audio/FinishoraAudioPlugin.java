@@ -46,6 +46,7 @@ public final class FinishoraAudioPlugin extends Plugin {
     /** Tap-time warm-up only; deliberately does NOT start the foreground service. */
     @PluginMethod
     public void activate(PluginCall call) {
+        requestNotificationPermission();
         call.resolve();
     }
 

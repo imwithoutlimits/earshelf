@@ -51,7 +51,10 @@ const NAV: Array<{ id: View; label: string; Icon: ComponentType<{ size?: number 
 ];
 
 export default function App() {
-  const { session, ready } = useSession();
+  const { session, ready: sessionReady } = useSession();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setBootTimedOut(true), 8000); return () => clearTimeout(t); }, []);
+  const ready = sessionReady || bootTimedOut;
   const account = session;
   const accountName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const avatarUrl = account?.user.image ?? undefined;

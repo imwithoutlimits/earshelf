@@ -109,3 +109,9 @@ farm exists.
   rejection) and App-Links auto-verify failure are EXPECTED evidence, all other
   failures are gate inputs. Until this table is filled from real devices, the device
   gate is PENDING and no GO claim may be made.
+
+### Partial smoke evidence — TECNO SPARK 20, 2026-12-20 (throwaway-key APK, smoke only)
+- Paste-text device-voice narration continued on lock screen >5 min: PARTIAL PASS (D1/D11 subset; 30-min gate still pending, same-key build required).
+- Login failed-to-fetch: EXPECTED (D7 AUTH-P0 origin rejection).
+- Book upload via WebView file input: FAIL — page reload, stuck splash, narration continued. Fix: native SAF picker + boot timeouts.
+- Lock-screen player/notification pause-stop: FAIL — no card. Fix: mirror MediaItem metadata once, MediaStyle fallback actions, fresh channel, permission at activate.

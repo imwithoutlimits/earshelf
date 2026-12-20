@@ -28,3 +28,8 @@ export function pendingImportToFile(item: PendingImport): File | null {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new File([bytes], item.name || 'shared-file', { type: item.mime || 'application/octet-stream' });
 }
+
+export async function pickNativeDocument(): Promise<number> {
+  const r = await callPlugin<{ queued?: number }>('FinishoraNative', 'pickDocument');
+  return r?.queued ?? 0;
+}

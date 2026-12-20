@@ -6,6 +6,7 @@ import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
 import app.wellsapps.finishora.spike.audio.FinishoraAudioPlugin;
+import app.wellsapps.finishora.spike.audio.PlaybackService;
 import app.wellsapps.finishora.spike.nativekit.FinishoraNativePlugin;
 
 /**
@@ -26,6 +27,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FinishoraAudioPlugin.class);
         super.onCreate(savedInstanceState);
         FinishoraNativePlugin.handleIncomingIntent(this, getIntent());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 4101) PlaybackService.refreshIfRunning();
     }
 
     @Override

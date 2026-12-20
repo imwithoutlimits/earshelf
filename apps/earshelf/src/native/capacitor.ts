@@ -75,5 +75,9 @@ export async function callPlugin<T = unknown>(
   if (!p) return null;
   const fn = p[method];
   if (typeof fn !== 'function') return null;
-  return (await (fn as (a: Record<string, unknown>) => Promise<T>)(args)) ?? null;
+  const timeoutMs = method === 'pickDocument' ? 300000 : 10000;
+  return await Promise.race([
+    (fn as (a: Record<string, unknown>) => Promise<T>)(args).then((v) => v ?? null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
 }

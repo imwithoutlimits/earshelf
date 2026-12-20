@@ -18,6 +18,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -66,8 +68,10 @@ public final class FinishoraNativePlugin extends Plugin {
         String key = call.getString("key");
         new Thread(() -> {
             JSObject result = new JSObject();
-            String value = key == null ? null : store().get(key);
-            if (value != null) result.put("value", value);
+            try {
+                String value = key == null ? null : store().get(key);
+                if (value != null) result.put("value", value);
+            } catch (Exception ignored) { }
             call.resolve(result);
         }, "finishora-secure").start();
     }
@@ -127,6 +131,36 @@ public final class FinishoraNativePlugin extends Plugin {
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
         return "text/plain";
+    }
+
+    /** Native SAF picker: copy survives WebView/activity recreation. */
+    @PluginMethod
+    public void pickDocument(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/pdf", "application/epub+zip", "application/msword",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "text/plain", "text/markdown", "text/html"});
+        startActivityForResult(call, intent, "pickResult");
+    }
+
+    @ActivityCallback
+    private void pickResult(PluginCall call, ActivityResult result) {
+        int queued = 0;
+        try {
+            if (result.getResultCode() == android.app.Activity.RESULT_OK
+                    && result.getData() != null && result.getData().getData() != null) {
+                File dir = new File(getContext().getFilesDir(), "spike-shares");
+                if (dir.exists() || dir.mkdirs()) {
+                    if (copyUri(getActivity(), dir, result.getData().getData())) queued = 1;
+                }
+            }
+        } catch (Exception ignored) { }
+        if (call != null) {
+            JSObject r = new JSObject(); r.put("queued", queued); call.resolve(r);
+        }
     }
 
     /** Speech probe: recognizer availability + en-NG support. Never records. */
