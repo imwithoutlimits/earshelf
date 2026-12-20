@@ -12,7 +12,9 @@ apply plugin: 'com.android.application'
 def spikeStoreFile = System.getenv('SPIKE_STORE_FILE') ?: (project.hasProperty('spikeKeystoreFile') ? project.property('spikeKeystoreFile') : null)
 def spikeStorePassword = System.getenv('SPIKE_STORE_PASSWORD') ?: (project.hasProperty('spikeKeystorePassword') ? project.property('spikeKeystorePassword') : null)
 def spikeKeyAlias = System.getenv('SPIKE_KEY_ALIAS') ?: (project.hasProperty('spikeKeyAlias') ? project.property('spikeKeyAlias') : null)
-def spikeKeyPassword = System.getenv('SPIKE_KEY_PASSWORD') ?: (project.hasProperty('spikeKeyPassword') ? project.property('spikeKeyPassword') : null)
+// PKCS12 keystores use the store password for the key entry (keytool
+// ignores a distinct -keypass), so keyPassword must be the store password.
+def spikeKeyPassword = spikeStorePassword
 def spikeSigningReady = spikeStoreFile && spikeStorePassword && spikeKeyAlias && spikeKeyPassword
 
 android {
