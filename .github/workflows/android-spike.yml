@@ -102,7 +102,7 @@ jobs:
           else
             echo "::warning::SPIKE_* secrets incomplete (missing:$missing) — generating an EPHEMERAL throwaway keystore in this runner. Spike ID only, NEVER for Play. Download the android-spike-ephemeral-keystore artifact promptly, copy its values into the SPIKE_* secrets for upgrade-test reuse, then delete the artifact."
             STORE_PASS="$(openssl rand -hex 24)"
-            KEY_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$STORE_PASS" # PKCS12: key password must equal store password
             echo "::add-mask::$STORE_PASS"
             echo "::add-mask::$KEY_PASS"
             keytool -genkeypair -v -keystore "$RUNNER_TEMP/spike-release.keystore" -alias spike \
@@ -152,7 +152,7 @@ jobs:
 
       - name: Build the R8 release AAB + run the release unit tests
         working-directory: apps/earshelf/android
-        run: ./gradlew --no-daemon :app:bundleRelease :app:testReleaseUnitTest :app:processReleaseMainManifest
+        run: ./gradlew --no-daemon :app:bundleRelease :app:assembleRelease :app:testReleaseUnitTest :app:processReleaseMainManifest
 
       - name: Merged-manifest permission audit
         run: |
@@ -199,6 +199,14 @@ jobs:
         with:
           name: android-spike-release-aab
           path: apps/earshelf/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: warn
+
+      - name: Upload the same-key release APK (device install + D24 upgrade)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-release-apk
+          path: apps/earshelf/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
       - name: Upload the R8 mapping
