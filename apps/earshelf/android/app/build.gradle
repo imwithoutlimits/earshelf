@@ -1,0 +1,86 @@
+apply plugin: 'com.android.application'
+
+// Finishora Capacitor 9 feasibility spike (temporary ID — not a permanent identity).
+android {
+    namespace "app.wellsapps.finishora.spike"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "app.wellsapps.finishora.spike"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.1.0-spike.1"
+    }
+
+    signingConfigs {
+        // Spike-only signing, injected by CI via gradle properties
+        // (-PspikeKeystoreFile=... etc). Never committed. If absent, the
+        // release bundle is built UNSIGNED and the go/no-go report says so —
+        // only a signed release AAB counts as evidence (spec section 3).
+        if (project.hasProperty('spikeKeystoreFile')) {
+            spikeRelease {
+                storeFile file(project.property('spikeKeystoreFile'))
+                storePassword project.property('spikeKeystorePassword')
+                keyAlias project.property('spikeKeyAlias')
+                keyPassword project.property('spikeKeyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            // Spec: release AABs with R8 are the only evidence that counts.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (project.hasProperty('spikeKeystoreFile')) {
+                signingConfig signingConfigs.spikeRelease
+            }
+        }
+    }
+
+    // Keep resource shrinker from stripping launch theme colors referenced
+    // only from the manifest.
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/AL2.0', 'META-INF/LGPL2.1']
+        }
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+
+    // The single native playback pipeline for BOTH narration paths
+    // (docs/spike/TTS-ARCHITECTURE.md).
+    implementation "androidx.media3:media3-common:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-exoplayer:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-session:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-datasource:${rootProject.ext.androidxMedia3Version}"
+
+    implementation "androidx.core:core-ktx:${rootProject.ext.androidxCoreVersion}"
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.activity:activity:${rootProject.ext.androidxActivityVersion}"
+    implementation "androidx.browser:browser:${rootProject.ext.androidxBrowserVersion}"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        // FCM is explicitly out of scope for the spike (spec section 2.2).
+        throw new GradleException("google-services.json detected: FCM is out of scope for this spike and must not ship.")
+    }
+} catch (FileNotFoundException ignored) {
+    // Expected — no google-services.json should exist in this spike.
+}

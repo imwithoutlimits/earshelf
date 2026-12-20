@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Data extraction rules for API 31+ (spec section 2.1.4).
+  Auth secrets are excluded from BOTH cloud backup and device-to-device
+  transfer: a restored device must sign in again. Everything else (library
+  metadata, narration queue state) may transfer, with the honest caveat in
+  the go/no-go report that WebView-stored library data (Dexie/IndexedDB) is
+  best-effort under D2D and the export/import path is the guarantee.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="finishora_spike_secure.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="finishora_spike_secure.xml" />
+    </device-transfer>
+</data-extraction-rules>

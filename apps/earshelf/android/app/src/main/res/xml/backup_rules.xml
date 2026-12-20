@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Auto Backup rules for API <= 32 (spec section 2.1.4).
+  Sensitive authentication material is EXCLUDED from backups.
+  The Keystore itself is not backupable at all (AndroidKeyStore keys never
+  leave the hardware), so ciphertext without its key is noise — but it is
+  still excluded so no secrets ever sit in Google Drive backups.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="finishora_spike_secure.xml" />
+</full-backup-content>

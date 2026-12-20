@@ -1,0 +1,27 @@
+ext {
+    // ---- WellsApps spike pins (spec section 1) -------------------------------
+    // minSdk 26 keeps Android 8+ devices (TECNO SPARK 20 class included).
+    minSdkVersion = 26
+    compileSdkVersion = 37
+    targetSdkVersion = 37
+
+    // ---- AndroidX / template variables used by the Capacitor android module --
+    // Provisional pins, recorded in docs/spike/DEVIATIONS.md; the go/no-go
+    // report must carry the final resolved versions from CI.
+    androidxActivityVersion = '1.11.0'
+    androidxAppCompatVersion = '1.7.1'
+    androidxBrowserVersion = '1.9.0'
+    androidxCoreVersion = '1.17.0'
+    androidxCoreSplashScreenVersion = '1.0.1'
+    androidxWebkitVersion = '1.14.0'
+    androidxMaterialVersion = '1.13.0'
+    androidxCoordinatorLayoutVersion = '1.3.0'
+    androidxFragmentVersion = '1.8.9'
+    androidxLocalBroadcastVersion = '1.1.0'
+    androidxMedia3Version = '1.8.0'
+    junitVersion = '4.13.2'
+    androidxTestCoreVersion = '1.7.0'
+    androidxTestJunitVersion = '1.3.0'
+    androidxTestEspressoCoreVersion = '3.7.0'
+    androidxTestRunnerVersion = '1.7.0'
+}
