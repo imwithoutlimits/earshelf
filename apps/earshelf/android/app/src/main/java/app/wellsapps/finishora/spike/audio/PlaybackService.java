@@ -23,6 +23,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -118,10 +119,58 @@ public final class PlaybackService extends MediaSessionService {
     private String title = "";
     private String author = "";
     private long speechStartedAtMs = 0;
+    private long speechElapsedBaseMs = 0;
+    private long speechElapsedSinceMs = 0;
     private int speechSeq = 0;
     private String currentSpeechId = "";
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
+
+    /**
+     * Session-facing player. In SPEECH mode the silence mirror is a short
+     * looping WAV, so its raw position cycles and the lock-screen seekbar
+     * swings back/forth. Report indeterminate duration, no seeking, and a
+     * monotonic elapsed position instead. AUDIO mode passes through real
+     * chunk position/duration.
+     */
+    private final class SessionPlayer extends ForwardingPlayer {
+        SessionPlayer(Player delegate) { super(delegate); }
+
+        @Override public long getDuration() {
+            return mode == Mode.SPEECH ? C.TIME_UNSET : super.getDuration();
+        }
+
+        @Override public long getCurrentPosition() {
+            return mode == Mode.SPEECH ? speechElapsedMs() : super.getCurrentPosition();
+        }
+
+        @Override public boolean isCurrentMediaItemSeekable() {
+            return mode != Mode.SPEECH && super.isCurrentMediaItemSeekable();
+        }
+
+        @Override public Player.Commands getAvailableCommands() {
+            Player.Commands commands = super.getAvailableCommands();
+            if (mode != Mode.SPEECH) return commands;
+            return commands.buildUpon()
+                    .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .remove(Player.COMMAND_SEEK_FORWARD)
+                    .remove(Player.COMMAND_SEEK_BACK)
+                    .build();
+        }
+    }
+
+    private long speechElapsedMs() {
+        long elapsed = speechElapsedBaseMs;
+        if (speechElapsedSinceMs > 0) {
+            elapsed += Math.max(0, System.currentTimeMillis() - speechElapsedSinceMs);
+        }
+        return elapsed;
+    }
+
+    private void freezeSpeechElapsed() {
+        speechElapsedBaseMs = speechElapsedMs();
+        speechElapsedSinceMs = 0;
+    }
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -155,7 +204,7 @@ public final class PlaybackService extends MediaSessionService {
         player.addListener(playerListener);
 
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        MediaSession.Builder sessionBuilder = new MediaSession.Builder(this, player)
+        MediaSession.Builder sessionBuilder = new MediaSession.Builder(this, new SessionPlayer(player))
                 .setId("finishora-spike");
         if (launch != null) {
             sessionBuilder.setSessionActivity(PendingIntent.getActivity(
@@ -272,6 +321,8 @@ public final class PlaybackService extends MediaSessionService {
 
     public void loadDocument(String documentTitle, String documentAuthor, List<QueueModel.Utterance> utterances) {
         stopInternal(false);
+        speechElapsedBaseMs = 0;
+        speechElapsedSinceMs = 0;
         title = documentTitle == null ? "" : documentTitle;
         author = documentAuthor == null ? "" : documentAuthor;
         queue.load(utterances);
@@ -294,6 +345,7 @@ public final class PlaybackService extends MediaSessionService {
     public void pause() {
         if (!playingDesired && mode == Mode.NONE) return;
         playingDesired = false;
+        freezeSpeechElapsed();
         if (speech != null) speech.stop();
         if (player != null) player.pause();
         releaseWakeLock();
@@ -368,6 +420,7 @@ public final class PlaybackService extends MediaSessionService {
         ensureMirror();
         acquireWakeLock();
         speechStartedAtMs = System.currentTimeMillis();
+        if (speechElapsedSinceMs == 0) speechElapsedSinceMs = speechStartedAtMs;
         currentSpeechId = "utt-" + (++speechSeq) + "-" + queue.index();
         speech.setRate(rate);
         speech.speak(utterance.spoken, currentSpeechId);
@@ -454,6 +507,7 @@ public final class PlaybackService extends MediaSessionService {
 
     private void finishDocument() {
         playingDesired = false;
+        freezeSpeechElapsed();
         mode = Mode.NONE;
         if (speech != null) speech.stop();
         if (player != null) player.pause();
