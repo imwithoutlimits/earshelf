@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup rules for Android 8-11 (API 26-30).
+
+  SPIKE FINDING, recorded in docs/android-spike/GO-NO-GO.md: on these versions the
+  WebView local-storage directory (app_webview/Default/Local Storage) is not addressable
+  by full-backup-content domains, so the Better Auth bearer token that the shared client
+  keeps in localStorage (packages/auth/src/client.ts) is included in cloud backups on
+  Android 8-11 devices. The durable fix is the post-go P0 SP-AUTH-4: move the token into
+  the Keystore-backed secure store (FinishoraSecureStore.xml below, which IS excluded).
+  Until then this is documented as a residual risk, not hidden.
+-->
+<full-backup-content>
+    <!-- Keystore keys are not exportable, so restored ciphertext is useless anyway; excluded regardless. -->
+    <exclude domain="sharedpref" path="FinishoraSecureStore.xml" />
+    <!-- Temporary file copies from the Share menu / SAF before import. Never user content yet. -->
+    <exclude domain="file" path="import-inbox/" />
+</full-backup-content>

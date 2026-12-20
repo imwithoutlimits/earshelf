@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Temporary spike label. The store listing name is a post-go decision; nothing here
+         is production-registered. -->
+    <string name="app_name">Finishora</string>
+    <string name="spike_channel">Finishora playback</string>
+</resources>

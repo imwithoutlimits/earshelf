@@ -1,0 +1,71 @@
+apply plugin: 'com.android.application'
+
+// Finishora Capacitor 9 feasibility spike - the ONLY Android build of the app.
+// The release signing key is injected by CI (SPIKE_* env vars, see
+// .github/workflows/android-spike.yml). The key is a throwaway spike keystore, NOT
+// the Play upload key; the go/no-go report treats the AAB as pipeline proof only.
+
+android {
+    namespace "app.wellsapps.finishora.spike"
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "app.wellsapps.finishora.spike"
+        minSdk 26
+        targetSdk 37
+        versionCode 1
+        versionName "0.1.0-spike.1"
+    }
+
+    signingConfigs {
+        release {
+            def storeFilePath = System.getenv("SPIKE_STORE_FILE")
+            if (storeFilePath != null) {
+                storeFile file(storeFilePath)
+                storePassword System.getenv("SPIKE_STORE_PASSWORD")
+                keyAlias System.getenv("SPIKE_KEY_ALIAS")
+                keyPassword System.getenv("SPIKE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            // R8 runs by default in AGP 9; the emitted mapping.txt is spike evidence, uploaded by CI.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("SPIKE_STORE_FILE") != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // The Capacitor 9 runtime bridge (root node_modules, wired by capacitor.settings.gradle).
+    implementation project(':capacitor-android')
+
+    // Media3: the unified media session that owns background playback for BOTH voice paths
+    // (server audio chunks via ExoPlayer, device voice via Android TextToSpeech).
+    implementation "androidx.media3:media3-common:1.8.0"
+    implementation "androidx.media3:media3-exoplayer:1.8.0"
+    implementation "androidx.media3:media3-session:1.8.0"
+
+    // Custom Tabs: Better Auth OAuth / magic-link flows stay in the system browser.
+    implementation "androidx.browser:browser:1.8.0"
+
+    // App shell theme (BridgeActivity extends an AppCompat theme).
+    implementation "androidx.appcompat:appcompat:1.7.0"
+
+    // Plain JUnit for the pure-logic native tests (QueueModel), run in CI via :app:testReleaseUnitTest.
+    testImplementation "junit:junit:4.13.2"
+}

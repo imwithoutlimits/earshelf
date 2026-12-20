@@ -1,0 +1,5 @@
+// Top-level build file for the Finishora spike.
+// AGP is resolved through the plugins DSL (repositories in settings.gradle).
+plugins {
+    id 'com.android.application' version '9.4.1' apply false
+}

@@ -4,3 +4,18 @@ dist
 .env.local
 *.log
 site-dist
+
+# ---------------------------------------------------------------------------
+# Android spike platform (apps/earshelf/android)
+# Everything Capacitor sync and Gradle produce is generated, never committed.
+apps/earshelf/android/.gradle/
+apps/earshelf/android/app/build/
+apps/earshelf/android/build/
+apps/earshelf/android/local.properties
+apps/earshelf/android/app/src/main/assets/public/
+apps/earshelf/android/app/src/main/assets/capacitor.config.json
+apps/earshelf/android/app/src/main/assets/native-plugins.js
+apps/earshelf/android/key.properties
+apps/earshelf/android/*.jks
+apps/earshelf/android/*.keystore
+apps/earshelf/android/app/release/

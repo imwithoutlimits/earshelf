@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain geometric F inside the adaptive-icon safe zone (centered, 66dp circle). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- vertical stem -->
+    <path
+        android:fillColor="#F5F2EB"
+        android:pathData="M42,36 h10 v36 h-10 z" />
+    <!-- top bar -->
+    <path
+        android:fillColor="#F5F2EB"
+        android:pathData="M42,36 h26 v10 h-26 z" />
+    <!-- mid bar -->
+    <path
+        android:fillColor="#F5F2EB"
+        android:pathData="M42,56 h19 v10 h-19 z" />
+    <!-- listening dot: the one thing that makes the mark an audio mark, not a letter -->
+    <path
+        android:fillColor="#F5F2EB"
+        android:pathData="M63,62 a5,5 0 1 1 0.01,0 z" />
+</vector>
