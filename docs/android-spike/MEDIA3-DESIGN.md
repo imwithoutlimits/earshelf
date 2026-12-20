@@ -90,7 +90,7 @@ Commands (`FinishoraAudioPlugin`, plugin name `FinishoraAudio`):
 | Method | Args | Effect |
 | --- | --- | --- |
 | `activate` | — | No-op acknowledgement; never starts the foreground service. |
-| `loadDocument` | `documentId, title, author, utterances[{spoken, pauseAfterMs, blockId, sectionId, kind}]` | Stop current state, load the queue, show the paused card. |
+| `loadDocument` | `documentId, title, author, startIndex, coverBg, coverInk, coverArt, coverSeed, estimatedDurationMs, utterances[{spoken, pauseAfterMs, blockId, sectionId, kind}]` | Stop current state, load the queue, redraw the shelf cover natively as media artwork, show the paused card. |
 | `setChunks` | `chunks[{url?, dataB64?, items[{index,startMs}], durationMs}]` | Stage cache copies off-thread, then hand the list to the session (sorted by first index). |
 | `play` | `from?` | `playFrom(from)` — picks audio or speech for that index. |
 | `pause` / `stop` | — | Pause everything / full reset (`stopAllInternal`). |
@@ -109,6 +109,7 @@ Events (`playbackEvent`, `{type, index, positionMs, message}`):
 | `ended` | Document finished | `idle`, report completed progress once |
 | `state` | `loaded` / `playing` / `paused` / `stopped` | Reconcile the snapshot (no fighting: `loaded` lands as `paused`) |
 | `error` | Player or TTS failure | Surface `message`, status `error` |
+| `queueNext` / `queuePrevious` | Lock-screen next/previous-book button | Advance the listening queue as skipped / go back one book (`queue.ts onQueueNavigation`); section navigation when the document is not the queue's current item |
 
 ## 4. What the web layer keeps owning
 
@@ -137,8 +138,19 @@ are byte-for-byte the web player's surface, so no screen changed.
 6. **Service start is playback-only** — `activate`/`setRate`/`setVoice`/`loadDocument`/
    `setChunks` never start the foreground service (they queue). The device-test plan
    checks no FGS/notification appears before the first play.
-7. **One document at a time** — `loadDocument` resets the session; there is no
-   cross-document queue.
+7. **One document at a time in the session** — `loadDocument` resets the
+   session; the cross-document listening queue stays in the web layer and
+   the card's previous/next buttons reach it via `queueNext`/`queuePrevious`
+   events (previous–pause–next in both modes).
+8. **Lock-screen artwork + seekbar** — the card artwork is the book's
+   typographic shelf cover (`coverPalette.ts`) redrawn natively
+   (`CoverArt.java`) into `MediaMetadata` artworkData/artworkUri, so the
+   card colour follows the book; the fallback notification uses it as
+   largeIcon with `setColor(coverBg)` + colorized. SPEECH duration/position
+   are the stable estimate (160 wpm / rate + pauses, cumulative per
+   utterance, monotonic, capped at the utterance end) and scrubbing maps
+   to the utterance at that estimate; AUDIO passes real chunk
+   position/duration/seek through unchanged.
 
 ## 6. Where things live
 

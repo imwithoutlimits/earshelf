@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   NativePlayerController,
+  estimatedSpeechMs,
   __configurePlayerForTests,
   nativeAudioAvailable,
   type NativePlaybackEvent,
@@ -10,6 +11,7 @@ import {
 } from './nativePlayer.ts';
 import type { Utterance } from '../../../../packages/core/src/model.ts';
 import type { TrackMeta } from '../../../../packages/audio-player/src/controller.ts';
+import { coverFor, coverSeed } from '../components/coverPalette.ts';
 
 let seq = 0;
 function u(sectionId: string, blockId: string, kind: Utterance['kind'], spoken: string, pauseAfterMs = 300): Utterance {
@@ -255,4 +257,47 @@ test('a missing shell never breaks the snapshot and play() errors clearly', asyn
   await h.controller.play();
   assert.equal(h.controller.getSnapshot().status, 'error');
   assert.ok((h.controller.getSnapshot().error ?? '').length > 0);
+});
+
+test('load hands the lock-screen card the shelf cover and a stable estimated duration', () => {
+  const h = harness();
+  // 160 words = 60 s at 1x, plus the 300 ms pause; the heading is floored.
+  const long = Array.from({ length: 160 }, () => 'word').join(' ');
+  h.controller.load(META, [u('s1', 'b1', 'heading', 'Chapter One', 900), u('s1', 'b2', 'paragraph', long, 300)], 1);
+  const load = h.calls.find((c) => c.method === 'loadDocument');
+  assert.ok(load);
+  const cover = coverFor('doc-1');
+  assert.equal(load.args.coverBg, cover.bg);
+  assert.equal(load.args.coverInk, cover.ink);
+  assert.equal(load.args.coverArt, cover.art);
+  assert.equal(load.args.coverSeed, coverSeed('doc-1'));
+  assert.equal(load.args.startIndex, 1);
+  // heading: 2 words = 750 ms + 900 pause; paragraph: 60_000 + 300.
+  assert.equal(load.args.estimatedDurationMs, 1650 + 60_300);
+});
+
+test('estimatedSpeechMs scales words by rate, keeps pauses, floors tiny utterances', () => {
+  const items = [u('s1', 'b1', 'paragraph', Array.from({ length: 80 }, () => 'w').join(' '), 500), u('s1', 'b2', 'paragraph', '', 0)];
+  assert.equal(estimatedSpeechMs(items, 1), 30_500 + 250);
+  assert.equal(estimatedSpeechMs(items, 2), 15_500 + 250);
+  assert.equal(estimatedSpeechMs([], 1), 0);
+});
+
+test('lock-screen next/previous buttons reach the queue handler with the document id', () => {
+  const h = harness();
+  h.controller.load(META, [u('s1', 'b1', 'paragraph', 'One.')], 0);
+  const seen: string[] = [];
+  h.controller.onQueueNavigation = (direction, documentId) => { seen.push(`${direction}:${documentId}`); };
+  h.emit({ type: 'queueNext', index: 0, positionMs: 0, message: null });
+  h.emit({ type: 'queuePrevious', index: 0, positionMs: 0, message: null });
+  assert.deepEqual(seen, ['next:doc-1', 'previous:doc-1']);
+});
+
+test('without a queue handler, next/previous fall back to section navigation', () => {
+  const h = harness();
+  h.controller.load(META, [u('s1', 'b1', 'paragraph', 'One.'), u('s2', 'b2', 'paragraph', 'Two.')], 0);
+  h.emit({ type: 'queueNext', index: 0, positionMs: 0, message: null });
+  assert.equal(h.controller.getSnapshot().index, 1);
+  h.emit({ type: 'queuePrevious', index: 1, positionMs: 0, message: null });
+  assert.equal(h.controller.getSnapshot().index, 0);
 });

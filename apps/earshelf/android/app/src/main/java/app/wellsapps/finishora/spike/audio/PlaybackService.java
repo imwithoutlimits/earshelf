@@ -8,7 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioFocusRequest;
+import android.graphics.Bitmap;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -32,6 +34,8 @@ import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaStyleNotificationHelper;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -114,62 +118,204 @@ public final class PlaybackService extends MediaSessionService {
     private boolean mirrorActive = false;
     public static final String ACTION_TOGGLE = "app.wellsapps.finishora.spike.TOGGLE";
     public static final String ACTION_STOP = "app.wellsapps.finishora.spike.STOP";
+    public static final String ACTION_PREVIOUS = "app.wellsapps.finishora.spike.PREVIOUS";
+    public static final String ACTION_NEXT = "app.wellsapps.finishora.spike.NEXT";
     private long mirrorSuppressedUntil = 0;
     private float rate = 1f;
     private String title = "";
     private String author = "";
     private long speechStartedAtMs = 0;
-    private long speechElapsedBaseMs = 0;
-    private long speechElapsedSinceMs = 0;
+    // Lock-screen artwork: the book's typographic shelf cover, redrawn
+    // natively (CoverArt) from the palette the web layer passes on
+    // loadDocument. artworkData is the primary channel; the cache-file
+    // artworkUri covers OEM cards that prefer a URI, and the bitmap is
+    // the fallback notification's large icon.
+    private int coverBgColor = 0xFF3A444D;
+    private Bitmap artworkBitmap;
+    private byte[] artworkPng;
+    private Uri artworkUri;
+    // Estimated speech timeline for the seekbar (QueueModel model: 160 wpm
+    // / rate + pauses). The web layer hands its total over on load; native
+    // recomputes the identical model when the rate changes.
+    private long estimatedDurationFromWebMs = 0;
+    private float rateAtLoad = 1f;
+    private long speechAnchorPositionMs = 0;
+    private long speechAnchorAtMs = 0;
+    private int speechAnchorIndex = 0;
+    private volatile long speechPositionFloorMs = 0;
     private int speechSeq = 0;
     private String currentSpeechId = "";
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
 
     /**
-     * Session-facing player. In SPEECH mode the silence mirror is a short
-     * looping WAV, so its raw position cycles and the lock-screen seekbar
-     * swings back/forth. Report indeterminate duration, no seeking, and a
-     * monotonic elapsed position instead. AUDIO mode passes through real
-     * chunk position/duration.
+     * Session-facing player: what the lock-screen card sees.
+     *
+     * AUDIO mode passes the real chunk position/duration/seek through
+     * untouched. SPEECH mode has no TTS timeline and the silence mirror
+     * loops, so the card instead gets a stable estimated timeline
+     * (QueueModel: words at 160 wpm / rate + pauses, cumulative per
+     * utterance): duration is the whole-document estimate, position is
+     * monotonic and capped at the current utterance's estimated end, and
+     * scrubbing maps back to the utterance at that estimate and speaks
+     * from there. Previous/next-book are advertised in both modes so the
+     * card always lays out previous–pause–next; the press is emitted to
+     * the web layer, which owns the listening queue and decides whether
+     * it means the next book or the next section.
      */
     private final class SessionPlayer extends ForwardingPlayer {
         SessionPlayer(Player delegate) { super(delegate); }
 
         @Override public long getDuration() {
-            return mode == Mode.SPEECH ? C.TIME_UNSET : super.getDuration();
+            if (mode != Mode.SPEECH) return super.getDuration();
+            long duration = estimatedDurationMs();
+            return duration > 0 ? duration : C.TIME_UNSET;
         }
 
         @Override public long getCurrentPosition() {
-            return mode == Mode.SPEECH ? speechElapsedMs() : super.getCurrentPosition();
+            return mode == Mode.SPEECH ? speechPositionMs() : super.getCurrentPosition();
+        }
+
+        @Override public long getBufferedPosition() {
+            return mode == Mode.SPEECH ? getDuration() : super.getBufferedPosition();
         }
 
         @Override public boolean isCurrentMediaItemSeekable() {
-            return mode != Mode.SPEECH && super.isCurrentMediaItemSeekable();
+            return mode == Mode.SPEECH ? queue.length() > 0
+                    : super.isCurrentMediaItemSeekable();
+        }
+
+        @Override public boolean hasNextMediaItem() {
+            return queue.length() > 0;
+        }
+
+        @Override public boolean hasPreviousMediaItem() {
+            return queue.length() > 0;
+        }
+
+        @Override public int getNextMediaItemIndex() {
+            return queue.length() > 0 ? getCurrentMediaItemIndex() + 1 : C.INDEX_UNSET;
+        }
+
+        @Override public int getPreviousMediaItemIndex() {
+            // Never INDEX_UNSET while a book is loaded: some card renderers
+            // hide the previous button on that alone, and previous-book is
+            // always meaningful (queue, or restart this section).
+            return queue.length() > 0 ? Math.max(0, getCurrentMediaItemIndex() - 1)
+                    : C.INDEX_UNSET;
         }
 
         @Override public Player.Commands getAvailableCommands() {
-            Player.Commands commands = super.getAvailableCommands();
-            if (mode != Mode.SPEECH) return commands;
-            return commands.buildUpon()
-                    .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-                    .remove(Player.COMMAND_SEEK_FORWARD)
-                    .remove(Player.COMMAND_SEEK_BACK)
-                    .build();
+            Player.Commands.Builder commands = super.getAvailableCommands().buildUpon();
+            if (queue.length() > 0) {
+                commands.add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM);
+            }
+            if (mode == Mode.SPEECH) {
+                // Scrub the estimated timeline; no +/-15 s buttons, they
+                // would displace previous/pause/next on the card.
+                commands.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                        .remove(Player.COMMAND_SEEK_FORWARD)
+                        .remove(Player.COMMAND_SEEK_BACK);
+            }
+            return commands.build();
+        }
+
+        @Override public void seekTo(long positionMs) {
+            if (mode == Mode.SPEECH) seekSpeechTo(positionMs);
+            else super.seekTo(positionMs);
+        }
+
+        @Override public void seekTo(int mediaItemIndex, long positionMs) {
+            if (mode == Mode.SPEECH) seekSpeechTo(positionMs);
+            else super.seekTo(mediaItemIndex, positionMs);
+        }
+
+        @Override public void seekForward() {
+            if (mode == Mode.SPEECH) seekSpeechTo(speechPositionMs() + 30_000);
+            else super.seekForward();
+        }
+
+        @Override public void seekBack() {
+            if (mode == Mode.SPEECH) seekSpeechTo(speechPositionMs() - 15_000);
+            else super.seekBack();
+        }
+
+        @Override public void seekToNext() {
+            emit("queueNext", queue.index(), speechPositionMs(), null);
+        }
+
+        @Override public void seekToNextMediaItem() {
+            seekToNext();
+        }
+
+        @Override public void seekToPrevious() {
+            emit("queuePrevious", queue.index(), speechPositionMs(), null);
+        }
+
+        @Override public void seekToPreviousMediaItem() {
+            seekToPrevious();
         }
     }
 
-    private long speechElapsedMs() {
-        long elapsed = speechElapsedBaseMs;
-        if (speechElapsedSinceMs > 0) {
-            elapsed += Math.max(0, System.currentTimeMillis() - speechElapsedSinceMs);
+    private long estimatedDurationMs() {
+        if (queue.length() == 0) return 0;
+        if (estimatedDurationFromWebMs > 0 && Math.abs(rate - rateAtLoad) < 0.001f) {
+            return estimatedDurationFromWebMs;
         }
-        return elapsed;
+        return queue.estimatedDurationMs(rate);
     }
 
-    private void freezeSpeechElapsed() {
-        speechElapsedBaseMs = speechElapsedMs();
-        speechElapsedSinceMs = 0;
+    /**
+     * Estimated position: anchor (utterance start) + real elapsed, capped
+     * at that utterance's estimated end so a slow TTS voice pauses the bar
+     * at the boundary instead of running into the next sentence, and held
+     * monotonic by the floor so a pause/resume replaying the sentence (or
+     * a fast voice) never swings the bar backwards. Only an explicit move
+     * (load, skip, scrub, rate rescale) resets the floor.
+     */
+    private long speechPositionMs() {
+        long duration = estimatedDurationMs();
+        if (duration <= 0) return 0;
+        long computed = speechAnchorPositionMs;
+        if (speechAnchorAtMs > 0) {
+            computed += Math.max(0, System.currentTimeMillis() - speechAnchorAtMs);
+        }
+        long utteranceEnd = queue.estimatedStartMs(
+                Math.min(speechAnchorIndex + 1, queue.length()), rate);
+        if (utteranceEnd > speechAnchorPositionMs) computed = Math.min(computed, utteranceEnd);
+        long position = Math.min(duration, Math.max(speechPositionFloorMs, computed));
+        speechPositionFloorMs = position;
+        return position;
+    }
+
+    private void freezeSpeechPosition() {
+        speechAnchorPositionMs = speechPositionMs();
+        speechAnchorAtMs = 0;
+    }
+
+    private void resetSpeechPosition(int index) {
+        speechAnchorIndex = index;
+        speechAnchorPositionMs = queue.estimatedStartMs(index, rate);
+        speechPositionFloorMs = speechAnchorPositionMs;
+        speechAnchorAtMs = playingDesired && mode == Mode.SPEECH
+                ? System.currentTimeMillis() : 0;
+    }
+
+    /** Lock-screen scrub in SPEECH mode: speak from the utterance there. */
+    private void seekSpeechTo(long positionMs) {
+        if (queue.length() == 0) return;
+        int index = queue.utteranceAtEstimatedPosition(positionMs, rate);
+        queue.setIndex(index);
+        resetSpeechPosition(index);
+        if (playingDesired) {
+            playFrom(index);
+        } else {
+            emit("utterance", index, 0, null);
+            refreshNotification();
+        }
     }
 
     private final Runnable ticker = new Runnable() {
@@ -263,6 +409,14 @@ public final class PlaybackService extends MediaSessionService {
             if (playingDesired) pause(); else playFrom(queue.index());
             return START_STICKY;
         }
+        if (intent != null && ACTION_PREVIOUS.equals(intent.getAction())) {
+            emit("queuePrevious", queue.index(), speechPositionMs(), null);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_NEXT.equals(intent.getAction())) {
+            emit("queueNext", queue.index(), speechPositionMs(), null);
+            return START_STICKY;
+        }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopAll(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
             return START_NOT_STICKY;
@@ -319,14 +473,41 @@ public final class PlaybackService extends MediaSessionService {
 
     // ---- commands (called on the main thread via submit) -------------------
 
-    public void loadDocument(String documentTitle, String documentAuthor, List<QueueModel.Utterance> utterances) {
+    public void loadDocument(String documentTitle, String documentAuthor,
+                             List<QueueModel.Utterance> utterances, int startIndex,
+                             String coverBg, String coverInk, String coverArt,
+                             long coverSeed, long estimatedDurationMs) {
         stopInternal(false);
-        speechElapsedBaseMs = 0;
-        speechElapsedSinceMs = 0;
         title = documentTitle == null ? "" : documentTitle;
         author = documentAuthor == null ? "" : documentAuthor;
         queue.load(utterances);
+        queue.setIndex(startIndex);
+        estimatedDurationFromWebMs = Math.max(0, estimatedDurationMs);
+        rateAtLoad = rate;
+        coverBgColor = CoverArt.parseColor(coverBg, 0xFF3A444D);
+        renderCover(coverBg, coverInk, coverArt, coverSeed);
+        resetSpeechPosition(queue.index());
         emit("state", queue.index(), 0, "loaded");
+    }
+
+    /** Redraw the shelf cover as media artwork; failure leaves text-only metadata. */
+    private void renderCover(String coverBg, String coverInk, String coverArt, long coverSeed) {
+        artworkBitmap = null;
+        artworkPng = null;
+        artworkUri = null;
+        try {
+            artworkBitmap = CoverArt.render(title, author, coverBg, coverInk, coverArt, coverSeed);
+            artworkPng = CoverArt.toPng(artworkBitmap);
+            File file = new File(getCacheDir(), "finishora-cover.png");
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write(artworkPng);
+            }
+            artworkUri = Uri.fromFile(file);
+        } catch (RuntimeException | java.io.IOException e) {
+            // Artwork is decoration: a render/write failure must never
+            // block playback, the card just falls back to title/author.
+            artworkUri = null;
+        }
     }
 
     public void setChunks(List<QueueModel.Chunk> chunks) {
@@ -336,6 +517,9 @@ public final class PlaybackService extends MediaSessionService {
     public void playFrom(int index) {
         if (queue.length() == 0) return;
         queue.setIndex(index);
+        // A move while paused re-anchors the seekbar; a plain resume of the
+        // same utterance keeps the monotonic floor.
+        if (index != speechAnchorIndex) resetSpeechPosition(index);
         playingDesired = true;
         QueueModel.Chunk chunk = queue.chunkCovering(queue.index());
         if (chunk != null) playAudio(chunk, queue.index());
@@ -345,7 +529,7 @@ public final class PlaybackService extends MediaSessionService {
     public void pause() {
         if (!playingDesired && mode == Mode.NONE) return;
         playingDesired = false;
-        freezeSpeechElapsed();
+        freezeSpeechPosition();
         if (speech != null) speech.stop();
         if (player != null) player.pause();
         releaseWakeLock();
@@ -360,12 +544,22 @@ public final class PlaybackService extends MediaSessionService {
 
     public void skipTo(int index) {
         queue.setIndex(index);
+        resetSpeechPosition(queue.index());
         if (playingDesired) playFrom(queue.index());
         else emit("utterance", queue.index(), 0, null);
     }
 
     public void setRate(float nextRate) {
+        long oldDuration = estimatedDurationMs();
         rate = Math.max(0.5f, Math.min(3f, nextRate));
+        long newDuration = estimatedDurationMs();
+        if (oldDuration > 0 && newDuration > 0 && newDuration != oldDuration) {
+            // Keep the bar at the same fraction of the book across the
+            // estimate rescale instead of jumping or sticking.
+            double scale = (double) newDuration / oldDuration;
+            speechAnchorPositionMs = Math.round(speechAnchorPositionMs * scale);
+            speechPositionFloorMs = Math.round(speechPositionFloorMs * scale);
+        }
         if (player != null) player.setPlaybackParameters(new PlaybackParameters(rate));
         if (speech != null) speech.setRate(rate);
         // Apply immediately to the sentence being spoken, like the web voice.
@@ -420,7 +614,9 @@ public final class PlaybackService extends MediaSessionService {
         ensureMirror();
         acquireWakeLock();
         speechStartedAtMs = System.currentTimeMillis();
-        if (speechElapsedSinceMs == 0) speechElapsedSinceMs = speechStartedAtMs;
+        speechAnchorIndex = queue.index();
+        speechAnchorPositionMs = queue.estimatedStartMs(queue.index(), rate);
+        speechAnchorAtMs = speechStartedAtMs;
         currentSpeechId = "utt-" + (++speechSeq) + "-" + queue.index();
         speech.setRate(rate);
         speech.speak(utterance.spoken, currentSpeechId);
@@ -507,7 +703,9 @@ public final class PlaybackService extends MediaSessionService {
 
     private void finishDocument() {
         playingDesired = false;
-        freezeSpeechElapsed();
+        speechAnchorPositionMs = estimatedDurationMs();
+        speechPositionFloorMs = speechAnchorPositionMs;
+        speechAnchorAtMs = 0;
         mode = Mode.NONE;
         if (speech != null) speech.stop();
         if (player != null) player.pause();
@@ -557,11 +755,15 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private MediaMetadata metadata() {
-        return new MediaMetadata.Builder()
+        MediaMetadata.Builder builder = new MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(author)
-                .setAlbumTitle(title)
-                .build();
+                .setAlbumTitle(title);
+        if (artworkPng != null) {
+            builder.setArtworkData(artworkPng, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        }
+        if (artworkUri != null) builder.setArtworkUri(artworkUri);
+        return builder.build();
     }
 
     private final Player.Listener playerListener = new Player.Listener() {
@@ -613,6 +815,8 @@ public final class PlaybackService extends MediaSessionService {
                     CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW));
         }
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        // Same layout as the session card: cover top-left, the book's own
+        // colour, previous–pause–next (stop stays as the expanded extra).
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title.isEmpty() ? "Finishora" : title)
@@ -621,13 +825,20 @@ public final class PlaybackService extends MediaSessionService {
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setColor(coverBgColor)
+                .setColorized(true)
+                .addAction(android.R.drawable.ic_media_previous, "Previous book",
+                        servicePendingIntent(ACTION_PREVIOUS, 3))
                 .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                         playing ? "Pause" : "Play", servicePendingIntent(ACTION_TOGGLE, 1))
+                .addAction(android.R.drawable.ic_media_next, "Next book",
+                        servicePendingIntent(ACTION_NEXT, 4))
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop",
                         servicePendingIntent(ACTION_STOP, 2));
+        if (artworkBitmap != null) builder.setLargeIcon(artworkBitmap);
         if (session != null) {
             builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
-                    .setShowActionsInCompactView(new int[] {0, 1}));
+                    .setShowActionsInCompactView(new int[] {0, 1, 2}));
         }
         if (launch != null) {
             builder.setContentIntent(PendingIntent.getActivity(

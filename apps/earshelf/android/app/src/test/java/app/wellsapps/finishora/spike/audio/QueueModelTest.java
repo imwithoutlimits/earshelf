@@ -66,4 +66,47 @@ public class QueueModelTest {
         assertNull(q.current());
         assertFalse(q.advance());
     }
+
+    private String words(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) sb.append("word ");
+        return sb.toString().trim();
+    }
+
+    @Test
+    public void estimatedTimelineMatchesWebModel() {
+        QueueModel q = new QueueModel();
+        // 160 words = 60 s at 1x + 300 ms pause (u() pause); heading floored
+        // only when words+pause fall under 250 ms.
+        q.load(Arrays.asList(
+                new QueueModel.Utterance("Chapter One", 900, "b", "s", "heading"),
+                new QueueModel.Utterance(words(160), 300, "b", "s", "paragraph"),
+                new QueueModel.Utterance("", 0, "b", "s", "paragraph")));
+        assertEquals(1_650, q.estimatedStartMs(1, 1f));
+        assertEquals(61_950, q.estimatedStartMs(2, 1f));
+        assertEquals(62_200, q.estimatedDurationMs(1f));
+        // Rate scales the words, not the pauses (same as utteranceSeconds).
+        assertEquals(31_575, q.estimatedStartMs(2, 2f)); // 1_275 + 30_300
+        assertEquals(0, new QueueModel().estimatedDurationMs(1f));
+    }
+
+    @Test
+    public void seekPositionMapsBackToUtterance() {
+        QueueModel q = new QueueModel();
+        q.load(Arrays.asList(u(words(16)), u(words(16)), u(words(16))));
+        // Each: 16 words = 6 s + 300 ms pause = 6_300 ms.
+        assertEquals(0, q.utteranceAtEstimatedPosition(0, 1f));
+        assertEquals(0, q.utteranceAtEstimatedPosition(6_299, 1f));
+        assertEquals(1, q.utteranceAtEstimatedPosition(6_300, 1f));
+        assertEquals(2, q.utteranceAtEstimatedPosition(999_999, 1f));
+        assertEquals(0, q.utteranceAtEstimatedPosition(-5, 1f));
+        assertEquals(0, new QueueModel().utteranceAtEstimatedPosition(1_000, 1f));
+    }
+
+    @Test
+    public void wordCountIgnoresExtraWhitespace() {
+        assertEquals(0, QueueModel.wordCount(""));
+        assertEquals(0, QueueModel.wordCount(null));
+        assertEquals(3, QueueModel.wordCount("  one\n two   three "));
+    }
 }

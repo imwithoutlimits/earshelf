@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { EMPTY_RECOVERY, addToQueue, advanceQueue, buildSmartQueue, clearQueue, dismiss, emptyQueue, markUnavailable, moveItem, playNext, pruneRecovery, readQueue, readRecovery, reconcileQueue, removeItem, restoreQueue, restore, retryItem, shouldAdvanceQueueOnFinish, snooze, startQueue,
+import { EMPTY_RECOVERY, addToQueue, advanceQueue, buildSmartQueue, clearQueue, dismiss, emptyQueue, markUnavailable, currentItem, moveItem, playNext, previousQueueItem, pruneRecovery, readQueue, readRecovery, reconcileQueue, removeItem, restoreQueue, restore, retreatQueue, retryItem, shouldAdvanceQueueOnFinish, snooze, startQueue,
   type ListeningQueue, type QueueSource, type RecoveryState, type SmartMode } from '@wells/core';
 import { db, getSetting, setSetting, uid } from './db';
 import { player } from './hooks';
@@ -104,6 +104,17 @@ export async function queueStart(itemId?: string, opts: { open?: boolean } = {})
   return false;
 }
 
+/**
+ * Starts an item advanceQueue/retreatQueue already picked, through the same
+ * path as a manual start (which checks it can be played and passes over
+ * unplayable items), without popping the full player open over whatever the
+ * person is doing — on the lock screen that would be nobody.
+ */
+async function startPickedItem(itemId: string): Promise<void> {
+  await mutate((qq, now) => ({ queue: { ...qq, items: qq.items.map((i) => (i.id === itemId ? { ...i, status: 'queued' as const } : i)), currentId: null, rev: qq.rev + 1, updatedAt: now }, value: null }));
+  await queueStart(itemId, { open: false });
+}
+
 /** The book that was playing has ended. If it was the queue's current item, the next one starts. A sleep timer or a pause never ends a book, so they never advance the queue. */
 export async function onDocFinished(docId: string): Promise<void> {
   const q = readQueue(await getSetting<unknown>(QUEUE_KEY, null));
@@ -112,9 +123,44 @@ export async function onDocFinished(docId: string): Promise<void> {
   if (!shouldAdvanceQueueOnFinish(q, docId)) return;
   const next = await mutate((qq, now) => { const r = advanceQueue(qq, now, 'completed'); return { queue: r.queue, value: r.next }; });
   if (!next) { say('Your listening queue is finished.'); return; }
-  // Start it through the same path (which checks it can be played), without popping the full player open over whatever the person is doing.
-  await mutate((qq, now) => ({ queue: { ...qq, items: qq.items.map((i) => (i.id === next.id ? { ...i, status: 'queued' as const } : i)), currentId: null, rev: qq.rev + 1, updatedAt: now }, value: null }));
-  await queueStart(next.id, { open: false });
+  await startPickedItem(next.id);
+}
+
+/**
+ * Lock-screen next/previous-book buttons (Android media card; the native
+ * session emits queueNext/queuePrevious and NativePlayerController routes
+ * them here). Next skips the current book and starts the next one waiting
+ * in the listening queue; previous goes back one book, leaving the current
+ * one waiting so next returns to it. When the playing document is not the
+ * queue's current item (a book opened on its own, Research Listen), the
+ * buttons move by section inside the document instead — they must never
+ * silently reorder a queue the listener is not playing from. At the ends
+ * of the queue they say so and keep playing: losing your place to a stray
+ * lock-screen tap would be worse than the button doing nothing.
+ */
+export async function onQueueNavigation(direction: 'next' | 'previous', docId: string): Promise<void> {
+  const q = readQueue(await getSetting<unknown>(QUEUE_KEY, null));
+  if (currentItem(q)?.docId !== docId) {
+    if (direction === 'next') player.nextSection(); else player.previousSection();
+    return;
+  }
+  if (direction === 'next') {
+    // Peek first: with nothing waiting after this book, next must not mark
+    // the playing book skipped while it keeps playing.
+    const at = q.items.findIndex((i) => i.id === q.currentId);
+    if (!q.items.slice(at + 1).some((i) => i.status === 'queued')) { say('No next book in your queue.'); return; }
+    const next = await mutate((qq, now) => { const r = advanceQueue(qq, now, 'skipped'); return { queue: r.queue, value: r.next }; });
+    if (!next) { say('No next book in your queue.'); return; }
+    await startPickedItem(next.id);
+    return;
+  }
+  const prev = previousQueueItem(q);
+  if (!prev) { player.previousSection(); return; } // first book: previous means restart this section
+  const why = await whyNotPlayable(prev.docId);
+  if (why) { say(`Skipped: ${why}`); return; }
+  const back = await mutate((qq, now) => { const r = retreatQueue(qq, now); return { queue: r.queue, value: r.previous }; });
+  if (!back) { player.previousSection(); return; }
+  await startPickedItem(back.id);
 }
 
 let installed = false;
@@ -124,6 +170,11 @@ export function installQueueAdvance() {
   installed = true;
   const prev = player.onProgress;
   player.onProgress = (docId, index, completed) => { prev(docId, index, completed); if (completed) void onDocFinished(docId); };
+  // Android lock-screen previous/next-book buttons (native player only; the
+  // browser player has no such surface, so the property simply is not there).
+  if ('onQueueNavigation' in player) {
+    player.onQueueNavigation = (direction, docId) => { void onQueueNavigation(direction, docId); };
+  }
 }
 
 /* ---------- pick up where you left off ---------- */

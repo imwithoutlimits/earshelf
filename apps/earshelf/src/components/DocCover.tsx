@@ -1,19 +1,9 @@
 import type { DocRecord } from '../db';
+import { coverFor, coverSeed, type CoverPalette } from './coverPalette';
 
-/** Documents have no cover image, so each one gets a quiet typographic cover made from its id. The same document always gets the same cover. */
-const COVERS: Array<{ bg: string; ink: string; art: 'sun' | 'bars' | 'rings' | 'lines' | 'dots' | 'waves' }> = [
-  { bg: '#c9962f', ink: '#1c1a14', art: 'sun' },
-  { bg: '#3a444d', ink: '#f1efe8', art: 'bars' },
-  { bg: '#27438a', ink: '#eef0fa', art: 'rings' },
-  { bg: '#27322f', ink: '#eceee9', art: 'lines' },
-  { bg: '#f3f2ec', ink: '#1d1d1b', art: 'dots' },
-  { bg: '#6d3d5a', ink: '#f6ecf1', art: 'waves' },
-];
-// FNV-1a with a final mix, so ids that differ only slightly still get different covers.
-const hash = (s: string) => { let h = 2166136261; for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; return h >>> 0; };
-export const coverFor = (id: string) => COVERS[hash(id) % COVERS.length];
+export { coverFor };
 
-function Art({ kind, ink, seed }: { kind: (typeof COVERS)[number]['art']; ink: string; seed: number }) {
+function Art({ kind, ink, seed }: { kind: CoverPalette['art']; ink: string; seed: number }) {
   switch (kind) {
     case 'sun':
       return <g><circle cx="60" cy="128" r="34" fill={ink} /><rect x="14" y="132" width="92" height="3" fill="#c9962f" /><rect x="14" y="140" width="92" height="3.5" fill={ink} /><rect x="14" y="149" width="92" height="4" fill={ink} /><rect x="14" y="159" width="92" height="4.5" fill={ink} /></g>;
@@ -34,7 +24,7 @@ export function DocCover({ doc, className = '' }: { doc: Pick<DocRecord, 'id' | 
   const c = coverFor(doc.id);
   return (
     <span className={`cover ${className}`} style={{ background: c.bg, color: c.ink }} aria-hidden>
-      <svg viewBox="0 0 120 180" preserveAspectRatio="xMidYMid slice" focusable="false"><Art kind={c.art} ink={c.ink} seed={hash(doc.id)} /></svg>
+      <svg viewBox="0 0 120 180" preserveAspectRatio="xMidYMid slice" focusable="false"><Art kind={c.art} ink={c.ink} seed={coverSeed(doc.id)} /></svg>
       <span className="cover-title">{doc.title}</span>
     </span>
   );

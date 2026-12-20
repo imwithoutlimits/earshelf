@@ -3,6 +3,7 @@ import { PlaybackQueue, SleepTimer, utteranceSeconds, type SleepSetting } from '
 import type { AudioChunk } from '../../../../packages/audio-player/src/tts.ts';
 import type { PlayerState, TrackMeta } from '../../../../packages/audio-player/src/controller.ts';
 import type { Utterance } from '../../../../packages/core/src/model.ts';
+import { coverFor, coverSeed } from '../components/coverPalette.ts';
 
 /**
  * The native side of the unified media session (spike work item 3).
@@ -28,7 +29,12 @@ const MAX_RATE = 3;
 
 /** Events the MediaSessionService pushes to the WebView over "playbackEvent". */
 export interface NativePlaybackEvent {
-  type: 'utterance' | 'position' | 'gap' | 'ended' | 'state' | 'error';
+  // queueNext / queuePrevious: the lock-screen card's next/previous-book
+  // buttons. The session always advertises both (so the card lays out
+  // previous–pause–next); what they mean — next book in the listening
+  // queue, or the next/previous section when no queue book applies — is
+  // decided here in the web layer, which owns the queue.
+  type: 'utterance' | 'position' | 'gap' | 'ended' | 'state' | 'error' | 'queueNext' | 'queuePrevious';
   index: number;
   positionMs: number;
   message: string | null;
@@ -109,6 +115,21 @@ function toWireUtterance(u: Utterance): NativeUtteranceWire {
   };
 }
 
+/**
+ * Estimated device-voice duration for the lock-screen seekbar. TTS has no
+ * timeline, so the card shows a stable estimate instead of no bar at all:
+ * words at 160 wpm scaled by rate, plus each utterance's pause — the same
+ * model as utteranceSeconds in the audio-player package, with a 250 ms
+ * floor per utterance so cumulative starts always move forward. The native
+ * QueueModel recomputes the identical model per utterance (for seek
+ * mapping and rate changes); this total is what loadDocument hands over.
+ */
+export function estimatedSpeechMs(items: Utterance[], rate = 1): number {
+  const safeRate = Math.min(MAX_RATE, Math.max(MIN_RATE, rate || 1));
+  return Math.round(items.reduce(
+    (sum, u) => sum + Math.max(250, utteranceSeconds(u, safeRate) * 1000), 0));
+}
+
 /** The chunk shape the plugin stages into the cache (FinishoraAudioPlugin.setChunks). */
 export interface NativeChunkWire {
   url?: string | null;
@@ -150,6 +171,12 @@ export class NativePlayerController {
   private snap: PlayerState;
 
   onProgress: (documentId: string, index: number, completed: boolean) => void = () => {};
+  /**
+   * Lock-screen previous/next-book buttons. queue.ts registers the listening
+   * -queue handler (advance skipped / go back one book); without a handler
+   * the buttons fall back to previous/next section inside this document.
+   */
+  onQueueNavigation: ((direction: 'next' | 'previous', documentId: string) => void) | null = null;
   /**
    * Lets the app fetch server audio before playback starts. D17 (offline
    * contract): cached chunks keep playing; at the first missing chunk
@@ -201,10 +228,21 @@ export class NativePlayerController {
     this.lastSection = items[startIndex]?.sectionId ?? '';
     this.set({ status: 'paused', error: null });
     // The service clears its own queue and chunks inside loadDocument, so one call suffices.
+    // Cover + estimated duration ride along so the lock-screen card shows the
+    // same typographic cover as the shelf (redrawn natively as the media
+    // artwork, which also tints the card) and a stable seekbar from the
+    // first paint, before any speech has elapsed.
+    const cover = coverFor(meta.documentId);
     this.fire('loadDocument', {
       documentId: meta.documentId,
       title: meta.title,
       author: meta.author ?? '',
+      startIndex: this.queue.index,
+      coverBg: cover.bg,
+      coverInk: cover.ink,
+      coverArt: cover.art,
+      coverSeed: coverSeed(meta.documentId),
+      estimatedDurationMs: estimatedSpeechMs(items, this.snap.rate),
       utterances: items.map(toWireUtterance),
     });
   }
@@ -360,6 +398,11 @@ export class NativePlayerController {
         if (this.snap.status !== 'playing' && this.snap.status !== 'loading') this.set({ status: 'playing', error: null });
       } else if (ev.message === 'stopped') this.set({ status: 'idle' });
       else if (ev.message === 'loaded') this.set({ status: 'paused', error: null });
+    } else if (ev.type === 'queueNext' || ev.type === 'queuePrevious') {
+      const direction = ev.type === 'queueNext' ? 'next' : 'previous';
+      if (this.onQueueNavigation && this.meta) this.onQueueNavigation(direction, this.meta.documentId);
+      else if (direction === 'next') this.nextSection();
+      else this.previousSection();
     } else if (ev.type === 'error') {
       this.set({ status: 'error', error: ev.message ?? 'Playback failed.' });
     }

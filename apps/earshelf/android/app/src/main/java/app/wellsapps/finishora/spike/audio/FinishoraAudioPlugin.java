@@ -68,8 +68,18 @@ public final class FinishoraAudioPlugin extends Plugin {
                         item.optString("kind", "")));
             }
         }
+        // Lock-screen card: the shelf cover palette/motif (redrawn natively
+        // as media artwork) and the estimated speech duration for the
+        // seekbar. Older web builds simply omit them and get defaults.
+        int startIndex = call.getInt("startIndex", 0);
+        String coverBg = call.getString("coverBg", "");
+        String coverInk = call.getString("coverInk", "");
+        String coverArt = call.getString("coverArt", "");
+        long coverSeed = (long) call.getDouble("coverSeed", 0);
+        long estimatedDurationMs = (long) call.getDouble("estimatedDurationMs", 0);
         PlaybackService.submit(getContext(),
-                service -> service.loadDocument(title, author, utterances), false);
+                service -> service.loadDocument(title, author, utterances, startIndex,
+                        coverBg, coverInk, coverArt, coverSeed, estimatedDurationMs), false);
         call.resolve();
     }
 

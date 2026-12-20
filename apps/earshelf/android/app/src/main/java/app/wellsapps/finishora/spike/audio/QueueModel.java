@@ -151,6 +151,62 @@ public final class QueueModel {
         return null;
     }
 
+    // ---- estimated speech timeline (lock-screen seekbar) -------------------
+    // Device TTS exposes no timeline, so the session card shows a stable
+    // estimate: words at 160 wpm scaled by rate, plus each utterance's
+    // pause, with a 250 ms floor so cumulative starts always move forward.
+    // Identical model to estimatedSpeechMs in nativePlayer.ts (which hands
+    // the total over on loadDocument) and utteranceSeconds in the
+    // audio-player package. Estimates only ever place the seekbar and map a
+    // scrub back to an utterance; actual speech still advances on TTS done.
+
+    public static int wordCount(String spoken) {
+        if (spoken == null) return 0;
+        int words = 0;
+        boolean inWord = false;
+        for (int i = 0; i < spoken.length(); i++) {
+            if (Character.isWhitespace(spoken.charAt(i))) {
+                inWord = false;
+            } else if (!inWord) {
+                inWord = true;
+                words++;
+            }
+        }
+        return words;
+    }
+
+    public static long utteranceEstimateMs(Utterance utterance, float rate) {
+        float safeRate = Math.max(0.5f, Math.min(3f, rate <= 0 ? 1f : rate));
+        double wordsMs = wordCount(utterance.spoken) * 60_000.0 / 160.0 / safeRate;
+        return Math.max(250L, Math.round(wordsMs + utterance.pauseAfterMs));
+    }
+
+    /** Estimated position where utterance {@code index} starts. */
+    public long estimatedStartMs(int index, float rate) {
+        long sum = 0;
+        int upto = Math.max(0, Math.min(index, utterances.size()));
+        for (int i = 0; i < upto; i++) sum += utteranceEstimateMs(utterances.get(i), rate);
+        return sum;
+    }
+
+    /** Estimated whole-document duration at this rate (0 when empty). */
+    public long estimatedDurationMs(float rate) {
+        return estimatedStartMs(utterances.size(), rate);
+    }
+
+    /** Which utterance an estimated seekbar position falls inside. */
+    public int utteranceAtEstimatedPosition(long positionMs, float rate) {
+        if (utterances.isEmpty()) return 0;
+        long clamped = Math.max(0, positionMs);
+        long start = 0;
+        for (int i = 0; i < utterances.size(); i++) {
+            long end = start + utteranceEstimateMs(utterances.get(i), rate);
+            if (clamped < end) return i;
+            start = end;
+        }
+        return utterances.size() - 1;
+    }
+
     public void clear() {
         utterances.clear();
         chunks.clear();

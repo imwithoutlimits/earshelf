@@ -57,7 +57,7 @@ Settings → "Finishora shell diagnostics":
 | # | Check | Expected |
 | --- | --- | --- |
 | D11 | Import + open a document, press play (device voice) | Speech starts; the reader highlight tracks sentences; the status bar shows the document. First play on Android 13+ shows the POST_NOTIFICATIONS prompt. |
-| D12 | Lock-screen card | Screen off → ONE lock-screen card with title/section; play/pause from the card works (SPEECH path: playWhenReady translation). |
+| D12 | Lock-screen card | Screen off → ONE lock-screen card with title/section, the book's shelf cover as artwork top-left and card colour following it, previous–pause–next (prev/next pick the behind/next book in the listening queue, or section when not playing from the queue), and a stable estimated seekbar in SPEECH mode (scrub lands on the utterance at that estimate; AUDIO shows real chunk position). Play/pause from the card works (SPEECH path: playWhenReady translation). |
 | D13 | Background persistence (30+ min) | Long device-voice listen with the screen off does not stop (WAKE_LOCK + foreground service); no crash in logcat. |
 | D14 | Audio focus | Incoming call / another app's audio pauses playback; headphones unplug pauses; focus return resumes only by user action. |
 
@@ -116,4 +116,30 @@ farm exists.
 - Book upload via WebView file input: FAIL — page reload, stuck splash, narration continued. Fix: native SAF picker + boot timeouts.
 - Lock-screen player/notification pause-stop: FAIL — no card. Fix: mirror MediaItem metadata once, MediaStyle fallback actions, fresh channel, permission at activate.
 - Same-key build retest 2026-12-20: book upload PASS (native SAF picker). Link import FAIL signed-out — server article endpoint rejects Capacitor origin (AUTH-P0); fix: native fetchUrl plugin path, no CORS/sign-in.
-- Lock-screen progress bar swung back/forth during TTS (silence-mirror loop position). Fix: session player reports indeterminate duration + monotonic elapsed, no seekbar in SPEECH mode.
+- Lock-screen progress bar swung back/forth during TTS (silence-mirror loop position). Fix: session player reports indeterminate duration + monotonic elapsed, no seekbar in SPEECH mode. (Superseded by the estimated-seekbar design below — the seekbar returns, stable.)
+- Lock-screen card screenshot evidence (TECNO SPARK 20, 2026-12-20): the card
+  WORKS — title "Chapter 3", previous + pause controls present. Design
+  feedback from the same screenshot: artwork slot top-left was blank, only
+  previous + pause showed (no next), and there was no seekbar. Wanted: the
+  book's cover artwork top-left, card theme following the book colour /
+  in-app branding, pause centred with previous left and next right picking
+  the next/behind book in the shelf/queue, and a stable estimated-progress
+  seekbar (not removed).
+- Lockscreen player design implemented after that screenshot (same spike
+  branch, awaiting same-key device retest): web passes the shelf cover
+  palette/motif/seed (`coverFor`) + estimated duration on `loadDocument`;
+  native redraws the typographic cover as a PNG bitmap (`CoverArt`) into
+  `MediaMetadata` artworkData (+ cache-file artworkUri), fallback
+  notification largeIcon + `setColor(coverBg)`/colorized. Session player
+  advertises previous/next in both modes (previous–pause–next); presses
+  emit `queueNext`/`queuePrevious` and the web queue handler advances the
+  listening queue as skipped / goes back one book (section navigation when
+  the playing document is not the queue's current item; notice + keep
+  playing at the queue ends). SPEECH seekbar is a stable estimate (words
+  at 160 wpm / rate + pauses, cumulative per utterance), position
+  monotonic and capped at the utterance end, scrub maps to the utterance
+  at that estimate; AUDIO chunk position/duration/seek unchanged.
+  Retest on device: cover top-left matches the shelf cover for the same
+  book, card tint follows it, prev/next change book from the lock screen,
+  seekbar advances without swinging and scrubbing lands near the spoken
+  place. D12/D13 gates remain pending until that retest + 30-min run.
