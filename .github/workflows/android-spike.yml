@@ -1,36 +1,35 @@
-# Android spike CI - builds the ONE valid success artifact for the Finishora
+# Android spike CI — builds the ONE valid success artifact for the Finishora
 # Capacitor 9 feasibility spike: a CI-produced, R8-minified, release-signed AAB.
-# Evidence rules live in docs/android-spike/GO-NO-GO.md.
+# Evidence rules live in docs/android-spike/GO-NO-GO.md. Draft-PR only: this
+# workflow never deploys, publishes, or touches production allowlists.
 #
-# Signing contract (read by apps/earshelf/android/app/build.gradle):
-#   SPIKE_STORE_FILE (decoded into the runner temp dir below),
-#   SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
-# Required repo secrets:
-#   SPIKE_KEYSTORE_BASE64   base64 of a throwaway PKCS12 keystore
-#   SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
-# Generate the throwaway keystore locally (never commit it; keep the alias and
-# passwords identical to the SPIKE_* secrets):
-#   keytool -genkeypair -v -keystore spike-release.keystore -alias spike \
-#     -keyalg RSA -keysize 2048 -validity 10000 -storetype PKCS12 \
-#     -dname "CN=Finishora Spike, OU=Android, O=WellsApps, C=US" \
-#     -storepass "$SPIKE_STORE_PASSWORD" -keypass "$SPIKE_KEY_PASSWORD"
-#   base64 -w0 spike-release.keystore   # paste as the SPIKE_KEYSTORE_BASE64 secret
+# Toolchain pins (reproducible): Node 24, Temurin JDK 21, Gradle 9.8.2 via the
+# wrapper (generated in-runner from gradle-wrapper.properties because the
+# wrapper jar is binary and cannot be committed through the GitHub
+# integration; every build command then runs through ./gradlew), AGP 9.4.1,
+# Capacitor 9.2.0 (CI-only, --no-save, manifests guarded byte-for-byte).
 #
-# Zero-npm-dependency strategy: @capacitor/cli and @capacitor/android are
-# installed CI-only with --no-save; package.json and package-lock.json must
-# never change, which the guard step below enforces byte-for-byte.
+# Signing contract (read by apps/earshelf/android/app/build.gradle from env):
+#   SPIKE_STORE_FILE (decoded into RUNNER_TEMP below), SPIKE_STORE_PASSWORD,
+#   SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
+# Required repo secrets: SPIKE_KEYSTORE_BASE64 (base64 throwaway PKCS12),
+# SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD.
+# If secrets are absent the R8 AAB still builds UNSIGNED as compile evidence,
+# artifacts upload, and the final step fails the job naming the blocker —
+# an unsigned bundle is never presented as signed evidence.
 
 name: android-spike
 
 on:
   push:
     branches:
-      - feat/android-finishora-capacitor9-spike
+      - spike/android-finishora-cap9
   pull_request:
     branches:
       - main
     paths:
       - 'apps/earshelf/**'
+      - 'scripts/check-android-permissions.mjs'
       - '.github/workflows/android-spike.yml'
   workflow_dispatch:
 
@@ -55,21 +54,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21 (Temurin)
+      - name: Set up JDK 21 (Temurin, pinned)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Gradle 9.0.0 (the spike ships no gradle wrapper)
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.0.0'
-
-      - name: Set up Node 22
+      - name: Set up Node 24 (pinned)
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
       - name: Install locked web dependencies
@@ -78,7 +72,7 @@ jobs:
       - name: Build the earshelf web bundle (apps/earshelf/dist)
         run: npm run build
 
-      - name: Install Capacitor 9 CI-only (--no-save, never a committed dependency)
+      - name: Install Capacitor 9.2.0 CI-only (--no-save, never a committed dependency)
         run: npm install --no-save --no-package-lock @capacitor/cli@9.2.0 @capacitor/android@9.2.0
 
       - name: Guard - package manifests must be byte-for-byte unchanged
@@ -86,22 +80,23 @@ jobs:
           git diff --exit-code -- package.json package-lock.json \
             || { echo "::error::The Capacitor install mutated package.json / package-lock.json"; exit 1; }
 
-      - name: Fail fast if the throwaway signing secrets are missing
+      - name: Check signing secrets (absence = unsigned evidence + failed gate, not a silent pass)
+        id: signing
         env:
           SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
         run: |
-          missing=0
+          missing=""
           for name in SPIKE_KEYSTORE_BASE64 SPIKE_STORE_PASSWORD SPIKE_KEY_ALIAS SPIKE_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is not configured (see the workflow header)"; missing=1; fi
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
-          exit $missing
-
-      - name: Decode the throwaway keystore into the runner temp dir
-        env:
-          SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
-        run: |
-          printf '%s' "$SPIKE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spike-release.keystore"
-          echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$missing" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets missing:$missing — building UNSIGNED R8 AAB as compile evidence only. Signed evidence is BLOCKED until these repo secrets exist."
+          else
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            printf '%s' "$SPIKE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spike-release.keystore"
+            echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Accept SDK licenses and ensure the platform the spike targets is present
         run: |
@@ -112,50 +107,83 @@ jobs:
         working-directory: apps/earshelf
         run: ../../node_modules/.bin/cap sync android
 
+      - name: Generate the Gradle wrapper from the pinned distribution (9.8.2)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+
+      - name: Materialise wrapper scripts/jar, then build ONLY through ./gradlew
+        working-directory: apps/earshelf/android
+        run: |
+          gradle wrapper --gradle-version 9.8.2 --distribution-type bin
+          ./gradlew --version
+
       - name: Build the R8 release AAB + run the release unit tests
         working-directory: apps/earshelf/android
-        run: gradle --no-daemon :app:bundleRelease :app:testReleaseUnitTest
+        run: ./gradlew --no-daemon :app:bundleRelease :app:testReleaseUnitTest :app:processReleaseMainManifest
 
-      - name: Verify the AAB signature and capture the signing certificate
+      - name: Merged-manifest permission audit
+        run: |
+          MERGED=$(find apps/earshelf/android/app/build/intermediates -path '*release*AndroidManifest.xml' | head -1)
+          echo "Merged manifest: $MERGED"
+          test -n "$MERGED" || { echo "::error::Merged manifest not found"; exit 1; }
+          cp "$MERGED" "$RUNNER_TEMP/merged-AndroidManifest.xml"
+          node scripts/check-android-permissions.mjs "$MERGED" | tee "$RUNNER_TEMP/permissions-audit.txt"
+
+      - name: Verify signature (signed runs) and capture hashes
         run: |
           set -o pipefail
           AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
           test -f "$AAB" || { echo "::error::The release AAB was not produced"; exit 1; }
-          jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
-          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
           sha256sum "$AAB" | tee "$RUNNER_TEMP/bundle-sha256.txt"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
+            keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
+          else
+            echo "UNSIGNED — signing secrets absent (see workflow header). This bundle is compile evidence only." | tee "$RUNNER_TEMP/jarsigner-verify.txt"
+            echo "No signing certificate (unsigned bundle)." > "$RUNNER_TEMP/signing-cert.txt"
+          fi
 
       - name: Write the evidence step summary
         run: |
           AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
           SHA="$(cut -d' ' -f1 "$RUNNER_TEMP/bundle-sha256.txt")"
-          CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
           {
-            echo "## Android spike - signed release AAB evidence"
+            echo "## Android spike - release AAB evidence"
             echo
+            echo "- **Head:** \`$GITHUB_SHA\`"
             echo "- **Bundle:** \`$AAB\`"
             echo "- **Bundle SHA-256:** \`$SHA\`"
-            echo "- **Signing cert SHA-256:** \`$CERT\` (throwaway spike keystore - NOT a Play upload key)"
-            echo "- **R8:** minify + shrinkResources on; \`mapping.txt\` uploaded as the \`android-spike-r8-mapping\` artifact"
-            echo "- Verified with \`jarsigner -verify\`; full output in the \`android-spike-evidence\` artifact"
-            echo "- Evidence rules: docs/android-spike/GO-NO-GO.md"
+            if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+              CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
+              echo "- **Signing:** SIGNED, cert SHA-256 \`$CERT\` (throwaway spike keystore - NOT a Play upload key), jarsigner-verified"
+            else
+              echo "- **Signing:** UNSIGNED - BLOCKER: SPIKE_* repo secrets are not configured. Compile/R8 evidence only; signed evidence pending secrets."
+            fi
+            echo "- **R8:** minify + shrinkResources on; \`mapping.txt\` in the \`android-spike-r8-mapping\` artifact"
+            echo "- **Toolchain:** Node 24, Temurin JDK 21, Gradle 9.8.2 (wrapper), AGP 9.4.1, Capacitor 9.2.0, compile/target SDK 37, min SDK 26"
+            echo "- **Permissions:** merged-manifest audit in the evidence artifact"
+            echo "- **Device gate:** PENDING - no GO claim until docs/android-spike/DEVICE-TEST-PLAN.md passes on real devices"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the signed release AAB (THE evidence)
+      - name: Upload the release AAB
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-spike-release-aab
           path: apps/earshelf/android/app/build/outputs/bundle/release/*.aab
-          if-no-found: error
+          if-no-found: warn
 
       - name: Upload the R8 mapping
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-spike-r8-mapping
           path: apps/earshelf/android/app/build/outputs/mapping/release/mapping.txt
-          if-no-found: error
+          if-no-found: warn
 
-      - name: Upload the evidence bundle (signature check, certificate, hashes)
+      - name: Upload the evidence bundle (signature, hashes, merged manifest, permissions)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-spike-evidence
@@ -163,7 +191,9 @@ jobs:
             ${{ runner.temp }}/jarsigner-verify.txt
             ${{ runner.temp }}/signing-cert.txt
             ${{ runner.temp }}/bundle-sha256.txt
-          if-no-found: error
+            ${{ runner.temp }}/merged-AndroidManifest.xml
+            ${{ runner.temp }}/permissions-audit.txt
+          if-no-found: warn
 
       - name: Upload the unit-test reports (failure only)
         if: failure()
@@ -172,3 +202,10 @@ jobs:
           name: android-spike-test-reports
           path: apps/earshelf/android/app/build/test-results/testReleaseUnitTest/
           if-no-found: ignore
+
+      - name: Gate - signed evidence required for a green run
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          echo "::error::BLOCKER: SPIKE_KEYSTORE_BASE64 / SPIKE_STORE_PASSWORD / SPIKE_KEY_ALIAS / SPIKE_KEY_PASSWORD repo secrets are not configured, so no signed AAB evidence exists. The unsigned R8 bundle above is compile evidence only (docs/android-spike/GO-NO-GO.md)."
+          exit 1
+          
