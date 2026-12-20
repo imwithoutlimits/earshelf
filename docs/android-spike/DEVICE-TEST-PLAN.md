@@ -115,3 +115,4 @@ farm exists.
 - Login failed-to-fetch: EXPECTED (D7 AUTH-P0 origin rejection).
 - Book upload via WebView file input: FAIL — page reload, stuck splash, narration continued. Fix: native SAF picker + boot timeouts.
 - Lock-screen player/notification pause-stop: FAIL — no card. Fix: mirror MediaItem metadata once, MediaStyle fallback actions, fresh channel, permission at activate.
+- Same-key build retest 2026-12-20: book upload PASS (native SAF picker). Link import FAIL signed-out — server article endpoint rejects Capacitor origin (AUTH-P0); fix: native fetchUrl plugin path, no CORS/sign-in.

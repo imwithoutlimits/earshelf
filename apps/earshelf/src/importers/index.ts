@@ -3,6 +3,7 @@ import { pickTitle, titleFromFileName, cleanAuthor } from '@wells/core';
 import type { Imported } from '../pipeline';
 import { ImportError, NeedsOcrError } from './errors';
 import { apiGet, ApiError } from '../api';
+import { callPlugin, isNativeShell } from '../native/capacitor.ts';
 
 export { ImportError };
 export interface ImportOpts { ocr: boolean; ocrPagesLeft: number }
@@ -56,10 +57,26 @@ export function importPaste(text: string, title?: string): Imported {
   return { pages: [body], meta: { title: pickTitle([title]), sourceType: 'paste' }, fileName: `${title || 'Pasted text'}.txt`, mime: 'text/plain' };
 }
 
-/** Browsers cannot fetch other sites (CORS), so links go through the earshelf server. */
+/**
+ * Browsers cannot fetch other sites (CORS), so web links go through the
+ * earshelf server. In the native shell the server rejects the Capacitor
+ * origin signed-out (AUTH-P0), so the shell fetches natively instead —
+ * no CORS, no sign-in needed.
+ */
 export async function importUrl(url: string): Promise<Imported> {
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw new ImportError('That does not look like a web address. Include https://.'); }
+  if (isNativeShell()) {
+    const data = await callPlugin<{ html?: string; finalUrl?: string }>('FinishoraNative', 'fetchUrl', { url: parsed.href });
+    if (!data?.html) throw new ImportError('Could not fetch that link. Check the address and your connection, or paste the article text instead.');
+    const doc = parseHtml(data.html);
+    const byline = doc.querySelector('meta[name="author"]')?.getAttribute('content')
+      ?? doc.querySelector('meta[property="article:author"]')?.getAttribute('content');
+    const text = htmlToText(articleRoot(doc));
+    if (!text.trim()) throw new ImportError('That page had no readable article text. You can paste the text instead.');
+    const title = pickTitle([doc.title]);
+    return { pages: [text], meta: { title, author: cleanAuthor(byline), sourceType: 'url' }, fileName: `${title ?? parsed.hostname}.html`, mime: 'text/html', sourceUrl: data.finalUrl ?? parsed.href };
+  }
   try {
     const data = await apiGet<{ title?: string; byline?: string | null; html: string }>(`/v1/article?url=${encodeURIComponent(parsed.href)}`);
     const doc = parseHtml(data.html);

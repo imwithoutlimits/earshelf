@@ -20,9 +20,15 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.ActivityCallback;
 import androidx.activity.result.ActivityResult;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
@@ -227,6 +233,98 @@ public final class FinishoraNativePlugin extends Plugin {
         result.put("granted", false);
         result.put("requested", true);
         call.resolve(result);
+    }
+
+    /**
+     * Fetch a user-supplied article URL natively. WebView fetch is CORS-bound
+     * and the server article endpoint rejects the Capacitor origin signed-out
+     * (AUTH-P0), so link import in the shell goes through here: no CORS, no
+     * auth, http(s) only, private/loopback hosts blocked, 2 MB cap.
+     */
+    @PluginMethod
+    public void fetchUrl(PluginCall call) {
+        String raw = call.getString("url");
+        if (raw == null || raw.trim().isEmpty()) {
+            call.reject("url is required");
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(raw.trim());
+                for (int hop = 0; hop <= 5; hop++) {
+                    String scheme = url.getProtocol();
+                    if (!"http".equals(scheme) && !"https".equals(scheme)) {
+                        call.reject("Only http and https links can be imported.");
+                        return;
+                    }
+                    for (InetAddress addr : InetAddress.getAllByName(url.getHost())) {
+                        if (addr.isLoopbackAddress() || addr.isSiteLocalAddress()
+                                || addr.isLinkLocalAddress() || addr.isAnyLocalAddress()) {
+                            call.reject("That link points to a private address and cannot be imported.");
+                            return;
+                        }
+                    }
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(20000);
+                    conn.setRequestProperty("User-Agent",
+                            "Mozilla/5.0 (Linux; Android) FinishoraSpike/0.1");
+                    conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain");
+                    int status = conn.getResponseCode();
+                    if (status >= 300 && status < 400) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (location == null || hop == 5) {
+                            call.reject("That link redirected too many times.");
+                            return;
+                        }
+                        url = new URL(url, location);
+                        continue;
+                    }
+                    if (status < 200 || status >= 300) {
+                        call.reject("That page returned HTTP " + status + ".");
+                        return;
+                    }
+                    String contentType = conn.getContentType();
+                    Charset charset = StandardCharsets.UTF_8;
+                    if (contentType != null) {
+                        for (String part : contentType.split(";")) {
+                            String p = part.trim().toLowerCase(Locale.ROOT);
+                            if (p.startsWith("charset=")) {
+                                try { charset = Charset.forName(p.substring(8).replace("\"", "")); }
+                                catch (Exception ignored) { /* keep UTF-8 */ }
+                            }
+                        }
+                    }
+                    ByteArrayOutputStream body = new ByteArrayOutputStream();
+                    try (InputStream in = conn.getInputStream()) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) > 0) {
+                            body.write(buffer, 0, read);
+                            if (body.size() > 2 * 1024 * 1024) {
+                                call.reject("That page is too large to import.");
+                                return;
+                            }
+                        }
+                    }
+                    JSObject result = new JSObject();
+                    result.put("html", new String(body.toByteArray(), charset));
+                    result.put("finalUrl", url.toString());
+                    result.put("contentType", contentType);
+                    result.put("status", status);
+                    call.resolve(result);
+                    return;
+                }
+                call.reject("That link redirected too many times.");
+            } catch (Exception e) {
+                call.reject("Could not fetch that link: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     /**
