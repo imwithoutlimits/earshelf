@@ -171,6 +171,15 @@ public final class FinishoraAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void describeVoices(PluginCall call) {
+        PlaybackService.submit(getContext(), service -> {
+            JSObject result = new JSObject();
+            result.put("voices", service.describeVoices());
+            call.resolve(result);
+        }, false);
+    }
+
+    @PluginMethod
     public void getState(PluginCall call) {
         JSObject result = new JSObject();
         result.put("running", PlaybackService.isRunning());

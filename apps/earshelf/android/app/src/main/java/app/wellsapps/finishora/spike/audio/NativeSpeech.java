@@ -28,6 +28,8 @@ public final class NativeSpeech {
     private float rate = 1f;
     private String voiceName = null;
     private Runnable pendingSpeak = null;
+    private String pendingUtteranceId = null;
+    private String selectedVoiceDesc = "none";
 
     public NativeSpeech(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -46,8 +48,11 @@ public final class NativeSpeech {
             } else {
                 initFailed = true;
                 Runnable pending = pendingSpeak;
+                String pendingId = pendingUtteranceId;
                 pendingSpeak = null;
-                if (pending != null) listener.onUtteranceError("", "Device voice could not start.");
+                pendingUtteranceId = null;
+                if (pending != null) listener.onUtteranceError(
+                        pendingId == null ? "" : pendingId, "Device voice could not start.");
             }
         });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -79,17 +84,33 @@ public final class NativeSpeech {
     private void applySettings() {
         if (tts == null || !ready) return;
         tts.setSpeechRate(rate);
-        if (voiceName != null) {
-            Set<Voice> voices = tts.getVoices();
-            if (voices != null) {
-                for (Voice voice : voices) {
-                    if (voiceName.equals(voice.getName())) {
-                        tts.setVoice(voice);
-                        break;
-                    }
-                }
+        Voice chosen = selectVoice();
+        if (chosen != null) {
+            tts.setVoice(chosen);
+            selectedVoiceDesc = chosen.getName() + "|" + chosen.getLocale().toLanguageTag();
+        } else {
+            int result = tts.setLanguage(Locale.forLanguageTag("en-NG"));
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.ENGLISH);
+                selectedVoiceDesc = "language-fallback|en";
+            } else {
+                selectedVoiceDesc = "language|en-NG";
             }
         }
+    }
+
+    /** Exact requested voice, else en-NG, else any English, else engine default. */
+    private Voice selectVoice() {
+        Set<Voice> voices = tts.getVoices();
+        if (voices == null || voices.isEmpty()) return null;
+        Voice english = null;
+        for (Voice voice : voices) {
+            if (voiceName != null && voiceName.equals(voice.getName())) return voice;
+            String tag = voice.getLocale().toLanguageTag();
+            if ("en-NG".equalsIgnoreCase(tag)) return voice;
+            if (english == null && "en".equals(voice.getLocale().getLanguage())) english = voice;
+        }
+        return english;
     }
 
     /** Speak one utterance; utteranceId echoes back through the listener. */
@@ -105,11 +126,12 @@ public final class NativeSpeech {
         };
         if (ready) run.run();
         else if (initFailed) listener.onUtteranceError(utteranceId, "Device voice is unavailable on this phone.");
-        else pendingSpeak = run;
+        else { pendingSpeak = run; pendingUtteranceId = utteranceId; }
     }
 
     public void stop() {
         pendingSpeak = null;
+        pendingUtteranceId = null;
         if (tts != null) tts.stop();
     }
 
@@ -127,17 +149,33 @@ public final class NativeSpeech {
         applySettings();
     }
 
-    /** en-NG availability probe data for diagnostics; never speaks. */
+    /** Narration TTS voices + selected fallback for diagnostics; never speaks. */
     public String describeVoices() {
         ensureEngine();
         if (!ready) return "tts-not-ready";
+        applySettings();
         int enNg = tts.isLanguageAvailable(Locale.forLanguageTag("en-NG"));
         Set<Voice> voices = tts.getVoices();
-        return "en-NG=" + enNg + " voices=" + (voices == null ? 0 : voices.size());
+        StringBuilder out = new StringBuilder();
+        out.append("en-NG=").append(enNg)
+           .append(" selected=").append(selectedVoiceDesc)
+           .append(" voices=[");
+        if (voices != null) {
+            boolean first = true;
+            for (Voice voice : voices) {
+                if (!first) out.append(", ");
+                first = false;
+                out.append(voice.getName()).append("|")
+                   .append(voice.getLocale().toLanguageTag())
+                   .append("|q").append(voice.getQuality());
+            }
+        }
+        return out.append("]").toString();
     }
 
     public void shutdown() {
         pendingSpeak = null;
+        pendingUtteranceId = null;
         if (tts != null) {
             tts.stop();
             tts.shutdown();

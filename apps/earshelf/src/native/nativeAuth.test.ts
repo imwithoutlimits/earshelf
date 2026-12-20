@@ -8,6 +8,7 @@ import {
   installNativeAuth,
   mirrorBearerToken,
   nativeBearerToken,
+  authPersistenceStatus,
   type NativeAuthDeps,
 } from './nativeAuth.ts';
 
@@ -26,7 +27,7 @@ function harness(native = true) {
     },
   };
   __configureAuthForTests(deps);
-  return { secure, local };
+  return { secure, local, deps };
 }
 
 test.afterEach(() => { __configureAuthForTests(null); });
@@ -86,4 +87,14 @@ test('the plain web build is a complete no-op', async () => {
   assert.equal(nativeBearerToken(), null);
   assert.equal(h.secure.size, 0);
   assert.equal(h.local.get(BEARER_KEY), 'web-token'); // web persistence untouched
+});
+
+test('secure-store write failure is visible as degraded persistence (D8)', async () => {
+  const h = harness();
+  h.deps.secureSet = async () => { throw new Error('keystore unavailable'); };
+  __configureAuthForTests(h.deps);
+  await mirrorBearerToken('tok-x');
+  assert.equal(nativeBearerToken(), 'tok-x'); // session still serves
+  assert.equal(authPersistenceStatus().degraded, true);
+  assert.match(authPersistenceStatus().error ?? '', /keystore/);
 });

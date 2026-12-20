@@ -51,6 +51,13 @@ let memoryToken: string | null = null;
 let lastMirrored: string | null = null;
 let guardInstalled = false;
 let bypassGuard = false;
+let persistenceDegraded = false;
+let persistenceError: string | null = null;
+
+/** D8: secure-store write health. Degraded = session will not survive force-stop. */
+export function authPersistenceStatus(): { degraded: boolean; error: string | null } {
+  return { degraded: persistenceDegraded, error: persistenceError };
+}
 
 /** Run a raw localStorage operation without the bearer-key diversion. */
 function raw<T>(fn: () => T): T {
@@ -64,6 +71,8 @@ export function __configureAuthForTests(next: NativeAuthDeps | null): void {
   memoryToken = null;
   lastMirrored = null;
   guardInstalled = false;
+  persistenceDegraded = false;
+  persistenceError = null;
 }
 
 /** The in-memory bearer token (shell only); null on web or when signed out. */
@@ -82,7 +91,8 @@ export async function mirrorBearerToken(token: string | null | undefined): Promi
   try { raw(() => deps.storage?.removeItem(BEARER_KEY)); } catch { /* restricted storage */ }
   if (token === lastMirrored) return;
   lastMirrored = token;
-  try { await deps.secureSet(SECURE_KEY, token); } catch { /* memory copy still serves this session */ }
+  try { await deps.secureSet(SECURE_KEY, token); persistenceDegraded = false; persistenceError = null; }
+  catch (e) { persistenceDegraded = true; persistenceError = String(e); lastMirrored = null; }
 }
 
 /** Clear memory, the secure store and any localStorage residue. No-op-safe on web. */
@@ -114,7 +124,8 @@ export async function installNativeAuth(): Promise<void> {
     memoryToken = token;
     if (!restored) {
       // Legacy localStorage token: move it into the secure store, then delete.
-      try { await deps.secureSet(SECURE_KEY, token); lastMirrored = token; } catch { /* keep memory copy */ }
+      try { await deps.secureSet(SECURE_KEY, token); lastMirrored = token; persistenceDegraded = false; persistenceError = null; }
+      catch (e) { persistenceDegraded = true; persistenceError = String(e); }
     } else {
       lastMirrored = token;
     }

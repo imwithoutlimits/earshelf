@@ -169,7 +169,8 @@ public final class PlaybackService extends MediaSessionService {
             @Override
             public void onUtteranceError(String utteranceId, String message) {
                 mainHandler.post(() -> {
-                    if (!utteranceId.equals(currentSpeechId) || mode != Mode.SPEECH) return;
+                    if (mode != Mode.SPEECH) return;
+                    if (!utteranceId.isEmpty() && !utteranceId.equals(currentSpeechId)) return;
                     playingDesired = false;
                     releaseWakeLock();
                     emit("error", queue.index(), 0, message);
@@ -292,6 +293,10 @@ public final class PlaybackService extends MediaSessionService {
 
     public void setVoice(String voiceName) {
         if (speech != null) speech.setVoice(voiceName);
+    }
+
+    public String describeVoices() {
+        return speech == null ? "tts-unavailable" : speech.describeVoices();
     }
 
     public String stateJson() {
