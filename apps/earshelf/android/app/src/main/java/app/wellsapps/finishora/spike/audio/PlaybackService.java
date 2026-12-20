@@ -159,7 +159,7 @@ public final class PlaybackService extends MediaSessionService {
                 .setId("finishora-spike");
         if (session != null) {
             builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
-                    .setShowActionsInCompactView(0, 1));
+                    .setShowActionsInCompactView(new int[] {0, 1}));
         }
         if (launch != null) {
             sessionBuilder.setSessionActivity(PendingIntent.getActivity(
@@ -577,7 +577,7 @@ public final class PlaybackService extends MediaSessionService {
                         servicePendingIntent(ACTION_STOP, 2));
         if (session != null) {
             builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
-                    .setShowActionsInCompactView(0, 1));
+                    .setShowActionsInCompactView(new int[] {0, 1}));
         }
         if (launch != null) {
             builder.setContentIntent(PendingIntent.getActivity(
