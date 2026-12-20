@@ -75,8 +75,8 @@ public final class FinishoraAudioPlugin extends Plugin {
         String coverBg = call.getString("coverBg", "");
         String coverInk = call.getString("coverInk", "");
         String coverArt = call.getString("coverArt", "");
-        long coverSeed = (long) call.getDouble("coverSeed", 0);
-        long estimatedDurationMs = (long) call.getDouble("estimatedDurationMs", 0);
+        long coverSeed = (long) call.getDouble("coverSeed", 0.0);
+        long estimatedDurationMs = (long) call.getDouble("estimatedDurationMs", 0.0);
         PlaybackService.submit(getContext(),
                 service -> service.loadDocument(title, author, utterances, startIndex,
                         coverBg, coverInk, coverArt, coverSeed, estimatedDurationMs), false);
