@@ -76,3 +76,17 @@ The sample verses inside the preview page (`apps/tapestry/preview/preview.tsx`) 
 | Coolify | Open-source deployment panel. Check its license for your use. |
 | sslip.io and DuckDNS | Free naming services used for HTTPS addresses. No account data is shared with them beyond the server's public IP. |
 | license-checker (CI only) | Used to list dependency licenses. Not shipped in the app. |
+
+## Android spike (Finishora Capacitor 9 shell)
+
+Nothing in this section ships to customers or enters `package.json` / `package-lock.json`: the spike shell is built only by CI (`.github/workflows/android-spike.yml`), which installs Capacitor with `--no-save` and guards both manifests byte-for-byte.
+
+| Component | Stated license | Notes |
+|---|---|---|
+| Capacitor 9 (`@capacitor/cli@9.2.0`, `@capacitor/android@9.2.0`) | MIT | CI-only install, never a committed dependency. |
+| Media3 (`androidx.media3:media3-common`, `media3-exoplayer`, `media3-session`, all 1.8.0) | Apache-2.0 | The MediaSessionService that owns background playback in the spike. |
+| androidx.browser 1.8.0 | Apache-2.0 | Custom Tabs for OAuth / magic-link / checkout / portal. |
+| androidx.appcompat 1.7.0 | Apache-2.0 | Theme behind BridgeActivity. |
+| JUnit 4.13.2 | EPL-1.0 | Test-only (`testImplementation`); runs in CI as `:app:testReleaseUnitTest`. |
+
+The CI release signature is a throwaway PKCS12 keystore generated from the one-liner in `android-spike.yml` and decoded into the runner temp dir only; it is never committed and is not a Play upload key.

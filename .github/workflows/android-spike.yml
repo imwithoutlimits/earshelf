@@ -1,0 +1,174 @@
+# Android spike CI - builds the ONE valid success artifact for the Finishora
+# Capacitor 9 feasibility spike: a CI-produced, R8-minified, release-signed AAB.
+# Evidence rules live in docs/android-spike/GO-NO-GO.md.
+#
+# Signing contract (read by apps/earshelf/android/app/build.gradle):
+#   SPIKE_STORE_FILE (decoded into the runner temp dir below),
+#   SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
+# Required repo secrets:
+#   SPIKE_KEYSTORE_BASE64   base64 of a throwaway PKCS12 keystore
+#   SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
+# Generate the throwaway keystore locally (never commit it; keep the alias and
+# passwords identical to the SPIKE_* secrets):
+#   keytool -genkeypair -v -keystore spike-release.keystore -alias spike \
+#     -keyalg RSA -keysize 2048 -validity 10000 -storetype PKCS12 \
+#     -dname "CN=Finishora Spike, OU=Android, O=WellsApps, C=US" \
+#     -storepass "$SPIKE_STORE_PASSWORD" -keypass "$SPIKE_KEY_PASSWORD"
+#   base64 -w0 spike-release.keystore   # paste as the SPIKE_KEYSTORE_BASE64 secret
+#
+# Zero-npm-dependency strategy: @capacitor/cli and @capacitor/android are
+# installed CI-only with --no-save; package.json and package-lock.json must
+# never change, which the guard step below enforces byte-for-byte.
+
+name: android-spike
+
+on:
+  push:
+    branches:
+      - feat/android-finishora-capacitor9-spike
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/earshelf/**'
+      - '.github/workflows/android-spike.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SPIKE_STORE_PASSWORD: ${{ secrets.SPIKE_STORE_PASSWORD }}
+  SPIKE_KEY_ALIAS: ${{ secrets.SPIKE_KEY_ALIAS }}
+  SPIKE_KEY_PASSWORD: ${{ secrets.SPIKE_KEY_PASSWORD }}
+
+jobs:
+  release-aab:
+    name: Signed release AAB evidence (R8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle 9.0.0 (the spike ships no gradle wrapper)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.0.0'
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked web dependencies
+        run: npm ci
+
+      - name: Build the earshelf web bundle (apps/earshelf/dist)
+        run: npm run build
+
+      - name: Install Capacitor 9 CI-only (--no-save, never a committed dependency)
+        run: npm install --no-save --no-package-lock @capacitor/cli@9.2.0 @capacitor/android@9.2.0
+
+      - name: Guard - package manifests must be byte-for-byte unchanged
+        run: |
+          git diff --exit-code -- package.json package-lock.json \
+            || { echo "::error::The Capacitor install mutated package.json / package-lock.json"; exit 1; }
+
+      - name: Fail fast if the throwaway signing secrets are missing
+        env:
+          SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
+        run: |
+          missing=0
+          for name in SPIKE_KEYSTORE_BASE64 SPIKE_STORE_PASSWORD SPIKE_KEY_ALIAS SPIKE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is not configured (see the workflow header)"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Decode the throwaway keystore into the runner temp dir
+        env:
+          SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$SPIKE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spike-release.keystore"
+          echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore" >> "$GITHUB_ENV"
+
+      - name: Accept SDK licenses and ensure the platform the spike targets is present
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" >/dev/null
+
+      - name: Capacitor sync (web assets in, runtime deps wired)
+        working-directory: apps/earshelf
+        run: ../../node_modules/.bin/cap sync android
+
+      - name: Build the R8 release AAB + run the release unit tests
+        working-directory: apps/earshelf/android
+        run: gradle --no-daemon :app:bundleRelease :app:testReleaseUnitTest
+
+      - name: Verify the AAB signature and capture the signing certificate
+        run: |
+          set -o pipefail
+          AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB" || { echo "::error::The release AAB was not produced"; exit 1; }
+          jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
+          sha256sum "$AAB" | tee "$RUNNER_TEMP/bundle-sha256.txt"
+
+      - name: Write the evidence step summary
+        run: |
+          AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
+          SHA="$(cut -d' ' -f1 "$RUNNER_TEMP/bundle-sha256.txt")"
+          CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
+          {
+            echo "## Android spike - signed release AAB evidence"
+            echo
+            echo "- **Bundle:** \`$AAB\`"
+            echo "- **Bundle SHA-256:** \`$SHA\`"
+            echo "- **Signing cert SHA-256:** \`$CERT\` (throwaway spike keystore - NOT a Play upload key)"
+            echo "- **R8:** minify + shrinkResources on; \`mapping.txt\` uploaded as the \`android-spike-r8-mapping\` artifact"
+            echo "- Verified with \`jarsigner -verify\`; full output in the \`android-spike-evidence\` artifact"
+            echo "- Evidence rules: docs/android-spike/GO-NO-GO.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the signed release AAB (THE evidence)
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-release-aab
+          path: apps/earshelf/android/app/build/outputs/bundle/release/*.aab
+          if-no-found: error
+
+      - name: Upload the R8 mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-r8-mapping
+          path: apps/earshelf/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-found: error
+
+      - name: Upload the evidence bundle (signature check, certificate, hashes)
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-evidence
+          path: |
+            ${{ runner.temp }}/jarsigner-verify.txt
+            ${{ runner.temp }}/signing-cert.txt
+            ${{ runner.temp }}/bundle-sha256.txt
+          if-no-found: error
+
+      - name: Upload the unit-test reports (failure only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-test-reports
+          path: apps/earshelf/android/app/build/test-results/testReleaseUnitTest/
+          if-no-found: ignore
