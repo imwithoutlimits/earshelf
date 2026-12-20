@@ -4,7 +4,9 @@
 -keep class app.wellsapps.finishora.spike.** { *; }
 
 # JS-callable plugin methods are found through Capacitor annotations; keep annotated members.
--keepclasseswithmembernames class * { @io.capacitor.annotation.PluginMethod <methods>; }
+# (com.getcapacitor is Capacitor 9's actual annotation namespace; the scaffold's io.capacitor
+# reference was a namespace slip and is corrected here.)
+-keepclasseswithmembernames class * { @com.getcapacitor.annotation.PluginMethod <methods>; }
 
 # QueueModel payload classes are serialized to the JS bridge by field name.
 -keepclassmembers class app.wellsapps.finishora.spike.audio.model.** { <fields>; }

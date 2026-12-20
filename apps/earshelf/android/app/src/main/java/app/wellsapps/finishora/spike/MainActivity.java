@@ -1,7 +1,10 @@
 package app.wellsapps.finishora.spike;
 
 import android.os.Bundle;
-import io.capacitor.BridgeActivity;
+
+import com.getcapacitor.BridgeActivity;
+
+import app.wellsapps.finishora.spike.nativekit.FinishoraNativePlugin;
 
 /**
  * Finishora spike shell entry point (Capacitor 9).
@@ -10,13 +13,14 @@ import io.capacitor.BridgeActivity;
  * never merged, never deployed, never submitted to Play (see the spike delegation note
  * in the pull request description).
  *
- * The native spike kit (SecureStore, CustomTabs, SAF import, speech probe, the Media3
- * PlaybackService and the two Capacitor plugins) registers itself here; see
- * nativekit/FinishoraNativePlugin and audio/FinishoraAudioPlugin.
+ * Registers the local spike plugin kit. The Media3 PlaybackService (spike work item 3)
+ * is a standalone Service and needs no registration here.
  */
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Local plugin registration must happen before the bridge loads the WebView.
+        registerPlugin(FinishoraNativePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
