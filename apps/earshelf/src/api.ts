@@ -1,12 +1,16 @@
 import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 import { mirrorBearerToken, clearMirroredToken, nativeBearerToken } from "./native/nativeAuth";
+import { isNativeShell } from "./native/capacitor";
 
-const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
-const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
+// Spike only: native shell talks to preview Worker trusting https://localhost.
+// Production Worker allowlist unchanged. Web build keeps production default.
+const SPIKE_PREVIEW_WORKER_URL = "https://earshelf-api-spike.buildingsaasapps.workers.dev";
+const DEFAULT_EARSHELF_WORKER_URL = isNativeShell() ? SPIKE_PREVIEW_WORKER_URL : "https://earshelf-api.buildingsaasapps.workers.dev";
+const DEFAULT_EARSHELF_AUTH_URL = DEFAULT_EARSHELF_WORKER_URL;
 
 export const API_BASE_URL = resolveApiBaseUrl(
-  (import.meta as any).env?.VITE_API_URL,
+  (import.meta as any).env?.VITE_API_URL || (isNativeShell() ? DEFAULT_EARSHELF_WORKER_URL : undefined),
   DEFAULT_EARSHELF_WORKER_URL
 );
 

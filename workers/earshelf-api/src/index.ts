@@ -9,16 +9,18 @@ export interface Env extends AuthEnv {
   API_ORIGIN?: string;
   INTERNAL_API_SECRET?: string;
   INTERNAL_PUBLIC_URL?: string;
+  SPIKE_TRUST_LOCALHOST?: string;
 }
 
 
-function corsHeaders(origin: string | null): HeadersInit {
+function corsHeaders(origin: string | null, env?: Env): HeadersInit {
   const allowed = new Set([
     "https://earshelf.pages.dev",
     "https://earshelf.lehemnetwork.org",
     "http://localhost:5173",
     "http://localhost:4173",
     "http://127.0.0.1:5173",
+    ...(env?.SPIKE_TRUST_LOCALHOST === "1" ? ["https://localhost"] : []),
   ]);
 
   let isAllowed = origin !== null && allowed.has(origin);
@@ -55,7 +57,7 @@ export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
-    const cors = corsHeaders(origin);
+    const cors = corsHeaders(origin, env);
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
