@@ -107,6 +107,39 @@ export function advanceQueue(q: ListeningQueue, now: number, how: 'completed' | 
 }
 
 /**
+ * The item before the playing one that could be played again (lock-screen
+ * "previous book"): the nearest earlier entry that finished, was skipped, or
+ * is still waiting. Unavailable entries are passed over — going back should
+ * land on a book, not on a note about why one cannot play.
+ */
+export function previousQueueItem(q: ListeningQueue): QueueItem | null {
+  const cur = currentItem(q);
+  if (!cur) return null;
+  const at = q.items.findIndex((i) => i.id === cur.id);
+  for (let k = at - 1; k >= 0; k--) {
+    if (q.items[k].status !== 'unavailable') return q.items[k];
+  }
+  return null;
+}
+
+/**
+ * Go back one book (lock-screen previous): the previous item becomes the
+ * playing one and the item left behind goes back to waiting — it was not
+ * finished or skipped, so a later "next" returns to it. No previous item:
+ * the queue is returned unchanged and `previous` is null.
+ */
+export function retreatQueue(q: ListeningQueue, now: number): { queue: ListeningQueue; previous: QueueItem | null } {
+  const cur = currentItem(q);
+  const prev = previousQueueItem(q);
+  if (!cur || !prev) return { queue: q, previous: null };
+  const items = q.items.map((i) =>
+    i.id === prev.id ? { ...i, status: 'playing' as const, note: undefined }
+    : i.id === cur.id ? { ...i, status: 'queued' as const }
+    : i);
+  return { queue: touch(q, now, items, prev.id), previous: { ...prev, status: 'playing' } };
+}
+
+/**
  * Should finishing `docId` advance the queue? Only when it is the queue's
  * current item. Research Listen plays in place without touching the queue,
  * so a research article finishing (or being paused/resumed) must never

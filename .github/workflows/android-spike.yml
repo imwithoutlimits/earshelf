@@ -1,0 +1,249 @@
+# Android spike CI — builds the ONE valid success artifact for the Finishora
+# Capacitor 9 feasibility spike: a CI-produced, R8-minified, release-signed AAB.
+# Evidence rules live in docs/android-spike/GO-NO-GO.md. Draft-PR only: this
+# workflow never deploys, publishes, or touches production allowlists.
+#
+# Toolchain pins (reproducible): Node 24, Temurin JDK 21, Gradle 9.8.2 via the
+# wrapper (generated in-runner from gradle-wrapper.properties because the
+# wrapper jar is binary and cannot be committed through the GitHub
+# integration; every build command then runs through ./gradlew), AGP 9.4.1,
+# Capacitor 9.2.0 (CI-only, --no-save, manifests guarded byte-for-byte).
+#
+# Signing contract (read by apps/earshelf/android/app/build.gradle from env):
+#   SPIKE_STORE_FILE (decoded into RUNNER_TEMP below), SPIKE_STORE_PASSWORD,
+#   SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
+# Optional repo secrets: SPIKE_KEYSTORE_BASE64 (base64 throwaway PKCS12),
+# SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD.
+# If any secret is absent, CI generates an EPHEMERAL throwaway keystore in
+# the runner (keytool from Temurin JDK 21 — no local JDK needed), signs the
+# R8 AAB with it, and uploads the keystore + base64 + passwords as a
+# short-retention artifact so the same key can be reused for the D24
+# upgrade test by copying those values into the SPIKE_* secrets.
+# WARNING: that artifact contains a private signing key for the temporary
+# spike ID only. It must NEVER be used for Play or any real release.
+# Download it promptly, set the secrets, then delete the artifact.
+
+name: android-spike
+
+on:
+  push:
+    branches:
+      - spike/android-finishora-cap9
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/earshelf/**'
+      - 'scripts/check-android-permissions.mjs'
+      - '.github/workflows/android-spike.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SPIKE_STORE_PASSWORD: ${{ secrets.SPIKE_STORE_PASSWORD }}
+  SPIKE_KEY_ALIAS: ${{ secrets.SPIKE_KEY_ALIAS }}
+  SPIKE_KEY_PASSWORD: ${{ secrets.SPIKE_KEY_PASSWORD }}
+
+jobs:
+  release-aab:
+    name: Signed release AAB evidence (R8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin, pinned)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node 24 (pinned)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked web dependencies
+        run: npm ci
+
+      - name: Build the earshelf web bundle (apps/earshelf/dist)
+        run: npm run build
+
+      - name: Install Capacitor 9.2.0 CI-only (--no-save, never a committed dependency)
+        run: npm install --no-save --no-package-lock @capacitor/cli@9.2.0 @capacitor/android@9.2.0
+
+      - name: Guard - package manifests must be byte-for-byte unchanged
+        run: |
+          git diff --exit-code -- package.json package-lock.json \
+            || { echo "::error::The Capacitor install mutated package.json / package-lock.json"; exit 1; }
+
+      - name: Signing keystore (repo secrets if present, else ephemeral CI-generated throwaway)
+        id: signing
+        env:
+          SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
+        run: |
+          missing=""
+          for name in SPIKE_KEYSTORE_BASE64 SPIKE_STORE_PASSWORD SPIKE_KEY_ALIAS SPIKE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -z "$missing" ]; then
+            printf '%s' "$SPIKE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spike-release.keystore"
+            echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore" >> "$GITHUB_ENV"
+            echo "source=secrets" >> "$GITHUB_OUTPUT"
+            echo "Signing with throwaway keystore from repo secrets."
+          else
+            echo "::warning::SPIKE_* secrets incomplete (missing:$missing) — generating an EPHEMERAL throwaway keystore in this runner. Spike ID only, NEVER for Play. Download the android-spike-ephemeral-keystore artifact promptly, copy its values into the SPIKE_* secrets for upgrade-test reuse, then delete the artifact."
+            STORE_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$STORE_PASS" # PKCS12: key password must equal store password
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/spike-release.keystore" -alias spike \
+              -keyalg RSA -keysize 2048 -validity 3650 -storetype PKCS12 \
+              -dname "CN=Finishora Spike EPHEMERAL, OU=Android, O=WellsApps, C=US" \
+              -storepass "$STORE_PASS" -keypass "$KEY_PASS"
+            mkdir -p "$RUNNER_TEMP/ephemeral-keystore"
+            cp "$RUNNER_TEMP/spike-release.keystore" "$RUNNER_TEMP/ephemeral-keystore/spike-release.keystore"
+            base64 -w0 "$RUNNER_TEMP/spike-release.keystore" > "$RUNNER_TEMP/ephemeral-keystore/SPIKE_KEYSTORE_BASE64.txt"
+            {
+              echo "EPHEMERAL throwaway spike keystore — temporary ID app.wellsapps.finishora.spike ONLY. NEVER use for Play or any real release."
+              echo "To reuse this exact key for the D24 upgrade test, add these repo Actions secrets, then DELETE this artifact:"
+              echo "SPIKE_KEYSTORE_BASE64 = contents of SPIKE_KEYSTORE_BASE64.txt"
+              echo "SPIKE_STORE_PASSWORD = $STORE_PASS"
+              echo "SPIKE_KEY_ALIAS = spike"
+              echo "SPIKE_KEY_PASSWORD = $KEY_PASS"
+            } > "$RUNNER_TEMP/ephemeral-keystore/README-SECRETS.txt"
+            {
+              echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore"
+              echo "SPIKE_STORE_PASSWORD=$STORE_PASS"
+              echo "SPIKE_KEY_ALIAS=spike"
+              echo "SPIKE_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "source=ephemeral" >> "$GITHUB_OUTPUT"
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Accept SDK licenses and ensure the platform the spike targets is present
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"
+
+      - name: Capacitor sync (web assets in, runtime deps wired)
+        working-directory: apps/earshelf
+        run: ../../node_modules/.bin/cap sync android
+
+      - name: Generate the Gradle wrapper from the pinned distribution (9.8.2)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+
+      - name: Materialise wrapper scripts/jar, then build ONLY through ./gradlew
+        working-directory: apps/earshelf/android
+        run: |
+          gradle wrapper --gradle-version 9.8.2 --distribution-type bin
+          ./gradlew --version
+
+      - name: Build the R8 release AAB + run the release unit tests
+        working-directory: apps/earshelf/android
+        run: ./gradlew --no-daemon :app:bundleRelease :app:assembleRelease :app:testReleaseUnitTest :app:processReleaseMainManifest
+
+      - name: Merged-manifest permission audit
+        run: |
+          MERGED=$(find apps/earshelf/android/app/build/intermediates -path '*release*AndroidManifest.xml' | head -1)
+          echo "Merged manifest: $MERGED"
+          test -n "$MERGED" || { echo "::error::Merged manifest not found"; exit 1; }
+          cp "$MERGED" "$RUNNER_TEMP/merged-AndroidManifest.xml"
+          node scripts/check-android-permissions.mjs "$MERGED" | tee "$RUNNER_TEMP/permissions-audit.txt"
+
+      - name: Verify signature (signed runs) and capture hashes
+        run: |
+          set -o pipefail
+          AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB" || { echo "::error::The release AAB was not produced"; exit 1; }
+          sha256sum "$AAB" | tee "$RUNNER_TEMP/bundle-sha256.txt"
+          jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
+
+      - name: Write the evidence step summary
+        run: |
+          AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
+          SHA="$(cut -d' ' -f1 "$RUNNER_TEMP/bundle-sha256.txt")"
+          {
+            echo "## Android spike - release AAB evidence"
+            echo
+            echo "- **Head:** \`$GITHUB_SHA\`"
+            echo "- **Bundle:** \`$AAB\`"
+            echo "- **Bundle SHA-256:** \`$SHA\`"
+            CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
+            if [ "${{ steps.signing.outputs.source }}" = "ephemeral" ]; then
+              echo "- **Signing:** SIGNED with EPHEMERAL CI-generated throwaway keystore, cert SHA-256 \`$CERT\` - spike ID only, NEVER a Play upload key, jarsigner-verified. Download the \`android-spike-ephemeral-keystore\` artifact, copy values into SPIKE_* secrets for D24 reuse, then delete the artifact."
+            else
+              echo "- **Signing:** SIGNED, cert SHA-256 \`$CERT\` (throwaway spike keystore from repo secrets - NOT a Play upload key), jarsigner-verified"
+            fi
+            echo "- **R8:** minify + shrinkResources on; \`mapping.txt\` in the \`android-spike-r8-mapping\` artifact"
+            echo "- **Toolchain:** Node 24, Temurin JDK 21, Gradle 9.8.2 (wrapper), AGP 9.4.1, Capacitor 9.2.0, compile/target SDK 37, min SDK 26"
+            echo "- **Permissions:** merged-manifest audit in the evidence artifact"
+            echo "- **Device gate:** PENDING - no GO claim until docs/android-spike/DEVICE-TEST-PLAN.md passes on real devices"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the release AAB
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-release-aab
+          path: apps/earshelf/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: warn
+
+      - name: Upload the same-key release APK (device install + D24 upgrade)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-release-apk
+          path: apps/earshelf/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+
+      - name: Upload the R8 mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-r8-mapping
+          path: apps/earshelf/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+
+      - name: Upload the evidence bundle (signature, hashes, merged manifest, permissions)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-evidence
+          path: |
+            ${{ runner.temp }}/jarsigner-verify.txt
+            ${{ runner.temp }}/signing-cert.txt
+            ${{ runner.temp }}/bundle-sha256.txt
+            ${{ runner.temp }}/merged-AndroidManifest.xml
+            ${{ runner.temp }}/permissions-audit.txt
+          if-no-files-found: warn
+
+      - name: Upload the unit-test reports (failure only)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-test-reports
+          path: apps/earshelf/android/app/build/test-results/testReleaseUnitTest/
+          if-no-files-found: ignore
+
+      - name: Upload the EPHEMERAL keystore (generated runs only - contains a private key, spike only)
+        if: steps.signing.outputs.source == 'ephemeral'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-ephemeral-keystore
+          path: ${{ runner.temp }}/ephemeral-keystore/
+          if-no-files-found: error
+          retention-days: 7
+          

@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - run: npm ci --no-audit --no-fund
       - name: Unit tests
         run: npm test
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - run: npm ci --no-audit --no-fund
       - name: Collect licenses
         run: npx --yes license-checker --production --csv --out licenses.csv
@@ -42,3 +42,4 @@ jobs:
         run: grep -iE "GPL|AGPL|SSPL|UNKNOWN|CUSTOM" licenses.csv || echo "None flagged"
       - uses: actions/upload-artifact@v4
         with: { name: licenses, path: licenses.csv }
+        

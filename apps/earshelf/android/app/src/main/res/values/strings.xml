@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spike-only launcher label. Never shown publicly. -->
+    <string name="app_name">Finishora Spike</string>
+    <string name="import_label">Import into Finishora</string>
+    <string name="narration_channel_name">Narration playback</string>
+    <string name="narration_channel_description">Keeps narration playing while the screen is off.</string>
+</resources>

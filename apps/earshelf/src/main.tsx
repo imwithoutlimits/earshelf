@@ -13,9 +13,16 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { installGlobalHandlers } from './monitor';
+import { installNativeShell } from './native/install';
+import { isNativeShell } from './native/capacitor';
 
 document.documentElement.dataset.app = 'earshelf';
 
-registerSW({ immediate: true });
+// The PWA service worker is web-only; the Android shell serves bundled assets.
+if (!isNativeShell()) registerSW({ immediate: true });
 installGlobalHandlers();
-createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
+// Restore the shell's bearer token into memory (never localStorage) and drain
+// share-menu imports before first render; a no-op on the plain web build.
+void installNativeShell().finally(() => {
+  createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
+});

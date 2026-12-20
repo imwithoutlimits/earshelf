@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_RECOVERY, dismiss } from './recovery.ts';
-import { MAX_ACTIVE, activeItems, addToQueue, advanceQueue, buildSmartQueue, clearQueue, currentItem, emptyQueue, markUnavailable, moveItem, playNext, queueSummary, readQueue, reconcileQueue, removeItem, restoreQueue, retryItem, shouldAdvanceQueueOnFinish, startQueue, type ListeningQueue } from './listeningQueue.ts';
+import { MAX_ACTIVE, activeItems, addToQueue, advanceQueue, buildSmartQueue, clearQueue, currentItem, emptyQueue, markUnavailable, moveItem, playNext, previousQueueItem, queueSummary, retreatQueue, readQueue, reconcileQueue, removeItem, restoreQueue, retryItem, shouldAdvanceQueueOnFinish, startQueue, type ListeningQueue } from './listeningQueue.ts';
 
 let n = 0; const id = () => `i${++n}`; let t = 1000; const now = () => ++t;
 const add = (q: ListeningQueue, d: string) => addToQueue(q, d, { now: now(), id: id() }).queue;
@@ -164,4 +164,27 @@ test('research Listen with only waiting items leaves them waiting', () => {
   assert.deepEqual(q.items.map((i) => i.status), ['queued', 'queued']);
   assert.equal(q.currentId, null);
   assert.equal(startQueue(q, now()).item?.docId, 'book-a', 'queue still starts from the front afterwards');
+});
+
+test('retreat goes back one book and leaves the current one waiting for next', () => {
+  let q = mk('a', 'b', 'c');
+  q = startQueue(q, now()).queue;
+  q = advanceQueue(q, now(), 'skipped').queue; // a skipped, b playing
+  assert.equal(previousQueueItem(q)?.docId, 'a');
+  const r = retreatQueue(q, now());
+  assert.equal(r.previous?.docId, 'a');
+  assert.deepEqual(r.queue.items.map((i) => i.status), ['playing', 'queued', 'queued']);
+  assert.equal(currentItem(r.queue)?.docId, 'a');
+  // Next from there returns to b, it does not lose it.
+  const fwd = advanceQueue(r.queue, now(), 'skipped');
+  assert.equal(fwd.next?.docId, 'b');
+});
+
+test('retreat at the front of the queue changes nothing', () => {
+  let q = mk('a', 'b');
+  q = startQueue(q, now()).queue;
+  assert.equal(previousQueueItem(q), null);
+  const r = retreatQueue(q, now());
+  assert.equal(r.previous, null);
+  assert.equal(r.queue, q);
 });

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Finishora Capacitor 9 feasibility spike - merged permission manifest.
+
+      Every permission below has exactly ONE owning feature. Keep this file in sync with
+      docs/android-spike/PERMISSIONS.md. Deliberately absent: every storage permission
+      (file intake uses ACTION_SEND, ACTION_OPEN_DOCUMENT and the WebView file chooser;
+      every received URI is copied into private storage immediately, so no persisted URI
+      grant is ever needed), every location/contact/camera permission, and FCM.
+    -->
+
+    <!-- WebView + Capacitor runtime: reach the earshelf-api Worker, the TTS chunk CDN and auth endpoints. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Media3 MediaSessionService media notification on Android 13+. Runtime-requested at the
+         first play command, never at install time. Without it the media controls still appear in
+         the system media output switcher, but the notification card does not. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- PlaybackService: keep the CPU awake during long native-TextToSpeech stretches while the
+         screen is off (30+ minute listening test). Normal permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- PlaybackService, the mediaPlayback foreground service type (Android 9+ / 14+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- SpeechRecognizer probe (en-NG) ONLY. Runtime-requested from the native diagnostics panel
+         and nowhere else. Never used for any feature outside the probe. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Package visibility for the speech probe (Android 11+): find the
+         device's recognition service. No other queries are declared. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/AppTheme.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme.NoActionBar">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Android Share-menu intake for the formats the importer understands. Files are
+                 copied into private storage by ImportIntake before the WebView ever sees them. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
+            <!-- App Links: OAuth and magic-link callbacks return here from Custom Tabs. Declared
+                 with autoVerify; actual verification is POST-GO work: /.well-known/assetlinks.json
+                 must be served from earshelf.lehemnetwork.org carrying the REAL Play upload key
+                 fingerprint (the spike keystore is throwaway by design, see
+                 docs/android-spike/AUTH-MAP.md). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="earshelf.lehemnetwork.org" android:pathPrefix="/auth" />
+                <data android:scheme="https" android:host="earshelf.lehemnetwork.org" android:pathPrefix="/app" />
+            </intent-filter>
+        </activity>
+
+        <!-- audio.PlaybackService (Media3 MediaSessionService): ONE lock-screen card, ONE media
+             notification and ONE audio-focus owner for both voice paths (server audio chunks and
+             device TextToSpeech). Started in the foreground ONLY by playback commands (play);
+             configuration commands queue without starting it. Exported with the Media3 session
+             intent-filter so system media controllers (lock screen, Bluetooth, output switcher)
+             can bind — the standard MediaSessionService declaration. Design notes:
+             docs/android-spike/MEDIA3-DESIGN.md. -->
+        <service
+            android:name=".audio.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.session.MediaButtonReceiver" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

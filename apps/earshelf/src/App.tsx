@@ -5,6 +5,8 @@ import type { ComponentType } from 'react';
 import { PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
 import { WellsIcon } from './components/WellsIcon';
 import { openBillingPortal, planStore, startCheckout } from './billing';
+import { consumptionOnly } from './native/consumptionOnly';
+import { isNativeShell } from './native/capacitor';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
 import { AuthContext, SignIn, useSession } from './auth';
@@ -49,7 +51,10 @@ const NAV: Array<{ id: View; label: string; Icon: ComponentType<{ size?: number 
 ];
 
 export default function App() {
-  const { session, ready } = useSession();
+  const { session, ready: sessionReady } = useSession();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setBootTimedOut(true), 8000); return () => clearTimeout(t); }, []);
+  const ready = sessionReady || bootTimedOut;
   const account = session;
   const accountName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const avatarUrl = account?.user.image ?? undefined;
@@ -64,6 +69,11 @@ export default function App() {
   const voiceContextDoc = useRef<string | null>(null);
   const [welcomeKind, setWelcomeKind] = useState<'first' | 'back' | null>(null);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
+  // First launch in the Android shell: honest PWA-migration copy (the web/PWA
+  // library lives in the browser's storage and does not auto-migrate).
+  const [nativeWelcome, setNativeWelcome] = useState(
+    () => isNativeShell() && localStorage.getItem('finishora-native-welcomed') !== '1',
+  );
   const welcomeInitialized = useRef(false);
   const [fullPlayer, setFullPlayer] = useState(false);
   // Something shared from the phone's Share menu or the browser extension arrives in the address.
@@ -86,6 +96,9 @@ export default function App() {
   const look = useLook();
 
   useEffect(() => { installServerVoice(); }, []);
+  // D19: in the shell PlanHost (plans/checkout/portal) is not mounted at all;
+  // the plan store still runs so entitlements earned elsewhere simply work.
+  useEffect(() => { if (consumptionOnly()) return planStore.start(); }, []);
   useEffect(() => {
     let cancelled = false;
     const load = () => { if (!cancelled) void import('@fontsource-variable/literata'); };
@@ -381,7 +394,13 @@ export default function App() {
             {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}
           </div>
         </header>
-        <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
+        {!consumptionOnly() && <PlanHost product="earshelf" store={planStore} checkout={startCheckout} portal={openBillingPortal} />}
+        {nativeWelcome && (
+          <div className="banner" role="status">
+            <span>Welcome to the Android app. Your account library syncs when you sign in, but books saved only in the web app on this phone don't move over by themselves — export them from the web app or add the files again here. Nothing was deleted from the web app.</span>
+            <button type="button" onClick={() => { localStorage.setItem('finishora-native-welcomed', '1'); setNativeWelcome(false); }}>Got it</button>
+          </div>
+        )}
         {!online && <div className="banner" role="status"><WifiOff size={16} /> You’re offline. Your library and device voices still work.</div>}
         <Suspense fallback={<div className="view-loading" role="status"><span className="view-loading-mark" aria-hidden="true" />Loading your library…</div>}>
         {reader ? <Reader docId={reader.docId} focusBlockId={reader.blockId} onBack={() => withViewTransition(() => setReader(null))} onOpenPlayer={() => setFullPlayer(true)} /> : researchWorkspace ? <ResearchWorkspace initialTab={researchWorkspace.tab} initialProjectId={researchWorkspace.projectId} initialPrompt={researchWorkspace.prompt} initialAudience={researchWorkspace.audience} onBack={() => { setResearchWorkspace(null); setView(researchReturnView); }} onOpenDocument={(id) => open(id)} onListenDocument={(id) => startListeningInPlace(id)} /> : reviewing ? <Review onClose={() => setReviewing(false)} onOpen={(d, b) => { setReviewing(false); open(d, b); }} /> : searching ? <Search onOpen={(d, b) => { open(d, b); }} onBack={() => setSearching(false)} /> : (

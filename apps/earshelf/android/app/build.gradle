@@ -1,0 +1,99 @@
+apply plugin: 'com.android.application'
+
+// Finishora Capacitor 9 feasibility spike (temporary ID — not a permanent identity).
+//
+// Signing contract (CI): SPIKE_STORE_FILE / SPIKE_STORE_PASSWORD /
+// SPIKE_KEY_ALIAS / SPIKE_KEY_PASSWORD environment variables (the workflow
+// decodes SPIKE_KEYSTORE_BASE64 into RUNNER_TEMP and exports SPIKE_STORE_FILE),
+// or the equivalent -PspikeKeystoreFile/-PspikeKeystorePassword/-PspikeKeyAlias/
+// -PspikeKeyPassword gradle properties. If neither is present the release
+// bundle is UNSIGNED and must be reported as such — only a signed release
+// AAB counts as spike evidence (docs/android-spike/GO-NO-GO.md).
+def spikeStoreFile = System.getenv('SPIKE_STORE_FILE') ?: (project.hasProperty('spikeKeystoreFile') ? project.property('spikeKeystoreFile') : null)
+def spikeStorePassword = System.getenv('SPIKE_STORE_PASSWORD') ?: (project.hasProperty('spikeKeystorePassword') ? project.property('spikeKeystorePassword') : null)
+def spikeKeyAlias = System.getenv('SPIKE_KEY_ALIAS') ?: (project.hasProperty('spikeKeyAlias') ? project.property('spikeKeyAlias') : null)
+// PKCS12 keystores use the store password for the key entry (keytool
+// ignores a distinct -keypass), so keyPassword must be the store password.
+def spikeKeyPassword = spikeStorePassword
+def spikeSigningReady = spikeStoreFile && spikeStorePassword && spikeKeyAlias && spikeKeyPassword
+
+android {
+    namespace "app.wellsapps.finishora.spike"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "app.wellsapps.finishora.spike"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 2
+        versionName "0.1.0-spike.2"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (spikeSigningReady) {
+            spikeRelease {
+                storeFile file(spikeStoreFile)
+                storePassword spikeStorePassword
+                keyAlias spikeKeyAlias
+                keyPassword spikeKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            // Release AABs with R8 are the only evidence that counts.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (spikeSigningReady) {
+                signingConfig signingConfigs.spikeRelease
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/AL2.0', 'META-INF/LGPL2.1']
+        }
+    }
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+
+    // The single native playback pipeline for BOTH narration paths.
+    implementation "androidx.media3:media3-common:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-exoplayer:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-session:${rootProject.ext.androidxMedia3Version}"
+    implementation "androidx.media3:media3-datasource:${rootProject.ext.androidxMedia3Version}"
+
+    implementation "androidx.core:core:${rootProject.ext.androidxCoreVersion}"
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.activity:activity:${rootProject.ext.androidxActivityVersion}"
+
+    testImplementation "junit:junit:${rootProject.ext.junitVersion}"
+    androidTestImplementation "androidx.test.ext:junit:${rootProject.ext.androidxJunitVersion}"
+    androidTestImplementation "androidx.test.espresso:espresso-core:${rootProject.ext.androidxEspressoCoreVersion}"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        // FCM is explicitly out of scope for the spike.
+        throw new GradleException("google-services.json detected: FCM is out of scope for this spike and must not ship.")
+    }
+} catch (FileNotFoundException ignored) {
+    // Expected — no google-services.json should exist in this spike.
+}

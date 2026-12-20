@@ -20,6 +20,8 @@ export type AuthEnv = {
   RESEND_API_KEY?: string;
   /** From address, e.g. "Earshelf <noreply@lehemnetwork.org>" */
   EMAIL_FROM?: string;
+  /** Spike preview only: trust Capacitor WebView origin. Never set in prod. */
+  SPIKE_TRUST_LOCALHOST?: string;
 };
 
 export function createAuth(env: AuthEnv) {
@@ -41,6 +43,7 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:5173",
       "http://localhost:4173",
       "http://127.0.0.1:5173",
+      ...(env.SPIKE_TRUST_LOCALHOST === "1" ? ["https://localhost"] : []),
     ],
     emailAndPassword: {
       enabled: true,

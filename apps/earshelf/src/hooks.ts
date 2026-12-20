@@ -14,8 +14,19 @@ import { refreshPushSoon } from './push';
 import { db, queueSync, setSetting, type DocRecord } from './db';
 import { readThemeMirror } from './themeMirror';
 import { READER_SIZE, READER_WEIGHTS, clampNumber, readerVars, sizeToSave } from './readerType';
+import { NativePlayerController, nativeAudioAvailable } from './native/nativePlayer';
 
-export const player = new PlayerController();
+/**
+ * The shared player: the SAME app-level API either way (docs/android-spike/MEDIA3-DESIGN.md).
+ * Inside the Finishora shell playback runs through the native Media3 session service
+ * (window.Capacitor.Plugins.FinishoraAudio); the plain web build keeps the browser
+ * engines. Selection is zero-dependency: it only reads window.Capacitor, which the
+ * shell injects into the WebView.
+ */
+function createPlayer(): PlayerController | NativePlayerController {
+  return nativeAudioAvailable() ? new NativePlayerController() : new PlayerController();
+}
+export const player = createPlayer();
 player.setVolume(1); // the phone's own volume buttons are the volume control
 player.onProgress = (docId, index, completed) => {
   const total = player.getSnapshot().length;

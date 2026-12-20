@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, Link2, ClipboardPaste, X } from 'lucide-react';
 import { analyze, DEFAULT_CLEANUP, cleanPages, listSections } from '@wells/core';
 import type { CleanupFlag, CleanupOptions, CleanupReport, ReadingMode, ShareIntent } from '@wells/core';
@@ -12,6 +12,8 @@ import { Sheet } from './Sheet';
 import { ocrUsed } from '../importers/ocrUsage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Select } from '@wells/ui';
+import { isNativeShell } from '../native/capacitor.ts';
+import { drainPendingImports, pendingImportToFile, pickNativeDocument } from '../native/shareToImport.ts';
 type Tab = 'file' | 'paste' | 'link';
 
 export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClose: () => void; onDone: (docId: string) => void; defaultWellId?: string; initial?: ShareIntent }) {
@@ -67,6 +69,18 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
     const r = await importFile(list[0], (d, t) => setStage(`Reading page ${d} of ${t}…`), { ocr: canOcr, ocrPagesLeft: left });
     if (!cancelled.current) ready(r);
   });
+  const drainNative = async () => {
+    const pending = await drainPendingImports();
+    const files = pending.map(pendingImportToFile).filter((f): f is File => !!f);
+    if (files.length) await onFiles(files);
+  };
+  useEffect(() => { if (isNativeShell()) void drainNative().catch(() => {}); }, []);
+  const onNativePick = () => guard(async () => {
+    setStage('Choose a file…');
+    const queued = await pickNativeDocument();
+    setStage(null);
+    if (queued) await drainNative();
+  });
   const onPaste = () => guard(async () => { ready(importPaste(text, title || undefined)); });
   const onLink = () => guard(async () => { setStage('Fetching page…'); const r = await importUrl(url.trim()); if (!cancelled.current) ready(r); });
 
@@ -101,7 +115,9 @@ export function ImportSheet({ onClose, onDone, defaultWellId, initial }: { onClo
                 <FileUp size={28} aria-hidden />
                 <strong>Choose a file or drop it here</strong>
                 <span>PDF, EPUB, Word, Markdown, text or HTML</span>
-                <input type="file" accept={ACCEPT} multiple onChange={(e) => e.target.files && void onFiles(e.target.files)} />
+                {isNativeShell()
+                  ? <button type="button" className="btn primary" onClick={(e) => { e.preventDefault(); void onNativePick(); }}>Choose file</button>
+                  : <input type="file" accept={ACCEPT} multiple onChange={(e) => e.target.files && void onFiles(e.target.files)} />}
               </label>
             )}
             {tab === 'paste' && (

@@ -91,3 +91,11 @@ These are for the optional extra voices (TTS_POOL_*). Nothing here is bundled: y
 | Chatterbox (Resemble AI) | MIT | Its maker has retired it (Nov 2026), so no updates. Not recommended for new work. |
 | Breeze TTS 2, F5-TTS weights, Fish Speech S2-Pro, XTTS v2, IndexTTS | Non-commercial or custom licenses | Not used: this app is a paid product, so non-commercial voices are not allowed. |
 
+
+## Android spike (branch `spike/android-finishora-cap9`, draft only)
+
+| Component | License | Notes |
+|---|---|---|
+| Capacitor 9.2.0 (`@capacitor/cli`, `@capacitor/android`) | MIT | CI-only (`--no-save`); not a committed npm dependency. |
+| AndroidX Media3 1.8.0, AndroidX Core/AppCompat/Activity | Apache-2.0 | Native playback session + shell. |
+| JUnit 4.13.2 | EPL-1.0 | Test-only (`:app:testReleaseUnitTest`). |
