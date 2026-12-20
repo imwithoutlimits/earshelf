@@ -1,5 +1,6 @@
 import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
+import { mirrorBearerToken, clearMirroredToken } from "./native/nativeAuth";
 
 const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
 const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
@@ -76,7 +77,14 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+      // Bearer mirror (spike work item 4): copy the token this call just used into the
+      // Keystore-backed store, so the shell survives WebView storage loss and the token
+      // never depends on backup-excluded storage alone. No-op on the plain web build.
+      // Mapping details: docs/android-spike/AUTH-MAP.md section 2.
+      void mirrorBearerToken(token);
+    }
   }
 
   const res = await fetch(url, {
@@ -182,7 +190,12 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
   }
   if (!headers.has("Authorization")) {
     const token = await getAuthBearerToken(authClient);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+      // Bearer mirror, download path: downloads run outside rawApiFetch and still see
+      // the freshest token, so they mirror it too. No-op on the plain web build.
+      void mirrorBearerToken(token);
+    }
   }
 
   const res = await fetch(url, {
@@ -213,6 +226,9 @@ export const planStoreClient = {
 };
 
 export async function signOutUser() {
+  // Drop the Keystore-backed mirror copy first (no-op on the plain web build), then the
+  // shared forceSignOut clears localStorage/session. See docs/android-spike/AUTH-MAP.md.
+  await clearMirroredToken();
   await forceSignOut(authClient, "earshelf");
 }
 

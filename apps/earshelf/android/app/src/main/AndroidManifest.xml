@@ -1,22 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Finishora Capacitor 9 feasibility spike — temporary ID app.wellsapps.finishora.spike.
-      Every permission below is audited in CI against scripts/spike/expected-permissions.txt.
+      Finishora Capacitor 9 feasibility spike - merged permission manifest.
 
-      INTENTIONALLY ABSENT (see docs/spike/DEVIATIONS.md):
-        * RECORD_AUDIO — the speech-assistant probe is time-boxed and inactive by
-          default; the permission is added only for probe builds.
-        * Any READ_/WRITE_EXTERNAL_STORAGE — file access is SAF/URI-grant only.
-        * FCM / push anything — out of scope.
+      Every permission below has exactly ONE owning feature. Keep this file in sync with
+      docs/android-spike/PERMISSIONS.md. Deliberately absent: every storage permission
+      (file intake uses ACTION_SEND, ACTION_OPEN_DOCUMENT and the WebView file chooser;
+      every received URI is copied into private storage immediately, so no persisted URI
+      grant is ever needed), every location/contact/camera permission, and FCM.
     -->
+
+    <!-- WebView + Capacitor runtime: reach the earshelf-api Worker, the TTS chunk CDN and auth endpoints. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Media3 MediaSessionService media notification on Android 13+. Runtime-requested at the
+         first play command, never at install time. Without it the media controls still appear in
+         the system media output switcher, but the notification card does not. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- PlaybackService: keep the CPU awake during long native-TextToSpeech stretches while the
+         screen is off (30+ minute listening test). Normal permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- PlaybackService, the mediaPlayback foreground service type (Android 9+ / 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- SpeechRecognizer probe (en-NG) ONLY. Runtime-requested from the native diagnostics panel
+         and nowhere else. Never used for any feature outside the probe. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:allowBackup="true"
@@ -27,8 +40,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
-        android:theme="@style/AppTheme.NoActionBarLaunch"
-        android:hardwareAccelerated="true">
+        android:theme="@style/AppTheme.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -36,71 +48,50 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/AppTheme.NoActionBarLaunch">
+            android:theme="@style/AppTheme.NoActionBar">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!--
-              Verified App Links return path (spec section 2.1.3).
-              Domain is the existing production origin from the Better Auth
-              trustedOrigins list (earshelf.lehemnetwork.org). Requires
-              /.well-known/assetlinks.json to be published — see
-              docs/spike/AUTH-PREVIEW-PATH-PROPOSAL.md for the exact file.
-            -->
+            <!-- Android Share-menu intake for the formats the importer understands. Files are
+                 copied into private storage by ImportIntake before the WebView ever sees them. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
+            <!-- App Links: OAuth and magic-link callbacks return here from Custom Tabs. Declared
+                 with autoVerify; actual verification is POST-GO work: /.well-known/assetlinks.json
+                 must be served from earshelf.lehemnetwork.org carrying the REAL Play upload key
+                 fingerprint (the spike keystore is throwaway by design, see
+                 docs/android-spike/AUTH-MAP.md). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="earshelf.lehemnetwork.org" android:pathPrefix="/native/" />
-            </intent-filter>
-
-            <!--
-              File import (spec section 2.1.5): ACTION_SEND / ACTION_SEND_MULTIPLE.
-              Received grants are copied into app-private storage immediately
-              (FileImportPlugin.handleIncomingIntent).
-            -->
-            <intent-filter android:label="@string/import_label">
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/pdf" />
-                <data android:mimeType="application/epub+zip" />
-                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
-                <data android:mimeType="application/msword" />
-                <data android:mimeType="text/plain" />
-                <data android:mimeType="text/markdown" />
+                <data android:scheme="https" android:host="earshelf.lehemnetwork.org" android:pathPrefix="/auth" />
+                <data android:scheme="https" android:host="earshelf.lehemnetwork.org" android:pathPrefix="/app" />
             </intent-filter>
         </activity>
 
-        <!--
-          The core product promise: one Media3 MediaSessionService owning ALL
-          playback (generated/server audio AND native TTS segments),
-          foregroundServiceType=mediaPlayback (spec sections 0 and 2.1.2).
-        -->
+        <!-- audio.PlaybackService (Media3 MediaSessionService): ONE lock-screen card, ONE media
+             notification and ONE audio-focus owner for both voice paths (server audio chunks and
+             device TextToSpeech). Started by FinishoraAudioPlugin on the first command; the media
+             notification appears only after POST_NOTIFICATIONS is granted. No other app binds to
+             it, so it stays unexported. Design notes: docs/android-spike/MEDIA3-DESIGN.md. -->
         <service
-            android:name=".narration.NarrationMediaService"
+            android:name=".audio.PlaybackService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
-
-        <!--
-          Probe build marker (spec sections 2.1.6 / 2.1.7): the speech probe is
-          INACTIVE by default. To run the probe build, add this line and build a
-          non-release variant:
-          <uses-permission android:name="android.permission.RECORD_AUDIO" />
-        -->
+            android:foregroundServiceType="mediaPlayback" />
     </application>
-
-    <queries>
-        <!-- Chrome Custom Tabs resolution for the auth + external link flows. -->
-        <intent>
-            <action android:name="android.support.customtabs.action.CustomTabsService" />
-        </intent>
-    </queries>
 </manifest>
