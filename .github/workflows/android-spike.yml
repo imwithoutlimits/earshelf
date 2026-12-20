@@ -101,7 +101,7 @@ jobs:
       - name: Accept SDK licenses and ensure the platform the spike targets is present
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"
 
       - name: Capacitor sync (web assets in, runtime deps wired)
         working-directory: apps/earshelf
@@ -172,7 +172,7 @@ jobs:
         with:
           name: android-spike-release-aab
           path: apps/earshelf/android/app/build/outputs/bundle/release/*.aab
-          if-no-found: warn
+          if-no-files-found: warn
 
       - name: Upload the R8 mapping
         if: always()
@@ -180,7 +180,7 @@ jobs:
         with:
           name: android-spike-r8-mapping
           path: apps/earshelf/android/app/build/outputs/mapping/release/mapping.txt
-          if-no-found: warn
+          if-no-files-found: warn
 
       - name: Upload the evidence bundle (signature, hashes, merged manifest, permissions)
         if: always()
@@ -193,7 +193,7 @@ jobs:
             ${{ runner.temp }}/bundle-sha256.txt
             ${{ runner.temp }}/merged-AndroidManifest.xml
             ${{ runner.temp }}/permissions-audit.txt
-          if-no-found: warn
+          if-no-files-found: warn
 
       - name: Upload the unit-test reports (failure only)
         if: failure()
@@ -201,11 +201,10 @@ jobs:
         with:
           name: android-spike-test-reports
           path: apps/earshelf/android/app/build/test-results/testReleaseUnitTest/
-          if-no-found: ignore
+          if-no-files-found: ignore
 
       - name: Gate - signed evidence required for a green run
         if: steps.signing.outputs.signed != 'true'
         run: |
           echo "::error::BLOCKER: SPIKE_KEYSTORE_BASE64 / SPIKE_STORE_PASSWORD / SPIKE_KEY_ALIAS / SPIKE_KEY_PASSWORD repo secrets are not configured, so no signed AAB evidence exists. The unsigned R8 bundle above is compile evidence only (docs/android-spike/GO-NO-GO.md)."
           exit 1
-          
