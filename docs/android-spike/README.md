@@ -73,16 +73,19 @@ device-test plan (D1-D24, still to be run on real devices).
 
 1. `GO-NO-GO.md` — the evidence rule, the gates, what GO/NO-GO mean.
 2. `AUTH-MAP.md` — the auth mapping, the expected `https://localhost` failure, the
-   one-line post-go change, AUTH-P0..P3, SP-AUTH-4, the billing decision.
+   one-line post-go change, AUTH-P0..P3, the SP-AUTH-4 fix (token never in localStorage or backups), the billing decision.
 3. `MEDIA3-DESIGN.md` — the unified session architecture, the JS↔native protocol, and
    the known simplifications listed consciously.
 4. `PERMISSIONS.md` — the six permissions and their single owners; what is deliberately
-   absent; SP-AUTH-4 / SP-STO-2 backup reality.
-5. `DEVICE-TEST-PLAN.md` — the D1-D23 checklist executed against the CI AAB.
+   absent; SP-AUTH-4 / SP-STO-2 backup exclusions (auth material never backed up).
+5. `DEVICE-TEST-PLAN.md` — the D1-D24 checklist executed against the CI signed AAB.
 
 ## 4. Reproducing the CI run
 
-Required repository secrets (the workflow fails fast naming any that are missing):
+Required repository secrets for SIGNED evidence (without them the workflow still
+builds an UNSIGNED R8 bundle as compile evidence only, uploads artifacts, then
+fails its final gate naming the missing secrets — an unsigned bundle never counts
+as device-gate evidence, see `GO-NO-GO.md` §0):
 
 - `SPIKE_KEYSTORE_BASE64` — base64 of the throwaway PKCS12 keystore
 - `SPIKE_STORE_PASSWORD`, `SPIKE_KEY_ALIAS`, `SPIKE_KEY_PASSWORD`
@@ -108,7 +111,9 @@ install the AAB with bundletool using the same throwaway keystore.
 - The plain web build is untouched: `npm run build`, `npm test` (the node:test suite
   picks up `apps/earshelf/src/native/*.test.ts`), and `npm run typecheck` all behave
   exactly as before on a machine with no Android tooling.
-- `apps/earshelf/android/` is committed as spike source (no Gradle wrapper — CI uses
-  `gradle/actions/setup-gradle` with Gradle 9.8.2; `cap sync` in CI refreshes the
-  generated files inside the runner only).
+- `apps/earshelf/android/` is committed as spike source. The wrapper jar is binary
+  and cannot be committed through the GitHub integration, so CI generates the
+  wrapper in-runner from the pinned Gradle 9.8.2 distribution
+  (`gradle-wrapper.properties`) and then builds ONLY through `./gradlew`;
+  `cap sync` in CI refreshes the generated files inside the runner only.
 - The production Worker, `packages/*` shared sources and every allowlist are untouched.

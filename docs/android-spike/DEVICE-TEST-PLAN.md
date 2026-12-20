@@ -20,7 +20,7 @@ not failures of the plan: they are spike evidence and are marked as such.
   java -jar bundletool.jar install-apks --apks=spike.apks
   ```
 - **Devices**: at minimum one Android 14+ (typed foreground + POST_NOTIFICATIONS path)
-  and one Android 8-11 device (backup-path differences, SP-AUTH-4). en-NG locale check
+  and one Android 8-11 device (backup-exclusion verification, D20). en-NG locale check
   runs on either.
 - **Server**: the production Worker is untouched by the spike, so every server-side
   expectation below matches today's web behavior exactly.
@@ -48,7 +48,7 @@ Settings → "Finishora shell diagnostics":
 | # | Check | Expected |
 | --- | --- | --- |
 | D7 | In-WebView email/password sign-in against production | **EXPECTED FAILURE (evidence, not a bug):** Better Auth rejects the `https://localhost` origin (not in `trustedOrigins`). Capture the exact error text — this is the AUTH-P0 justification. |
-| D8 | Bearer mirror restore | With a token in the secure store (seeded via a signed-in session on the device or the diagnostics roundtrip), clear WebView storage → next boot restores the localStorage bearer token from the mirror; API calls work again without re-sign-in (web-only flows). |
+| D8 | Secure-store restore (never localStorage) | With a token in the Keystore-backed secure store (seeded via a signed-in session on the device or the diagnostics roundtrip), clear WebView storage → next boot restores the token from the secure store into MEMORY only; the `better-auth-bearer-token` key is absent from localStorage (verify via diagnostics/WebView inspection); API calls work again without re-sign-in (web-only flows). Any token found in localStorage is a FAIL. |
 | D9 | Sign-out | Sign-out clears memory, the secure store, and any localStorage residue — the secure-store read confirms empty and the next boot is signed out. |
 | D10 | Token rotation (AUTH-P3) | After any token rotation, the next API call mirrors the fresh token; the store holds the rotated value (dedupe by last-seen). |
 
@@ -80,8 +80,8 @@ Settings → "Finishora shell diagnostics":
 
 | # | Check | Expected |
 | --- | --- | --- |
-| D20 | Cloud backup rules (Android 8-11 device) | `adb shell bmgr` backup/restore roundtrip: `files/secure-store.json` and `files/spike-shares/` are excluded (SP-STO-2); the localStorage bearer token IS included — record it as the SP-AUTH-4 evidence, not as a surprise. |
-| D21 | Device transfer (Android 12+ device) | Backup/restore excludes WebView storage + secure store per `data_extraction_rules.xml`; after restore the bearer mirror restores the token (D8 path). |
+| D20 | Cloud backup rules (Android 8-11 device) | `adb shell bmgr` backup/restore roundtrip: `files/secure-store.json`, `files/spike-shares/`, the secure shared-pref, and the WHOLE `app_webview/` tree (localStorage + IndexedDB) are excluded per `backup_rules.xml`. The bearer token and all sensitive authentication material must NEVER appear in a backup on any Android version — finding one is a FAIL, not evidence. After restore the app boots signed out and signs in again; the library returns via account sync / export. |
+| D21 | Device transfer (Android 12+ device) | Cloud backup AND device-to-device transfer exclude the secure store, share-intake copies, the secure shared-pref, and the whole `app_webview/` tree per `data_extraction_rules.xml`. There is NO token restore from backup or transfer: after restore the app boots signed out (the AndroidKeyStore key is not transferable), signs in again, and the library returns via account sync / export. D8's secure-store restore applies only to the same install (e.g. cleared WebView storage, D24 upgrade), never to a restored/transferred device. |
 
 ## 8. Release-build sanity (D22-D23)
 
@@ -94,7 +94,7 @@ Settings → "Finishora shell diagnostics":
 
 | # | Check | Expected |
 | --- | --- | --- |
-| D24 | Upgrade over existing install | Install spike build N (versionCode 1), sign in (preview path), import a document, start playback state, then install build N+1 (versionCode 2, same throwaway keystore) OVER it with `adb install -r` / bundletool — no uninstall. Expected: library, settings, secure-store token and progress survive; app boots signed-in (memory restore), playback works, no migration crash in logcat. Repeat with a build whose WebView storage was cleared pre-upgrade: still signed-in via secure store. A signature mismatch must fail the install loudly, never silently wipe data. |
+| D24 | Upgrade over existing install | Install spike build N (versionCode 1), sign in (preview path), import a document, start playback state, then install build N+1 (versionCode 2, same throwaway keystore) OVER it with `adb install -r` / bundletool — no uninstall. Expected: library, settings, secure-store token and progress survive; app boots signed-in (memory restore), playback works, no migration crash in logcat. Repeat with a build whose WebView storage was cleared pre-upgrade: still signed-in via secure store (same install — this is not a backup restore; contrast D20/D21). A signature mismatch must fail the install loudly, never silently wipe data. |
 
 Automated coverage alongside D24: QueueModel JVM tests and the native
 node:test suites (auth diversion, D17 pause/resume, D19 gate) run in CI;

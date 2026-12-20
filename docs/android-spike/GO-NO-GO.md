@@ -18,7 +18,7 @@ screenshots do not count toward the gates. The workflow uploads:
 | `android-spike-evidence` | `jarsigner -verify` output, the signing certificate SHA-256, the bundle SHA-256. |
 | `android-spike-test-reports` | (Failure only) the `:app:testReleaseUnitTest` reports — QueueModel and the pipeline's unit tests. |
 
-If any `SPIKE_*` secret is missing, the workflow still builds the R8 bundle UNSIGNED as compile evidence, uploads artifacts, then fails the final gate step naming the blocker — so a green run is proof the signing contract holds, and a red run still yields honest compile evidence.
+If any `SPIKE_*` secret is missing, the workflow still builds the R8 bundle UNSIGNED as compile evidence only, uploads artifacts, then fails the final gate step naming the blocker. An unsigned bundle is NEVER valid device-gate evidence: it must not be installed for the D1-D24 device tests, must not count toward any GO gate, and a run that produced only an unsigned bundle is a red (failed) run however clean the compile was. Only a green run with the signed, jarsigner-verified AAB counts.
 
 ## 1. Gates
 
@@ -69,8 +69,7 @@ evidence trail:
    + real upload key; publish `assetlinks.json` (unblocks AUTH-P1/P2 verification).
 3. Work the recorded post-go items in priority order: AUTH-P1 (Google OAuth via Custom
    Tab + session bridge), AUTH-P2 (magic-link bridge), AUTH-P3 (rotation convergence
-   confirmation), SP-AUTH-4 (remove the Android localStorage bearer write; the
-   Keystore mirror becomes the durable copy), and the optional Play Billing (consumables)
+   confirmation), and the optional Play Billing (consumables)
    decision — the Creem path must keep working first; the server stays the sole source
    of entitlement.
 
@@ -78,7 +77,7 @@ evidence trail:
 
 NO-GO means: the web/PWA remains the product; the shell branch is archived with its
 evidence. The spike still produced value: the CI pipeline, the AUTH-MAP origin analysis
-(one-line fix recorded), the SP-AUTH-4 backup finding, and the device-test checklists
+(one-line fix recorded), the SP-AUTH-4 backup-exclusion design (token in memory + Keystore secure store only, never localStorage, never backed up), and the device-test checklists
 all survive into any future attempt. Nothing production changes; no rollback needed
 because nothing shipped.
 
@@ -88,4 +87,4 @@ because nothing shipped.
 2. `DEVICE-TEST-PLAN.md` results table.
 3. `AUTH-MAP.md` §2-§6 (what is mapped, what is deliberately broken, what is post-go).
 4. `MEDIA3-DESIGN.md` §5 (known simplifications, accepted consciously).
-5. `PERMISSIONS.md` (the six permissions, the absences, SP-AUTH-4/SP-STO-2).
+5. `PERMISSIONS.md` (the six permissions, the absences, SP-AUTH-4/SP-STO-2 backup exclusions).
