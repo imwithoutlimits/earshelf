@@ -1,6 +1,6 @@
 import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
-import { mirrorBearerToken, clearMirroredToken } from "./native/nativeAuth";
+import { mirrorBearerToken, clearMirroredToken, nativeBearerToken } from "./native/nativeAuth";
 
 const DEFAULT_EARSHELF_WORKER_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
 const DEFAULT_EARSHELF_AUTH_URL = "https://earshelf-api.buildingsaasapps.workers.dev";
@@ -76,7 +76,7 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
     headers.set("X-AI-Gemini-Consent", geminiConsentHeader("earshelf", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
-    const token = await getAuthBearerToken(authClient);
+    const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
     if (token) {
       headers.set("Authorization", `Bearer ${token}`);
       // Bearer mirror (spike work item 4): copy the token this call just used into the
@@ -189,7 +189,7 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
     headers.set("X-AI-Gemini-Consent", geminiConsentHeader("earshelf", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
-    const token = await getAuthBearerToken(authClient);
+    const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
     if (token) {
       headers.set("Authorization", `Bearer ${token}`);
       // Bearer mirror, download path: downloads run outside rawApiFetch and still see

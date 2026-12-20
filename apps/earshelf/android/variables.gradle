@@ -1,27 +1,21 @@
 ext {
-    // ---- WellsApps spike pins (spec section 1) -------------------------------
-    // minSdk 26 keeps Android 8+ devices (TECNO SPARK 20 class included).
+    // Finishora Capacitor 9 spike pins. AndroidX versions match the
+    // @capacitor/android 9.2.0 template exactly (reproducible, no drift);
+    // Media3 is pinned for the unified session (docs/android-spike/MEDIA3-DESIGN.md).
     minSdkVersion = 26
     compileSdkVersion = 37
     targetSdkVersion = 37
-
-    // ---- AndroidX / template variables used by the Capacitor android module --
-    // Provisional pins, recorded in docs/spike/DEVIATIONS.md; the go/no-go
-    // report must carry the final resolved versions from CI.
-    androidxActivityVersion = '1.11.0'
-    androidxAppCompatVersion = '1.7.1'
-    androidxBrowserVersion = '1.9.0'
-    androidxCoreVersion = '1.17.0'
-    androidxCoreSplashScreenVersion = '1.0.1'
-    androidxWebkitVersion = '1.14.0'
-    androidxMaterialVersion = '1.13.0'
+    androidxActivityVersion = '1.13.0'
+    androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'
-    androidxFragmentVersion = '1.8.9'
-    androidxLocalBroadcastVersion = '1.1.0'
+    androidxCoreVersion = '1.19.1'
+    androidxFragmentVersion = '1.9.1'
+    coreSplashScreenVersion = '1.2.0'
+    androidxWebkitVersion = '1.17.1'
+    androidxWindowVersion = '1.5.1'
     androidxMedia3Version = '1.8.0'
     junitVersion = '4.13.2'
-    androidxTestCoreVersion = '1.7.0'
-    androidxTestJunitVersion = '1.3.0'
-    androidxTestEspressoCoreVersion = '3.7.0'
-    androidxTestRunnerVersion = '1.7.0'
+    androidxJunitVersion = '1.3.0'
+    androidxEspressoCoreVersion = '3.7.0'
+    cordovaAndroidVersion = '15.1.0'
 }

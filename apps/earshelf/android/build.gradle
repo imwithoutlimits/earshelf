@@ -1,6 +1,7 @@
-// Top-level build file. Capacitor 9 spike (spec section 1):
-// AGP 9.4.1+ (built-in Kotlin support — no separate org.jetbrains.kotlin plugin),
-// Gradle 9.x via the wrapper, R8 on for release builds.
+// Top-level build file. Capacitor 9 spike: AGP 9.4.1 (matches
+// @capacitor/android 9.2.0), Gradle 9.8.2 via the wrapper properties
+// (CI generates the wrapper jar/scripts from this pin, then builds ONLY
+// through ./gradlew), JDK 21, R8 on for release.
 buildscript {
     repositories {
         google()
@@ -12,6 +13,13 @@ buildscript {
 }
 
 apply from: 'variables.gradle'
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
 
 task clean(type: Delete) {
     delete rootProject.layout.buildDirectory

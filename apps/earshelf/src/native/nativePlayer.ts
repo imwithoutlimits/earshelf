@@ -43,6 +43,8 @@ export interface NativePlayerDeps {
   native(): boolean;
   audio(): NativeAudioTransport | null;
   listen(listener: (event: NativePlaybackEvent) => void): () => void;
+  /** Subscribe to connectivity returning (D17 resume); returns unsubscribe. */
+  onOnline?(listener: () => void): () => void;
   /** Test hook: the web layer throttles "still reading" progress reports; 0 makes them immediate. */
   progressDelayMs?: number;
 }
@@ -65,6 +67,11 @@ const realDeps: NativePlayerDeps = {
     };
   },
   listen: (listener) => addPluginListener(PLUGIN_NAME, 'playbackEvent', listener as (data: unknown) => void),
+  onOnline: (listener) => {
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener('online', listener);
+    return () => window.removeEventListener('online', listener);
+  },
 };
 
 let deps: NativePlayerDeps = realDeps;
@@ -143,13 +150,25 @@ export class NativePlayerController {
   private snap: PlayerState;
 
   onProgress: (documentId: string, index: number, completed: boolean) => void = () => {};
-  /** Lets the app fetch server audio before playback starts. If it throws, playback continues with the device voice. */
+  /**
+   * Lets the app fetch server audio before playback starts. D17 (offline
+   * contract): cached chunks keep playing; at the first missing chunk
+   * playback pauses cleanly at that index and resumes when connectivity
+   * returns. It never silently switches to the device voice mid-document —
+   * the device voice is only used when the listener chose it (beforePlay
+   * then resolves with no chunks staged).
+   */
   beforePlay: ((index: number) => Promise<void>) | null = null;
+  /** True while paused at a missing chunk, waiting for connectivity (D17). */
+  private pendingResume = false;
 
   constructor() {
     this.progressDelayMs = deps.progressDelayMs ?? 1500;
     this.snap = this.build({ status: 'idle', rate: 1, volume: 1, voiceId: null, error: null });
     deps.listen((ev) => this.onEvent(ev));
+    deps.onOnline?.(() => {
+      if (this.pendingResume && this.snap.status === 'paused') void this.play();
+    });
   }
 
   // ---- the PlayerController surface (same signatures the screens already call) ----
@@ -192,19 +211,31 @@ export class NativePlayerController {
 
   async play() {
     if (!this.queue.length) return;
-    let notice: string | null = null;
+    this.pendingResume = false;
     if (this.beforePlay) {
       this.set({ status: 'loading', error: null });
       try { await this.beforePlay(this.queue.index); }
-      catch (e) { notice = `${e instanceof Error ? e.message : 'Natural voice is unavailable.'} Using the device voice for now.`; }
+      catch (e) {
+        // D17: pause cleanly at the first missing chunk; resume on reconnect.
+        // No device-voice fallback: the voice must not change mid-document.
+        if (this.snap.status !== 'loading') return; // listener moved on meanwhile
+        this.pendingResume = true;
+        this.scheduleProgress(true);
+        this.set({
+          status: 'paused',
+          error: `${e instanceof Error ? e.message : 'Natural voice is unavailable.'} Paused here — playback will resume when you're back online.`,
+        });
+        return;
+      }
       if (this.snap.status !== 'loading') return; // the listener paused or moved on while audio was loading
     }
-    this.set({ status: 'playing', error: notice });
+    this.set({ status: 'playing', error: null });
     try { await this.call('play', { from: this.queue.index }); }
     catch { this.set({ status: 'error', error: 'Playback could not start in the native session.' }); }
   }
 
   pause() {
+    this.pendingResume = false; // an explicit pause cancels the D17 auto-resume
     this.scheduleProgress(true);
     this.fire('pause');
     if (this.snap.status === 'playing' || this.snap.status === 'loading') this.set({ status: 'paused' });
@@ -314,8 +345,9 @@ export class NativePlayerController {
     } else if (ev.type === 'position') {
       this.positionMs = ev.positionMs;
     } else if (ev.type === 'gap') {
-      // A chunk ended before the next covered chunk: the web layer fetches it through
-      // beforePlay and play() resumes the session from the gap index (same flow as web).
+      // A chunk ended before the next covered chunk (cached audio is exhausted):
+      // fetch through beforePlay and resume from the gap index. Offline, play()
+      // pauses cleanly here and resumes on reconnect (D17) — no voice switch.
       this.queue.setIndex(ev.index);
       void this.play();
     } else if (ev.type === 'ended') {

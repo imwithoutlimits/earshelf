@@ -1,6 +1,7 @@
 # Android spike — Finishora Capacitor 9 feasibility (branch overview)
 
-Status: a private, draft-PR-only spike on `feat/android-finishora-capacitor9-spike`.
+Status: a private, draft-PR-only spike on `spike/android-finishora-cap9` (base `main` `ba5454c`).
+**Device gate: PENDING. No GO claim** — see `GO-NO-GO.md`.
 **Nothing here merges to main, deploys, or ships.** The deliverable is the go/no-go
 evidence: a CI-built, R8-signed release AAB plus the device-test results and decision
 framework in this folder.
@@ -25,17 +26,23 @@ config or the zero-npm-dependency web build?
   (see `GO-NO-GO.md` §0). The signing key is a throwaway PKCS12 keystore — never
   committed, never a Play upload key.
 
-## 2. Commit map (what landed, in order)
+## 2. What is actually on the branch
 
-| # | Commit | Content |
-| --- | --- | --- |
-| 1 | Shell scaffold | Capacitor 9 Android project for earshelf: AGP 9.4.1 / Gradle 9.0.0 / compileSdk+targetSdk 37 / minSdk 26 / JDK 21, applicationId `app.wellsapps.finishora.spike` (temporary), `capacitor.config.ts` (webDir `dist`, https scheme), the SPIKE_* signing contract in `app/build.gradle`, local plugin kit scaffold. |
-| 2 | On-device storage | Dexie stays where it is; Keystore-backed secure store (`files/secure-store.json`, AES key never leaves AndroidKeyStore), `backup_rules.xml` + `data_extraction_rules.xml` (SP-STO-2), share-intake copies under `files/spike-shares/`. |
-| 3 | Unified media session | `audio/PlaybackService.java` (Media3 1.8.0 MediaSessionService) + `FinishoraAudioPlugin` + `FinishoraPlayer` + `NativeSpeech` + `QueueModel` (+ JUnit tests). ONE session, two voice paths — see `MEDIA3-DESIGN.md`. |
-| 4 | Better Auth mapping + billing | `nativeAuth.ts` bearer mirror (Keystore-backed, no new token architecture), Custom-Tab checkout/portal (consumable-only, web payments, no Play Billing), `AUTH-MAP.md` (flows, the deliberate origin block, THE one-line post-go change, AUTH-P0..P3, SP-AUTH-4), `install.ts` boot wiring in `main.tsx`, backup-rule alignment with the real storage layout. |
-| 5 | CI evidence pipeline | `.github/workflows/android-spike.yml` (the AAB pipeline + guard + fail-fast secrets + artifacts) and the LICENSES.md Android-spike section (repo rule 10). |
-| 6 | Player wiring completion | `src/native/nativePlayer.ts` (+ node:test coverage): the JS side of the session with the SAME app-level player API; `hooks.ts` player selection; the manifest `<service>` declaration for PlaybackService; `MainActivity` registration of `FinishoraAudioPlugin`; `api.ts` bearer mirroring on `rawApiFetch`/`apiDownload` + mirror clear in `signOutUser`. |
-| 7 | Documentation set | This README + `PERMISSIONS.md` + `MEDIA3-DESIGN.md` + `DEVICE-TEST-PLAN.md` + `GO-NO-GO.md`. |
+An earlier upload landed docs describing a complete implementation while much
+of the code was missing (duplicate `MainActivity.java`+`.kt` referencing
+non-existent plugins, no PlaybackService, no `nativeAuth.ts`/`capacitor.ts`,
+CI triggered on the wrong branch, signing env never reaching Gradle). The
+fix pass on this branch supplies the missing pieces for real:
+
+| Area | Files |
+| --- | --- |
+| Shell | `apps/earshelf/android/` — ONE Java `MainActivity`, temp ID `app.wellsapps.finishora.spike`, AGP 9.4.1 / Gradle 9.8.2 wrapper pin / JDK 21 / SDK 37 / min 26, R8 release |
+| Media session | `audio/PlaybackService.java` (Media3 1.8.0) + `FinishoraAudioPlugin` + `NativeSpeech` + `QueueModel` (+ JVM tests); FGS starts only on playback commands; silence-mirror failure falls back to a persistent foreground notification |
+| Platform kit | `nativekit/FinishoraNativePlugin` + `SecureStore` (Keystore AES-GCM): secure store, share intake, en-NG speech probe. No generic open-URL method (D19) |
+| Web bridge | `src/native/{capacitor,nativeAuth,nativePlayer,consumptionOnly,shareToImport,install,Diagnostics}` (+ node:test suites); token in memory + secure store, never localStorage in the shell |
+| Billing | Consumption-only in the shell (D19): no checkout/portal/steering reachable |
+| Offline | D17: cached chunks continue, pause cleanly at first missing chunk, resume on reconnect; no device-voice switch |
+| CI | `.github/workflows/android-spike.yml` on `spike/android-finishora-cap9` + PRs, Node 24, merged-manifest permission audit, signed-or-honestly-unsigned R8 AAB evidence |
 
 ### The gap-and-fix history (read this before reviewing)
 
@@ -57,9 +64,10 @@ found two gaps, both closed by work item 6:
    never cleared the store. Work item 6 lands the actual calls (mirror after each
    authenticated fetch, clear before forceSignOut).
 
-Both fixes are covered by `nativePlayer.test.ts` / the existing `nativeAuth.test.ts`
-semantics tests and by the device-test plan (D12, D8, D9). The docs describe the branch
-as it is now, not as the earlier commit messages told it.
+Those gaps, and the further missing-file gaps found by comparing the tree
+(not the commit messages) against the docs, are closed by the fix pass above
+and covered by the native node:test suites, QueueModel JVM tests, and the
+device-test plan (D1-D24, still to be run on real devices).
 
 ## 3. Reading order
 
@@ -101,6 +109,6 @@ install the AAB with bundletool using the same throwaway keystore.
   picks up `apps/earshelf/src/native/*.test.ts`), and `npm run typecheck` all behave
   exactly as before on a machine with no Android tooling.
 - `apps/earshelf/android/` is committed as spike source (no Gradle wrapper — CI uses
-  `gradle/actions/setup-gradle` with Gradle 9.0.0; `cap sync` in CI refreshes the
+  `gradle/actions/setup-gradle` with Gradle 9.8.2; `cap sync` in CI refreshes the
   generated files inside the runner only).
 - The production Worker, `packages/*` shared sources and every allowlist are untouched.

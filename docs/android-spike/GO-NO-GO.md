@@ -1,6 +1,6 @@
 # GO-NO-GO — decision framework for the Finishora Capacitor 9 spike
 
-Status: the gate definition the private draft PR exists to satisfy. This document says
+Status: **DEVICE GATE PENDING — NO GO CLAIM.** The gate definition the private draft PR exists to satisfy; until CI is green with a signed AAB AND the device plan passes on real devices, the answer is undecided. This document says
 what counts as evidence, which results mean GO and which mean NO-GO, and what happens
 after either. It decides the SPIKE only — it must never be read as approval to merge,
 deploy, or publish anything.
@@ -13,13 +13,12 @@ screenshots do not count toward the gates. The workflow uploads:
 
 | Artifact | What it proves |
 | --- | --- |
-| `android-spike-release-aab` | The shell builds end-to-end in CI: locked web install → vite build → CI-only Capacitor 9 (`--no-save`, guarded byte-for-byte so `package.json`/`package-lock.json` never change) → `cap sync` → `gradle :app:bundleRelease` on JDK 21 / Gradle 9.0.0 / compileSdk 37, signed with the throwaway keystore, verified by `jarsigner`. |
+| `android-spike-release-aab` | The shell builds end-to-end in CI: locked web install → vite build → CI-only Capacitor 9 (`--no-save`, guarded byte-for-byte so `package.json`/`package-lock.json` never change) → `cap sync` → `gradle :app:bundleRelease` on JDK 21 / Gradle 9.8.2 (wrapper) / compileSdk 37, signed with the throwaway keystore, verified by `jarsigner`. |
 | `android-spike-r8-mapping` | R8 minify + shrinkResources ran; symbolication of any release-build stack trace is possible. |
 | `android-spike-evidence` | `jarsigner -verify` output, the signing certificate SHA-256, the bundle SHA-256. |
 | `android-spike-test-reports` | (Failure only) the `:app:testReleaseUnitTest` reports — QueueModel and the pipeline's unit tests. |
 
-The workflow fails fast with instructions if any `SPIKE_*` secret is missing, so a
-green run is also proof the signing contract holds.
+If any `SPIKE_*` secret is missing, the workflow still builds the R8 bundle UNSIGNED as compile evidence, uploads artifacts, then fails the final gate step naming the blocker — so a green run is proof the signing contract holds, and a red run still yields honest compile evidence.
 
 ## 1. Gates
 
@@ -45,7 +44,7 @@ green run is also proof the signing contract holds.
 ### SHOULD (expected, not gate-blocking)
 
 - Seamless `gap` resume on a fast network; waveform animation quality; diagnostics
-  panel fully green; checkout Custom Tab return refreshes the plan promptly.
+  panel fully green; plan status refreshes promptly after sign-in.
 
 ### NO-GO triggers (any one is enough)
 

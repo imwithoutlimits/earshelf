@@ -39,11 +39,13 @@ WebView (apps/earshelf web build)
   `MediaSession` around one `FinishoraPlayer` (a thin ExoPlayer wrapper). Declared in
   `AndroidManifest.xml` with `android:exported="false"` and
   `android:foregroundServiceType="mediaPlayback"` — no other app binds to it.
-- **Commands travel one way** (JS → plugin → service). Every plugin method hands a
-  `Runnable` to `PlaybackService.submit(context, ...)`, which runs the existing service
-  on its main thread or starts the service first and queues the command. `activate()`
-  (called from `prime()` on a tap) submits an empty command purely to warm the service
-  and audio focus before anything is awaited.
+- **Commands travel one way** (JS → plugin → service) via
+  `PlaybackService.submit(context, command, startForeground)`. ONLY playback
+  commands (`play`, skip-while-playing) may start the foreground service.
+  Configuration commands (`activate`, `loadDocument`, `setChunks`, `setRate`,
+  `setVoice`) never start it; if the service does not exist yet they queue in
+  order and apply when a later play creates it. `activate()` is a deliberate
+  no-op warm-up acknowledgement, not an FGS start.
 - **Events travel the other way.** The plugin installs a single `EventSink` in `load()`;
   the service emits on the main thread and the WebView receives them as
   `playbackEvent` events (see §3).
@@ -65,9 +67,11 @@ WebView (apps/earshelf web build)
 ### SPEECH path — Android TextToSpeech with a silence mirror
 - `NativeSpeech` drives the words: speak utterance, wait for `onDone`, apply the
   per-utterance pause scaled by rate, advance. There is no real Media3 timeline for
-  TTS, so the service instead generates a zero-volume 8 kHz mono 8-bit WAV (600 s) into
-  the cache and loops it through the session player, mirroring TTS state onto it
-  (`playWhenReady = TTS speaking`).
+  TTS, so the service mirrors onto an in-memory `SilenceMediaSource` (600 s loop,
+  zero volume) through the session player (`playWhenReady = TTS speaking`). No cache
+  file is staged, so mirror staging cannot fail; if the mirror player still errors,
+  speech continues and the service posts its own persistent foreground notification
+  (same id/channel Media3 uses) plus manual audio focus.
 - That mirror is what keeps ONE lock-screen card, ONE notification and ONE audio-focus
   owner across both paths — the whole point of the spike.
 - Presses on the card/notification (and audio-focus loss, headphone unplug) arrive as
@@ -85,7 +89,7 @@ Commands (`FinishoraAudioPlugin`, plugin name `FinishoraAudio`):
 
 | Method | Args | Effect |
 | --- | --- | --- |
-| `activate` | — | Start/warm the session service (audio focus ready). |
+| `activate` | — | No-op acknowledgement; never starts the foreground service. |
 | `loadDocument` | `documentId, title, author, utterances[{spoken, pauseAfterMs, blockId, sectionId, kind}]` | Stop current state, load the queue, show the paused card. |
 | `setChunks` | `chunks[{url?, dataB64?, items[{index,startMs}], durationMs}]` | Stage cache copies off-thread, then hand the list to the session (sorted by first index). |
 | `play` | `from?` | `playFrom(from)` — picks audio or speech for that index. |
@@ -123,17 +127,16 @@ are byte-for-byte the web player's surface, so no screen changed.
 2. **Speech-path position is estimated** — TTS exposes no timeline; the JS fraction
    divides elapsed ms by the queue's word-count estimate. Audio-path position uses the
    chunk's own timestamps and is accurate.
-3. **The silence mirror is a generated 600 s loop** — 8 kHz mono 8-bit, ~4.8 MB in
-   cache, reused; it exists so the session card is real during TTS. If a device cannot
-   stage it, the voice still plays (the card just may not appear).
+3. **The silence mirror is an in-memory 600 s loop** (`SilenceMediaSource`, no file
+   staging). If the mirror player errors on a device, the voice still plays and the
+   fallback foreground notification keeps the card up (manual focus, no mirror).
 4. **Sleep timer lives in the web layer** — it pauses through the normal `pause()`
    command; the session card reflects it.
 5. **No crossfade / preloading** — chunk gaps wait for the fetch (`gap` protocol);
    a slow network is audible silence between chunks while the status shows loading.
-6. **Service start is eager** — every command (including `activate` and pre-play
-   `setRate`/`setVoice`) starts the session service via `startForegroundService`. The
-   device-test plan checks that Android's start-foreground contract holds on idle start
-   on the test devices.
+6. **Service start is playback-only** — `activate`/`setRate`/`setVoice`/`loadDocument`/
+   `setChunks` never start the foreground service (they queue). The device-test plan
+   checks no FGS/notification appears before the first play.
 7. **One document at a time** — `loadDocument` resets the session; there is no
    cross-document queue.
 
@@ -143,7 +146,7 @@ are byte-for-byte the web player's surface, so no screen changed.
 | --- | --- |
 | Session service, mirror, ticker | `apps/earshelf/android/app/src/main/java/app/wellsapps/finishora/spike/audio/PlaybackService.java` |
 | JS bridge | `.../audio/FinishoraAudioPlugin.java` |
-| ExoPlayer wrapper | `.../audio/FinishoraPlayer.java` |
+| ExoPlayer wrapper | `.../audio/(ExoPlayer directly in PlaybackService)` |
 | TTS engine | `.../audio/NativeSpeech.java` |
 | Native queue math + JUnit tests | `.../audio/QueueModel.java` |
 | Manifest declaration | `apps/earshelf/android/app/src/main/AndroidManifest.xml` (`<service>`, spike work item 6) |

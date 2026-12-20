@@ -20,7 +20,9 @@ permission whose owner is not a spike work item, the change waits for post-go.
 | `WAKE_LOCK` | PlaybackService | Never (normal permission) | Keeps the CPU awake during long device-TextToSpeech stretches with the screen off — the 30+ minute listening test. |
 | `FOREGROUND_SERVICE` | PlaybackService | Never (normal permission) | Required for any foreground service (Android 9+). |
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | PlaybackService, `foregroundServiceType="mediaPlayback"` | Never (normal permission) | Android 14+ typed-foreground requirement. The service is declared unexported in the manifest (spike work item 6). |
-| `RECORD_AUDIO` | SpeechRecognizer probe (en-NG) ONLY | Runtime dialog, requested from the native diagnostics panel and nowhere else | Never used by any listening feature. The probe reports recognizer availability, TTS engines and voices; see `nativekit/FinishoraNativePlugin.java` (`speechProbe`, `requestMicPermission`). |
+| `RECORD_AUDIO` | SpeechRecognizer probe (en-NG) ONLY | Runtime dialog, requested from the native diagnostics panel and nowhere else | Never used by any listening feature. The probe reports recognizer availability and en-NG support; see `nativekit/FinishoraNativePlugin.java` (`speechProbe`, `requestMicPermission`). |
+| `ACCESS_NETWORK_STATE` | Media3 ExoPlayer (merged from media3-common/exoplayer, not declared by us) | Never (normal permission) | ExoPlayer network-state checks for chunk streaming. Allowlisted in the CI merged-manifest audit (`scripts/check-android-permissions.mjs`), which fails on any other merged permission. |
+| `app.wellsapps.finishora.spike.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX Core (merged, signature-level) | Never | Guards dynamically registered receivers; not user-facing. Allowlisted in the same audit. |
 
 ## 2. Deliberately absent permissions (and why)
 
@@ -33,23 +35,23 @@ permission whose owner is not a spike work item, the change waits for post-go.
 - **Location, contacts, camera** — no feature owns them; the spike does not add any.
 - **FCM / push notifications** — excluded by the spike scope; `apps/earshelf/src/push.ts`
   stays web-only. The shell does not declare any push permission.
-- **Play Billing (`com.android.vending.BILLING`)** — purchases stay web-only (Creem
-  consumables). See `docs/android-spike/AUTH-MAP.md` §6.
+- **Play Billing (`com.android.vending.BILLING`)** — the shell is
+  consumption-only (D19): no checkout, portal, or steering is reachable.
+  See `docs/android-spike/AUTH-MAP.md` §6.
 
 ## 3. Backup, device transfer and the token (SP-AUTH-4 / SP-STO-2)
 
-- `android:allowBackup="true"` with `@xml/backup_rules` (Android 8-11) and
-  `@xml/data_extraction_rules` (Android 12+). Both rule files exclude the Keystore-backed
-  secure store (`files/secure-store.json`) and the share-intake copies
-  (`files/spike-shares/`) from cloud backup and device transfer.
-- On Android 12+ the WebView local storage, session storage and cookies are excluded
-  from backup by `data_extraction_rules.xml`.
-- On Android 8-11 `full-backup-content` cannot address `app_webview/Default/Local
-  Storage`, so the localStorage bearer token IS included in cloud backups there. This
-  is recorded at the source, not hidden: SP-AUTH-4 in `AUTH-MAP.md` §5, with the
-  post-go P0 fix (stop writing the localStorage bearer token on Android; the Keystore
-  mirror becomes the durable copy — the AES key never leaves AndroidKeyStore, so a
-  restored ciphertext is useless).
+- In the shell the bearer token never reaches localStorage at all: writes are
+  diverted to memory + the Keystore-backed secure store
+  (`files/secure-store.json`), reads are served from memory
+  (`src/native/nativeAuth.ts`, AUTH-MAP §2).
+- `android:allowBackup="true"` with `@xml/backup_rules` (API 26-30) and
+  `@xml/data_extraction_rules` (API 31+, cloud backup AND device transfer).
+  Both exclude `secure-store.json`, `spike-shares/`, and the whole
+  `app_webview/` tree (localStorage + IndexedDB) on every Android version.
+- The AndroidKeyStore key is not backupable, so restored ciphertext is
+  useless regardless. A restored/transferred device signs in again; the
+  library returns via account sync / export, not device backup.
 
 ## 4. App Links (not a permission, but adjacent)
 
@@ -62,6 +64,5 @@ captured on the device-test checklist. See `AUTH-MAP.md` §2 and §4 (AUTH-P1/P2
 
 ## 5. Post-go permission work (NOT spike work)
 
-- Nothing. The six permissions above are already the production set for the mapped
-  features. The only related post-go items are non-permission work: the assetlinks.json
-  publication (AUTH-P1/P2) and the SP-AUTH-4 localStorage removal.
+- Re-audit the merged manifest (CI script) whenever a dependency changes.
+  Non-permission post-go work: assetlinks.json publication (AUTH-P1/P2).

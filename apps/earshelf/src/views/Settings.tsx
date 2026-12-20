@@ -46,6 +46,8 @@ import { ApiError, apiPost, authClient, signOutUser } from '../api';
 import { dataApiDownload, dataApiPut, dataApiUpload } from '../dataApi';
 import { stopSync, useSyncStatus } from '../sync';
 import { openBillingPortal, planStore } from '../billing';
+import { consumptionOnly } from '../native/consumptionOnly';
+import { NativeDiagnostics } from '../native/Diagnostics';
 import {
   PlanSummary,
   openPlans,
@@ -275,7 +277,7 @@ export function Settings() {
         {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
 
         <div className="settings-profile-billing">
-          <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
+          <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>{consumptionOnly() ? 'Plan' : 'Plan & billing'}</button>
         </div>
         {!user && <div className="settings-header-actions"><button type="button" className="settings-pill-btn wells-pressable" onClick={() => { localStorage.removeItem('earshelf-local-only'); location.reload(); }}>Sign in to sync</button></div>}
 
@@ -475,35 +477,45 @@ export function Settings() {
         />
       )}
 
+      <NativeDiagnostics />
+
       {/* Modals / Sheets for Deep Settings */}
       {sheet === 'plan' && (
-        <Sheet label="Plan & billing" onClose={() => setSheet(null)}>
+        <Sheet label={consumptionOnly() ? 'Plan' : 'Plan & billing'} onClose={() => setSheet(null)}>
           <div className="stack">
-            <h2 className="sub">Plan & billing</h2>
-            <PlanSummary
-              product="earshelf"
-              info={planInfo}
-              signedIn={!!user}
-              onSeePlans={() => {
-                setSheet(null);
-                openPlans();
-              }}
-              onManage={() =>
-                void openBillingPortal().catch((e) =>
-                  setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
-                )
-              }
-              onSignIn={() => {
-                localStorage.removeItem('earshelf-local-only');
-                location.reload();
-              }}
-            />
-            {billNote && (
-              <p role="alert" className="error-text">
-                {billNote}
-              </p>
+            <h2 className="sub">{consumptionOnly() ? 'Plan' : 'Plan & billing'}</h2>
+            {consumptionOnly() ? (
+              <>
+                <p className="hint">You are on the {planBadge.charAt(0) + planBadge.slice(1).toLowerCase()} plan. Everything included with your plan works in this app.</p>
+              </>
+            ) : (
+              <>
+                <PlanSummary
+                  product="earshelf"
+                  info={planInfo}
+                  signedIn={!!user}
+                  onSeePlans={() => {
+                    setSheet(null);
+                    openPlans();
+                  }}
+                  onManage={() =>
+                    void openBillingPortal().catch((e) =>
+                      setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
+                    )
+                  }
+                  onSignIn={() => {
+                    localStorage.removeItem('earshelf-local-only');
+                    location.reload();
+                  }}
+                />
+                {billNote && (
+                  <p role="alert" className="error-text">
+                    {billNote}
+                  </p>
+                )}
+                <p className="hint">Your plan updates a moment after payment, once it is confirmed.</p>
+              </>
             )}
-            <p className="hint">Your plan updates a moment after payment, once it is confirmed.</p>
           </div>
         </Sheet>
       )}

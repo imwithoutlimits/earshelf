@@ -1,5 +1,6 @@
 package app.wellsapps.finishora.spike;
 
+import android.content.Intent;
 import android.os.Bundle;
 
 import com.getcapacitor.BridgeActivity;
@@ -8,23 +9,30 @@ import app.wellsapps.finishora.spike.audio.FinishoraAudioPlugin;
 import app.wellsapps.finishora.spike.nativekit.FinishoraNativePlugin;
 
 /**
- * Finishora spike shell entry point (Capacitor 9).
+ * Finishora spike shell entry point (Capacitor 9) — the ONE MainActivity.
  *
- * TEMPORARY application id: app.wellsapps.finishora.spike. Feasibility spike only:
- * never merged, never deployed, never submitted to Play (see the spike delegation note
- * in the pull request description).
+ * TEMPORARY application id: app.wellsapps.finishora.spike. Feasibility spike
+ * only: draft PR, never merged/deployed/submitted without Abayomi's approval.
  *
- * Registers BOTH local plugins. The Media3 PlaybackService itself is a standalone
- * Service declared in AndroidManifest.xml and needs no registration here, but its JS
- * bridge does: without FinishoraAudioPlugin, every window.Capacitor.Plugins.FinishoraAudio
- * call from nativePlayer.ts would reject with "not implemented".
+ * Registers both local plugins before the bridge loads the WebView. The
+ * Media3 PlaybackService is a standalone Service declared in the manifest;
+ * its JS bridge is FinishoraAudioPlugin. Share-menu intents are copied into
+ * private storage immediately, before their URI grants expire.
  */
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // Local plugin registration must happen before the bridge loads the WebView.
         registerPlugin(FinishoraNativePlugin.class);
         registerPlugin(FinishoraAudioPlugin.class);
         super.onCreate(savedInstanceState);
+        FinishoraNativePlugin.handleIncomingIntent(this, getIntent());
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // singleTask relaunch: App Links return path + share-menu re-entries.
+        FinishoraNativePlugin.handleIncomingIntent(this, intent);
     }
 }

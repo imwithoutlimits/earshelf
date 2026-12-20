@@ -8,7 +8,7 @@ not failures of the plan: they are spike evidence and are marked as such.
 ## 0. Prerequisites
 
 - **The AAB**: download `android-spike-release-aab` from the green `android-spike`
-  workflow run on `feat/android-finishora-capacitor9-spike`. Note the run's bundle
+  workflow run on `spike/android-finishora-cap9`. Note the run's bundle
   SHA-256 (step summary / `android-spike-evidence` artifact) and put it in the results
   table.
 - **Install**: the AAB is signed with the throwaway keystore whose secrets the run
@@ -29,7 +29,7 @@ not failures of the plan: they are spike evidence and are marked as such.
 
 | # | Check | Expected |
 | --- | --- | --- |
-| D1 | Install + first launch | App opens; WebView renders the earshelf UI; no Capacitor errors in `adb logcat`. |
+| D1 | Install + first launch | App opens; WebView renders the earshelf UI; no Capacitor errors in `adb logcat`. First launch shows the honest PWA-migration notice (web/PWA library does not auto-migrate; sign in to sync, export/re-import local-only books); dismissing it keeps it dismissed. |
 | D2 | Share intake | Share a URL/PDF/EPUB/image into the app → import flow receives it (files are copied into private storage first; no storage permission prompt ever appears). |
 | D3 | Native picker | Import from device via the picker → same result; cancel leaves no state. |
 
@@ -40,7 +40,7 @@ Settings → "Finishora shell diagnostics":
 | # | Check | Expected |
 | --- | --- | --- |
 | D4 | Secure-store roundtrip | Write/read/clear succeeds (Keystore-backed); survives force-stop. |
-| D5 | Custom Tabs | A test URL opens in a Custom Tab above the shell; the WebView never navigates away. |
+| D5 | No steering surface | There is no generic open-URL/Custom-Tab path in the shell: no control anywhere opens a checkout, portal, or external purchase page (see D19). |
 | D6 | Speech probe | `speechProbe` reports recognizer availability, TTS engine(s), voices; RECORD_AUDIO is requested here and only here — accept once, and the probe returns real data; deny → `micPermission: denied`, no crash, everything else works. |
 
 ## 3. Auth mapping (D7-D10) — read with AUTH-MAP.md §2-§5
@@ -49,7 +49,7 @@ Settings → "Finishora shell diagnostics":
 | --- | --- | --- |
 | D7 | In-WebView email/password sign-in against production | **EXPECTED FAILURE (evidence, not a bug):** Better Auth rejects the `https://localhost` origin (not in `trustedOrigins`). Capture the exact error text — this is the AUTH-P0 justification. |
 | D8 | Bearer mirror restore | With a token in the secure store (seeded via a signed-in session on the device or the diagnostics roundtrip), clear WebView storage → next boot restores the localStorage bearer token from the mirror; API calls work again without re-sign-in (web-only flows). |
-| D9 | Sign-out | Sign-out (web-only flow that reaches it) clears localStorage AND the mirrored copy — the diagnostics secure-store read confirms empty. |
+| D9 | Sign-out | Sign-out clears memory, the secure store, and any localStorage residue — the secure-store read confirms empty and the next boot is signed out. |
 | D10 | Token rotation (AUTH-P3) | After any token rotation, the next API call mirrors the fresh token; the store holds the rotated value (dedupe by last-seen). |
 
 ## 4. Playback — device voice (D11-D14)
@@ -67,14 +67,14 @@ Settings → "Finishora shell diagnostics":
 | --- | --- | --- |
 | D15 | Server-voice playback | With server voice enabled and a plan that allows it, audio chunks play through the session; the highlight tracks chunk timestamps, not estimates. |
 | D16 | Chunk gap resume | While streaming long documents, a chunk boundary with no next chunk yet shows loading, then resumes at the right sentence (the `gap` protocol + `beforePlay` fetch). No skip, no repeat. |
-| D17 | beforePlay failure fallback | Kill network mid-fetch → the notice "Using the device voice for now" appears and the device voice continues. Restore network → next fetch succeeds. |
+| D17 | Offline natural voice | Kill network mid-listen → already-cached chunks keep playing; at the first missing chunk playback PAUSES CLEANLY at that sentence with a "paused — will resume when you're back online" notice. The voice must NOT switch to the device voice. Restore network → playback resumes automatically from the same sentence. An explicit pause while waiting cancels the auto-resume. |
 | D18 | Controls | Rate change applies to the current sentence (device voice) or immediately (audio path); voice change affects the device voice; sleep timer (minutes) pauses on schedule; `end-of-section` pauses at the next section boundary the session reports. |
 
 ## 6. Billing (D19)
 
 | # | Check | Expected |
 | --- | --- | --- |
-| D19 | Checkout / portal inside the shell | Creem checkout and the billing portal open in a Custom Tab; the WebView never navigates away; returning to the app refreshes the plan from the server. Purchases stay web-only (consumable-only decision, AUTH-MAP §6) — no Play Billing prompt ever appears. |
+| D19 | Consumption-only billing | NO Creem checkout, billing portal, "See plans"/upgrade action, or steering copy is reachable anywhere in the shell (Settings shows plan status only; locked-feature notes have no purchase action). Entitlements earned elsewhere sync down and work. No Play Billing prompt ever appears. |
 
 ## 7. Storage, backup, transfer (D20-D21)
 
@@ -88,11 +88,24 @@ Settings → "Finishora shell diagnostics":
 | # | Check | Expected |
 | --- | --- | --- |
 | D22 | R8 release build behaves | The AAB is the R8-minified build: exercise import, playback, diagnostics — no ClassNotFoundException / missing-resource crashes. If any appears, cross-check the `android-spike-r8-mapping` artifact for what was stripped (proguard-rules.pro owns the keep rules). |
-| D23 | Manifest expectations | `adb shell dumpsys package app.wellsapps.finishora.spike` shows exactly the six permissions in PERMISSIONS.md and the unexported mediaPlayback PlaybackService. |
+| D23 | Manifest expectations | `adb shell dumpsys package app.wellsapps.finishora.spike` shows exactly the allowlisted permissions in PERMISSIONS.md (six declared + Media3 ACCESS_NETWORK_STATE + AndroidX signature guard) and the exported mediaPlayback PlaybackService with the Media3 session intent-filter. CI's merged-manifest audit must agree. |
 
-## 9. Recording results
+## 9. Upgrade (D24)
+
+| # | Check | Expected |
+| --- | --- | --- |
+| D24 | Upgrade over existing install | Install spike build N (versionCode 1), sign in (preview path), import a document, start playback state, then install build N+1 (versionCode 2, same throwaway keystore) OVER it with `adb install -r` / bundletool — no uninstall. Expected: library, settings, secure-store token and progress survive; app boots signed-in (memory restore), playback works, no migration crash in logcat. Repeat with a build whose WebView storage was cleared pre-upgrade: still signed-in via secure store. A signature mismatch must fail the install loudly, never silently wipe data. |
+
+Automated coverage alongside D24: QueueModel JVM tests and the native
+node:test suites (auth diversion, D17 pause/resume, D19 gate) run in CI;
+the on-device upgrade itself is manual evidence until an emulator/device
+farm exists.
+
+## 10. Recording results
 
 - One row per check: result (pass/fail/expected-failure), device + Android version,
   build SHA-256, notes/logcat excerpts.
-- The go/no-go review reads the results against the gates in `GO-NO-GO.md`; D7 and the
-  D20 localStorage finding are EXPECTED evidence, all other failures are gate inputs.
+- The go/no-go review reads the results against the gates in `GO-NO-GO.md`; D7 (origin
+  rejection) and App-Links auto-verify failure are EXPECTED evidence, all other
+  failures are gate inputs. Until this table is filled from real devices, the device
+  gate is PENDING and no GO claim may be made.

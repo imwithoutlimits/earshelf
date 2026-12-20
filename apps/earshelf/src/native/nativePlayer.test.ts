@@ -108,13 +108,42 @@ test('play fetches chunks first, then starts the session from the current index'
   assert.equal(h.controller.getSnapshot().status, 'playing');
 });
 
-test('a beforePlay failure keeps going with the device voice and says so', async () => {
+test('D17: a beforePlay failure pauses cleanly at the missing chunk, no device-voice switch', async () => {
   const h = harness();
   h.controller.load(META, [u('s1', 'b1', 'paragraph', 'Hello.')], 0);
   h.controller.beforePlay = async () => { throw new Error('chunk fetch failed'); };
   await h.controller.play();
+  assert.equal(h.controller.getSnapshot().status, 'paused');
+  assert.ok((h.controller.getSnapshot().error ?? '').includes('resume when'));
+  assert.ok(!(h.controller.getSnapshot().error ?? '').includes('device voice'));
+  assert.ok(!h.calls.some((c) => c.method === 'play'), 'session must not start speaking');
+});
+
+test('D17: playback resumes automatically when connectivity returns', async () => {
+  let online: (() => void) | null = null;
+  const h = harness({ onOnline: (listener) => { online = listener; return () => {}; } });
+  h.controller.load(META, [u('s1', 'b1', 'paragraph', 'Hello.')], 0);
+  let fail = true;
+  h.controller.beforePlay = async () => { if (fail) throw new Error('offline'); };
+  await h.controller.play();
+  assert.equal(h.controller.getSnapshot().status, 'paused');
+  fail = false;
+  online!();
+  await h.flush(); await h.flush();
   assert.equal(h.controller.getSnapshot().status, 'playing');
-  assert.ok((h.controller.getSnapshot().error ?? '').includes('device voice'));
+  assert.ok(h.calls.some((c) => c.method === 'play'));
+});
+
+test('D17: an explicit pause cancels the auto-resume', async () => {
+  let online: (() => void) | null = null;
+  const h = harness({ onOnline: (listener) => { online = listener; return () => {}; } });
+  h.controller.load(META, [u('s1', 'b1', 'paragraph', 'Hello.')], 0);
+  h.controller.beforePlay = async () => { throw new Error('offline'); };
+  await h.controller.play();
+  h.controller.pause();
+  online!();
+  await h.flush();
+  assert.equal(h.controller.getSnapshot().status, 'paused');
 });
 
 test('utterance events report still-reading progress (throttle disabled in tests)', async () => {

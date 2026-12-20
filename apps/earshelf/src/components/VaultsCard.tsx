@@ -6,6 +6,7 @@ import { apiGet, apiPost } from '../api';
 import { useUser } from '../auth';
 import { usePlan } from '../hooks';
 import { UpgradeNote } from './UpgradeNote';
+import { consumptionOnly } from '../native/consumptionOnly';
 
 const api = { get: apiGet, post: apiPost } as const;
 
@@ -27,7 +28,7 @@ export function VaultsCard() {
       {open && (
         <Sheet label="Shared vaults" onClose={() => setOpen(false)}>
           <h2 className="sub">Shared vaults</h2>
-          <VaultsPanel product="earshelf" api={api} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { setOpen(false); openPlans(); }}
+          <VaultsPanel product="earshelf" api={api} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { if (consumptionOnly()) return; setOpen(false); openPlans(); }}
             renderItem={(it) => <VaultItem item={it} />}
             renderAdd={({ vaultId, reload }) => <AddToVault vaultId={vaultId} reload={reload} />} />
         </Sheet>

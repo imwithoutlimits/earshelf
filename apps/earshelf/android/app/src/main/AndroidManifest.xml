@@ -31,6 +31,14 @@
          and nowhere else. Never used for any feature outside the probe. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Package visibility for the speech probe (Android 11+): find the
+         device's recognition service. No other queries are declared. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
@@ -86,12 +94,18 @@
 
         <!-- audio.PlaybackService (Media3 MediaSessionService): ONE lock-screen card, ONE media
              notification and ONE audio-focus owner for both voice paths (server audio chunks and
-             device TextToSpeech). Started by FinishoraAudioPlugin on the first command; the media
-             notification appears only after POST_NOTIFICATIONS is granted. No other app binds to
-             it, so it stays unexported. Design notes: docs/android-spike/MEDIA3-DESIGN.md. -->
+             device TextToSpeech). Started in the foreground ONLY by playback commands (play);
+             configuration commands queue without starting it. Exported with the Media3 session
+             intent-filter so system media controllers (lock screen, Bluetooth, output switcher)
+             can bind — the standard MediaSessionService declaration. Design notes:
+             docs/android-spike/MEDIA3-DESIGN.md. -->
         <service
             android:name=".audio.PlaybackService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
