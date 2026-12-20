@@ -12,11 +12,16 @@
 # Signing contract (read by apps/earshelf/android/app/build.gradle from env):
 #   SPIKE_STORE_FILE (decoded into RUNNER_TEMP below), SPIKE_STORE_PASSWORD,
 #   SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD
-# Required repo secrets: SPIKE_KEYSTORE_BASE64 (base64 throwaway PKCS12),
+# Optional repo secrets: SPIKE_KEYSTORE_BASE64 (base64 throwaway PKCS12),
 # SPIKE_STORE_PASSWORD, SPIKE_KEY_ALIAS, SPIKE_KEY_PASSWORD.
-# If secrets are absent the R8 AAB still builds UNSIGNED as compile evidence,
-# artifacts upload, and the final step fails the job naming the blocker —
-# an unsigned bundle is never presented as signed evidence.
+# If any secret is absent, CI generates an EPHEMERAL throwaway keystore in
+# the runner (keytool from Temurin JDK 21 — no local JDK needed), signs the
+# R8 AAB with it, and uploads the keystore + base64 + passwords as a
+# short-retention artifact so the same key can be reused for the D24
+# upgrade test by copying those values into the SPIKE_* secrets.
+# WARNING: that artifact contains a private signing key for the temporary
+# spike ID only. It must NEVER be used for Play or any real release.
+# Download it promptly, set the secrets, then delete the artifact.
 
 name: android-spike
 
@@ -80,7 +85,7 @@ jobs:
           git diff --exit-code -- package.json package-lock.json \
             || { echo "::error::The Capacitor install mutated package.json / package-lock.json"; exit 1; }
 
-      - name: Check signing secrets (absence = unsigned evidence + failed gate, not a silent pass)
+      - name: Signing keystore (repo secrets if present, else ephemeral CI-generated throwaway)
         id: signing
         env:
           SPIKE_KEYSTORE_BASE64: ${{ secrets.SPIKE_KEYSTORE_BASE64 }}
@@ -89,14 +94,41 @@ jobs:
           for name in SPIKE_KEYSTORE_BASE64 SPIKE_STORE_PASSWORD SPIKE_KEY_ALIAS SPIKE_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
-          if [ -n "$missing" ]; then
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Signing secrets missing:$missing — building UNSIGNED R8 AAB as compile evidence only. Signed evidence is BLOCKED until these repo secrets exist."
-          else
-            echo "signed=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$missing" ]; then
             printf '%s' "$SPIKE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/spike-release.keystore"
             echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore" >> "$GITHUB_ENV"
+            echo "source=secrets" >> "$GITHUB_OUTPUT"
+            echo "Signing with throwaway keystore from repo secrets."
+          else
+            echo "::warning::SPIKE_* secrets incomplete (missing:$missing) — generating an EPHEMERAL throwaway keystore in this runner. Spike ID only, NEVER for Play. Download the android-spike-ephemeral-keystore artifact promptly, copy its values into the SPIKE_* secrets for upgrade-test reuse, then delete the artifact."
+            STORE_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::$STORE_PASS"
+            echo "::add-mask::$KEY_PASS"
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/spike-release.keystore" -alias spike \
+              -keyalg RSA -keysize 2048 -validity 3650 -storetype PKCS12 \
+              -dname "CN=Finishora Spike EPHEMERAL, OU=Android, O=WellsApps, C=US" \
+              -storepass "$STORE_PASS" -keypass "$KEY_PASS"
+            mkdir -p "$RUNNER_TEMP/ephemeral-keystore"
+            cp "$RUNNER_TEMP/spike-release.keystore" "$RUNNER_TEMP/ephemeral-keystore/spike-release.keystore"
+            base64 -w0 "$RUNNER_TEMP/spike-release.keystore" > "$RUNNER_TEMP/ephemeral-keystore/SPIKE_KEYSTORE_BASE64.txt"
+            {
+              echo "EPHEMERAL throwaway spike keystore — temporary ID app.wellsapps.finishora.spike ONLY. NEVER use for Play or any real release."
+              echo "To reuse this exact key for the D24 upgrade test, add these repo Actions secrets, then DELETE this artifact:"
+              echo "SPIKE_KEYSTORE_BASE64 = contents of SPIKE_KEYSTORE_BASE64.txt"
+              echo "SPIKE_STORE_PASSWORD = $STORE_PASS"
+              echo "SPIKE_KEY_ALIAS = spike"
+              echo "SPIKE_KEY_PASSWORD = $KEY_PASS"
+            } > "$RUNNER_TEMP/ephemeral-keystore/README-SECRETS.txt"
+            {
+              echo "SPIKE_STORE_FILE=$RUNNER_TEMP/spike-release.keystore"
+              echo "SPIKE_STORE_PASSWORD=$STORE_PASS"
+              echo "SPIKE_KEY_ALIAS=spike"
+              echo "SPIKE_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "source=ephemeral" >> "$GITHUB_OUTPUT"
           fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Accept SDK licenses and ensure the platform the spike targets is present
         run: |
@@ -136,13 +168,8 @@ jobs:
           AAB="apps/earshelf/android/app/build/outputs/bundle/release/app-release.aab"
           test -f "$AAB" || { echo "::error::The release AAB was not produced"; exit 1; }
           sha256sum "$AAB" | tee "$RUNNER_TEMP/bundle-sha256.txt"
-          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
-            keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
-          else
-            echo "UNSIGNED — signing secrets absent (see workflow header). This bundle is compile evidence only." | tee "$RUNNER_TEMP/jarsigner-verify.txt"
-            echo "No signing certificate (unsigned bundle)." > "$RUNNER_TEMP/signing-cert.txt"
-          fi
+          jarsigner -verify -verbose:summary -certs "$AAB" | tee "$RUNNER_TEMP/jarsigner-verify.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/signing-cert.txt"
 
       - name: Write the evidence step summary
         run: |
@@ -154,11 +181,11 @@ jobs:
             echo "- **Head:** \`$GITHUB_SHA\`"
             echo "- **Bundle:** \`$AAB\`"
             echo "- **Bundle SHA-256:** \`$SHA\`"
-            if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-              CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
-              echo "- **Signing:** SIGNED, cert SHA-256 \`$CERT\` (throwaway spike keystore - NOT a Play upload key), jarsigner-verified"
+            CERT="$(awk '/SHA256:/ {print $2; exit}' "$RUNNER_TEMP/signing-cert.txt")"
+            if [ "${{ steps.signing.outputs.source }}" = "ephemeral" ]; then
+              echo "- **Signing:** SIGNED with EPHEMERAL CI-generated throwaway keystore, cert SHA-256 \`$CERT\` - spike ID only, NEVER a Play upload key, jarsigner-verified. Download the \`android-spike-ephemeral-keystore\` artifact, copy values into SPIKE_* secrets for D24 reuse, then delete the artifact."
             else
-              echo "- **Signing:** UNSIGNED - BLOCKER: SPIKE_* repo secrets are not configured. Compile/R8 evidence only; signed evidence pending secrets."
+              echo "- **Signing:** SIGNED, cert SHA-256 \`$CERT\` (throwaway spike keystore from repo secrets - NOT a Play upload key), jarsigner-verified"
             fi
             echo "- **R8:** minify + shrinkResources on; \`mapping.txt\` in the \`android-spike-r8-mapping\` artifact"
             echo "- **Toolchain:** Node 24, Temurin JDK 21, Gradle 9.8.2 (wrapper), AGP 9.4.1, Capacitor 9.2.0, compile/target SDK 37, min SDK 26"
@@ -203,8 +230,12 @@ jobs:
           path: apps/earshelf/android/app/build/test-results/testReleaseUnitTest/
           if-no-files-found: ignore
 
-      - name: Gate - signed evidence required for a green run
-        if: steps.signing.outputs.signed != 'true'
-        run: |
-          echo "::error::BLOCKER: SPIKE_KEYSTORE_BASE64 / SPIKE_STORE_PASSWORD / SPIKE_KEY_ALIAS / SPIKE_KEY_PASSWORD repo secrets are not configured, so no signed AAB evidence exists. The unsigned R8 bundle above is compile evidence only (docs/android-spike/GO-NO-GO.md)."
-          exit 1
+      - name: Upload the EPHEMERAL keystore (generated runs only - contains a private key, spike only)
+        if: steps.signing.outputs.source == 'ephemeral'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-spike-ephemeral-keystore
+          path: ${{ runner.temp }}/ephemeral-keystore/
+          if-no-files-found: error
+          retention-days: 7
+          
