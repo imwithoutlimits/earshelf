@@ -30,6 +30,7 @@ import androidx.media3.exoplayer.source.SilenceMediaSource;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.DefaultMediaNotificationProvider;
+import androidx.media3.session.MediaStyleNotificationHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -157,8 +158,7 @@ public final class PlaybackService extends MediaSessionService {
         MediaSession.Builder sessionBuilder = new MediaSession.Builder(this, player)
                 .setId("finishora-spike");
         if (session != null) {
-            builder.setStyle(new NotificationCompat.MediaStyle()
-                    .setMediaSession(session.getSessionCompat().getSessionToken())
+            builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
                     .setShowActionsInCompactView(0, 1));
         }
         if (launch != null) {
@@ -576,8 +576,7 @@ public final class PlaybackService extends MediaSessionService {
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop",
                         servicePendingIntent(ACTION_STOP, 2));
         if (session != null) {
-            builder.setStyle(new NotificationCompat.MediaStyle()
-                    .setMediaSession(session.getSessionCompat().getSessionToken())
+            builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session)
                     .setShowActionsInCompactView(0, 1));
         }
         if (launch != null) {
