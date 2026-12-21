@@ -80,9 +80,8 @@ test('eBible book codes that differ from USFM are recognised, and unknown codes 
 });
 import { validateStarter, TRANSLATIONS, DEFAULT_TRANSLATION, NARRATION_TRANSLATIONS, translationById, sanitizeVerseText } from './index.ts';
 test('translations: each is documented, unique, and the default exists', () => {
-  assert.deepEqual(TRANSLATIONS.map((t) => t.id), ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
-  assert.deepEqual(NARRATION_TRANSLATIONS, ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
-  assert.equal(new Set(TRANSLATIONS.map((t) => t.id)).size, TRANSLATIONS.length); assert.ok(translationById(DEFAULT_TRANSLATION));
+  assert.deepEqual(TRANSLATIONS.map((t) => t.id), ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv', 'engylt', 'engBBE', 'engdarby', 'enggnv', 'engwebu']);
+  assert.deepEqual(NARRATION_TRANSLATIONS, ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv', 'engylt', 'engBBE', 'engdarby', 'enggnv', 'engwebu']);assert.equal(new Set(TRANSLATIONS.map((t) => t.id)).size, TRANSLATIONS.length); assert.ok(translationById(DEFAULT_TRANSLATION));
   for (const t of TRANSLATIONS) { assert.match(t.licenseUrl, /^https:\/\/ebible\.org\//); assert.ok(t.notice.length > 40 && t.name && t.abbreviation && t.description, t.id); assert.match(t.notice, /public domain/i, t.id); }
 });
 test('verse text is cleaned of Strong\'s tags and extra spaces', () => {
