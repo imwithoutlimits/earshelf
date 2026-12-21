@@ -109,7 +109,7 @@ import { NARRATION_TRANSLATIONS, minutesFor, narratePart, pickVoice, planNarrati
 const V = (n: number, len: number) => ({ n, text: `v${n} `.padEnd(len, 'x') });
 
 test('narration is limited to public domain translations', () => {
-  assert.deepEqual([...NARRATION_TRANSLATIONS], ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv']);
+  assert.deepEqual([...NARRATION_TRANSLATIONS], ['engwebp', 'engbsb', 'eng-kjv2006', 'eng-asv', 'engylt', 'engBBE', 'engdarby', 'enggnv', 'engwebu']); 
   assert.ok(NARRATION_TRANSLATIONS.includes('engbsb'));
 });
 
