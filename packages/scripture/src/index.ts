@@ -1,4 +1,5 @@
 export * from './books.ts';
+export * from './lexicon.ts';
 export * from './reference.ts';
 export * from './uuid.ts';
 export * from './vpl.ts';
