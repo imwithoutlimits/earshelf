@@ -8,7 +8,7 @@ on:
     inputs:
       min_votes:
         description: 'Keep pairs with at least this many votes. 1 imports the full dataset; higher values keep only the strongest links.'
-        default: '1'
+        default: '5'
       dry_run:
         description: 'Only check the file, write nothing'
         type: boolean

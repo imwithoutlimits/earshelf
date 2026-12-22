@@ -765,25 +765,37 @@ export async function buildResearchArticle(
         return { value: raced.value, expired: raced.expired || auditNow() >= auditDeadlineAt };
       };
       await reportStage('verifying', 84);
-      // Genuinely cancellable: the deadline aborts the signal threaded into
-      // the searcher and on to provider/enrichment fetches, so underlying
-      // work stops at expiry instead of running on ignored.
+      // One timer owns both the hard wait bound and cancellation. Race the
+      // search against that timer so a non-cooperative provider cannot hold
+      // the research job past its absolute audit deadline. The timer aborts
+      // first, then resolves the race; cooperative fetches stop as well.
       const searchAbort = new AbortController();
-      const searchTimer = setTimeout(() => searchAbort.abort(new Error('Evidence-audit deadline reached during follow-up search.')), Math.max(0, auditDeadlineAt - auditNow()));
-      // Do NOT race this search with withinDeadline's own timer: that timer
-      // fires ~1ms before searchTimer, and the .finally() below then clears
-      // searchTimer before it can abort — leaving signal.aborted === false.
-      // The searchTimer alone owns cancellation; expiry is read from the
-      // signal / clock after the search settles.
-      let searchedValue: ResearchSource[] = [];
-      try {
-        searchedValue = await searcher(expanded, { depth, mode, signal: searchAbort.signal });
-      } catch {
-        searchedValue = [];
-      } finally {
-        clearTimeout(searchTimer);
-      }
-      const searched = { value: searchedValue, expired: searchAbort.signal.aborted || auditNow() >= auditDeadlineAt };
+      let searchTimer: ReturnType<typeof setTimeout> | undefined;
+      const searchDeadline = new Promise<{ kind: 'deadline' }>((resolve) => {
+        const remaining = auditDeadlineAt - auditNow();
+        if (remaining <= 0) {
+          searchAbort.abort(new Error('Evidence-audit deadline reached during follow-up search.'));
+          resolve({ kind: 'deadline' });
+          return;
+        }
+        searchTimer = setTimeout(() => {
+          searchAbort.abort(new Error('Evidence-audit deadline reached during follow-up search.'));
+          resolve({ kind: 'deadline' });
+        }, remaining);
+      });
+      const searchWork = Promise.resolve()
+        .then(() => searcher(expanded, { depth, mode, signal: searchAbort.signal }))
+        .then(
+          (value) => ({ kind: 'result' as const, value }),
+          (error: unknown) => ({ kind: 'error' as const, error }),
+        );
+      const searchOutcome = await Promise.race([searchWork, searchDeadline]);
+      if (searchTimer) clearTimeout(searchTimer);
+      const searched = searchOutcome.kind === 'deadline'
+        ? { value: [] as ResearchSource[], expired: true }
+        : searchOutcome.kind === 'error'
+          ? { value: [] as ResearchSource[], expired: auditNow() >= auditDeadlineAt }
+          : { value: searchOutcome.value, expired: auditNow() >= auditDeadlineAt };
       if (!searched.expired) {
         const additions = searched.value;
         const knownUrls = new Set(evaluated.map((source) => source.url));
@@ -798,7 +810,11 @@ export async function buildResearchArticle(
           return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief, auditDeadlineAt, progressFloor, checkpoint: { draft, evaluated: [...evaluated, ...evaluatedRun.value], draftCaveats: [...draftCaveats] } });
         }
       }
-      draftCaveats.push(`Evidence-audit time budget (${Math.round(auditBudgetMs / 1000)}s) was reached during follow-up evidence gathering; unresolved units are retained as qualified, not verified.`);
+      if (searched.expired) {
+        draftCaveats.push(`Evidence-audit time budget (${Math.round(auditBudgetMs / 1000)}s) was reached during follow-up evidence gathering; unresolved units are retained as qualified, not verified.`);
+      } else if (searchOutcome.kind === 'error') {
+        draftCaveats.push('The follow-up evidence search failed; unresolved units are retained as qualified, not verified.');
+      }
     }
     draftCaveats.push(`Some claims still need additional research and were removed or qualified: ${requestedEvidence.slice(0, 2).map((r) => r.note).join('; ')}`);
   }

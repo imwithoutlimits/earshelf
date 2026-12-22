@@ -173,7 +173,19 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       }
       const num = (r: string) => Number(r.split('.').pop());
       const sorted = rows.sort((a, b) => num(a.ref) - num(b.ref));
-      return { ref: key, credit: STEP_CREDIT, truncated: sorted.length > 60, verses: sorted.slice(0, 60).map((r) => ({ n: num(r.ref), lang: r.lang, words: r.words })) };
+      const strongs = [...new Set(sorted.flatMap((r) =>
+        (r.words as Array<[string, string, string, string]>).map((word) => word[3]).filter((s) => /^[HG]\\d{1,4}$/.test(s)),
+      ))];
+      const lexicon = strongs.length
+        ? await rest<Array<{ strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }>>(
+            `lexicon_entries?strongs=in.(${strongs.join(',')})&select=strongs,lang,gloss,definition&limit=400`,
+          ).catch(() => [])
+        : [];
+      return {
+        ref: key, credit: STEP_CREDIT, truncated: sorted.length > 60,
+        verses: sorted.slice(0, 60).map((r) => ({ n: num(r.ref), lang: r.lang, words: r.words })),
+        lexicon: Object.fromEntries(lexicon.map((entry) => [entry.strongs, entry])),
+      };
     } },
 
     'POST /v1/tapestry/well-draft': { auth: true, run: async (c) => {
