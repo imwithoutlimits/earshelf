@@ -292,5 +292,4 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
     } },
   };
 }
-import { BOOKS } from '../../../../packages/scripture/src/index.ts';
 const bookCode = (n: number): string => BOOKS[n - 1]?.code ?? '';
