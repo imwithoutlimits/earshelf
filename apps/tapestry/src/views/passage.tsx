@@ -132,10 +132,23 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
   const [data, setData] = useState<{ credit: string; lexiconCredit: string; truncated: boolean; verses: Array<{ n: number; lang: 'he' | 'gr'; words: Array<[string, string, string, string]> }>; lexicon: Record<string, { strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }> } | null>(null);
   const [err, setErr] = useState('');
   const [selectedStrong, setSelectedStrong] = useState<string | null>(null);
+  const [selectedWord, setSelectedWord] = useState<{ word: string; translit: string; gloss: string; lang: 'he' | 'gr' } | null>(null);
+  const [occurrences, setOccurrences] = useState<{ items: Array<{ ref: string; label: string }>; truncated: boolean } | null>(null);
+  const [occurrenceError, setOccurrenceError] = useState('');
+  const nav = useNav();
   useEffect(() => {
-    setData(null); setErr(''); setSelectedStrong(null);
+    setData(null); setErr(''); setSelectedStrong(null); setSelectedWord(null); setOccurrences(null); setOccurrenceError('');
     if (!locked) api.apiGet<NonNullable<typeof data>>(`/v1/tapestry/original?ref=${encodeURIComponent(k)}`).then(setData).catch((e) => setErr(e instanceof Error ? e.message : 'Could not load the original words.'));
   }, [k, locked]);
+  useEffect(() => {
+    setOccurrences(null); setOccurrenceError('');
+    if (!selectedStrong || locked) return;
+    let live = true;
+    void api.apiGet<{ items: Array<{ ref: string; label: string }>; truncated: boolean }>(`/v1/tapestry/word-occurrences?strongs=${encodeURIComponent(selectedStrong)}`)
+      .then((result) => { if (live) setOccurrences(result); })
+      .catch((e) => { if (live) setOccurrenceError(e instanceof Error ? e.message : 'Could not load occurrences.'); });
+    return () => { live = false; };
+  }, [selectedStrong, locked]);
   return (
     <Sheet label="Original language" onClose={onClose}>
       <h2>Original language</h2>
@@ -157,7 +170,7 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
                     aria-label={`Study ${w[0]}, ${w[2]}, Strong's ${w[3] || 'number unavailable'}`}
                     aria-pressed={selectedStrong === w[3] && !!w[3]}
                     disabled={!w[3]}
-                    onClick={() => setSelectedStrong(w[3] || null)}
+                    onClick={() => { setSelectedStrong(w[3] || null); setSelectedWord({ word: w[0], translit: w[1], gloss: w[2], lang: v.lang }); }}
                     style={{ border: 0, background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'inherit', cursor: w[3] ? 'pointer' : 'default' }}>
                     <div className="orig-o" lang={v.lang === 'he' ? 'he' : 'el'}>{w[0]}</div>
                     <div className="orig-t" dir="ltr">{w[1]}</div>
@@ -170,15 +183,17 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
             {selectedStrong && (
               <section className="sec" aria-live="polite" aria-label="Word study">
                 <div className="row between">
-                  <strong>{selectedStrong}</strong>
+                  <strong>{selectedWord?.word ?? selectedStrong}</strong>
                   <button type="button" className="link-btn" onClick={() => setSelectedStrong(null)}>Close</button>
                 </div>
+                {selectedWord && <p className="sm mut" style={{ marginTop: 4 }}>{selectedWord.lang === 'he' ? 'Hebrew' : 'Greek'} · {selectedWord.translit || 'Pronunciation unavailable'} · Strong’s {selectedStrong}</p>}
                 {data.lexicon[selectedStrong] ? (
                   <>
                     <p className="b" style={{ marginTop: 8 }}>{data.lexicon[selectedStrong].gloss}</p>
                     <p className="sm" style={{ marginTop: 6 }}>{data.lexicon[selectedStrong].definition || 'No extended definition is available for this entry.'}</p>
                   </>
                 ) : <p className="sm mut" style={{ marginTop: 8 }}>The Strong's number is present, but its lexicon entry has not been imported yet.</p>}
+                <div style={{ marginTop: 12 }}><div className="b">Occurrences elsewhere in Scripture</div>{occurrenceError ? <p className="sm mut" role="status">{occurrenceError}</p> : !occurrences ? <p className="sm mut">Finding other occurrences…</p> : occurrences.items.length === 0 ? <p className="sm mut">No occurrence index is available for this entry yet.</p> : <div className="pills" style={{ marginTop: 8 }}>{occurrences.items.map((item) => <button key={item.ref} type="button" className="pill" onClick={() => { onClose(); nav.go({ t: 'passage', key: item.ref }); }}>{item.label}</button>)}</div>}{occurrences?.truncated && <p className="sm mut">Showing the first 100 references.</p>}</div>
               </section>
             )}
             {data.truncated && <p className="sm mut">Showing the first 60 verses. Open a smaller passage to see the rest.</p>}
