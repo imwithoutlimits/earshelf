@@ -174,7 +174,7 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       const num = (r: string) => Number(r.split('.').pop());
       const sorted = rows.sort((a, b) => num(a.ref) - num(b.ref));
       const strongs = [...new Set(sorted.flatMap((r) =>
-        (r.words as Array<[string, string, string, string]>).map((word) => word[3]).filter((s) => /^[HG]\\d{1,4}$/.test(s)),
+        (r.words as Array<[string, string, string, string]>).map((word) => word[3]).filter((s) => /^[HG]\d{1,4}$/.test(s)),
       ))];
       const lexicon = strongs.length
         ? await rest<Array<{ strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }>>(
