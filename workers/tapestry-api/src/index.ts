@@ -134,6 +134,7 @@ export default {
       "/v1/tapestry/narrate",
       // Scripture study handlers live in the Coolify API service, not this Worker.
       "/v1/tapestry/original",
+      "/v1/tapestry/word-occurrences",
       "/v1/tapestry/cross-refs",
     ]);
     if (oracleRoutes.has(url.pathname) || url.pathname.startsWith("/v1/research/") || url.pathname.startsWith("/v1/ai/")) {
