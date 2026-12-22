@@ -45,6 +45,7 @@ export const config = {
   // Operators can add preview/custom domains through ALLOWED_ORIGINS without losing these defaults.
   allowedOrigins: [...new Set([
     'https://earshelf.pages.dev',
+    'https://eartapadmin.pages.dev',
     'https://tapestry-29h.pages.dev',
     'https://earshelf.lehemnetwork.org',
     'https://tapestry.lehemnetwork.org',

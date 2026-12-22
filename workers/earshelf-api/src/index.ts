@@ -15,6 +15,7 @@ export interface Env extends AuthEnv {
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
     "https://earshelf.pages.dev",
+    "https://eartapadmin.pages.dev",
     "https://earshelf.lehemnetwork.org",
     "http://localhost:5173",
     "http://localhost:4173",
