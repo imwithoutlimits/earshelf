@@ -129,7 +129,7 @@ function CompareSheet({ items, onClose }: { items: Array<{ info: TranslationInfo
 }
 /** Pro: the Hebrew (Old Testament) or Greek (New Testament) words behind the passage, with a pronunciation, a short English meaning and the Strong's number. */
 function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onClose: () => void }) {
-  const [data, setData] = useState<{ credit: string; truncated: boolean; verses: Array<{ n: number; lang: 'he' | 'gr'; words: Array<[string, string, string, string]> }>; lexicon: Record<string, { strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }> } | null>(null);
+  const [data, setData] = useState<{ credit: string; lexiconCredit: string; truncated: boolean; verses: Array<{ n: number; lang: 'he' | 'gr'; words: Array<[string, string, string, string]> }>; lexicon: Record<string, { strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }> } | null>(null);
   const [err, setErr] = useState('');
   const [selectedStrong, setSelectedStrong] = useState<string | null>(null);
   useEffect(() => {
@@ -182,7 +182,7 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
               </section>
             )}
             {data.truncated && <p className="sm mut">Showing the first 60 verses. Open a smaller passage to see the rest.</p>}
-            <p className="sm mut">Tap a word to open its Strong's lexicon entry. Short meanings are word-by-word helps, not full definitions. {data.credit}</p>
+            <p className="sm mut">Tap a word to open its Strong's lexicon entry. Short meanings are word-by-word helps, not full definitions. {data.lexiconCredit} {data.credit}</p>
           </>
         )}
     </Sheet>

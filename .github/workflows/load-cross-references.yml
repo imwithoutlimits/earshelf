@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       min_votes:
-        description: 'Keep pairs with at least this many votes. 1 imports the full dataset; higher values keep only the strongest links.'
+        description: 'Keep pairs with at least this many votes. The D1 schema requires at least 5.'
         default: '5'
       dry_run:
         description: 'Only check the file, write nothing'

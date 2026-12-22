@@ -1,4 +1,4 @@
-import { DRAMATIZED_NOTE, pickCast, segmentVerses, STEP_CREDIT, verseKeys, CROSSREF_CREDIT, chosenRefs, classifyQuery, formatReference, parseRefKey, rankRelated, refKey, versesIn, DEFAULT_TRANSLATION, TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';
+import { DRAMATIZED_NOTE, pickCast, segmentVerses, STEP_CREDIT, LEXICON_CREDIT, verseKeys, CROSSREF_CREDIT, chosenRefs, classifyQuery, formatReference, parseRefKey, rankRelated, refKey, versesIn, DEFAULT_TRANSLATION, TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';
 import { DEFAULT_TARGET_DAYS, LISTEN_MIN_SECONDS, XP, isDay, isXpKind, addDays, localDay, validTimeZone, xpAward, DAILY_XP_CAP, BADGES, type Session } from '../../../../packages/activity/src/index.ts';
 import type { Feature, Plan } from '../../../../packages/billing/src/plans.ts';
 import { config } from '../config.ts';
@@ -182,7 +182,7 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
           ).catch(() => [])
         : [];
       return {
-        ref: key, credit: STEP_CREDIT, truncated: sorted.length > 60,
+        ref: key, credit: STEP_CREDIT, lexiconCredit: LEXICON_CREDIT, truncated: sorted.length > 60,
         verses: sorted.slice(0, 60).map((r) => ({ n: num(r.ref), lang: r.lang, words: r.words })),
         lexicon: Object.fromEntries(lexicon.map((entry) => [entry.strongs, entry])),
       };

@@ -3,7 +3,7 @@
  * Lexicon source: unfoldingWord Strong's Hebrew/Greek dictionaries (CC BY-SA 4.0)
  * + STEPBible TBESG/TBESH glosses (CC BY 4.0).
  * Joined in UI via OrigWord[3] (e.g. "H7225", "G25") — original.ts is untouched.
- * Lexicon files are downloaded at load time (scripts/load-lexicons.mjs), not copied into this repo.
+ * Lexicon files are downloaded at load time (scripts/load-lexicon.mjs), not copied into this repo.
  */
 import type { OrigVerse, OrigWord, OrigLang } from './original.ts';
 import type { CrossRef } from './crossrefs.ts';
@@ -51,9 +51,9 @@ export interface WordStudyDeps {
   fetchOriginal: (ref: string) => Promise<OrigVerse | null>;
   /** Fetch one LexiconEntry by Strong's "H7225" / "G25" from D1 lexicon_entries. */
   fetchLexicon: (strongs: string) => Promise<LexiconEntry | null>;
-  /** Fetch one translation verse text by ref + translation_id from D1 translation_verses. */
+  /** Fetch one translation verse text by ref + translation_id from the existing D1 bible_verses table. */
   fetchTranslation: (ref: string, translationId: string) => Promise<string | null>;
-  /** Fetch cross-refs for this ref from D1 cross_refs. Optional — returns [] if not provided. */
+  /** Fetch cross-refs for this ref from D1 cross_references. Optional — returns [] if not provided. */
   fetchCrossRefs?: (ref: string) => Promise<CrossRef[]>;
 }
 

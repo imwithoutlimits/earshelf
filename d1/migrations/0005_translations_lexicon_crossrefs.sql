@@ -1,11 +1,3 @@
-CREATE TABLE IF NOT EXISTS translation_verses (
-  ref TEXT NOT NULL,
-  translation_id TEXT NOT NULL,
-  text TEXT NOT NULL,
-  PRIMARY KEY (translation_id, ref)
-);
-CREATE INDEX IF NOT EXISTS idx_translation_verses_ref ON translation_verses(ref);
-
 CREATE TABLE IF NOT EXISTS lexicon_entries (
   strongs TEXT PRIMARY KEY,
   lang TEXT NOT NULL CHECK (lang IN ('he','gr')),

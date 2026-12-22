@@ -93,7 +93,7 @@ These are for the optional extra voices (TTS_POOL_*). Nothing here is bundled: y
 
 ## Bible Translations (Tapestry)
 
-All translation texts are downloaded at load time from eBible.org and are not copied into this repository. Loader: `scripts/load-translations.mjs`. Parser/guard: `packages/scripture/src/vpl.ts` (`parseVpl`, `looksComplete`).
+All translation texts are downloaded at load time from eBible.org and are not copied into this repository. Loader: `scripts/load-tapestry-content.mjs` (manual workflow: `Load Tapestry content`). Parser/guard: `packages/scripture/src/vpl.ts` (`parseVpl`, `looksComplete`).
 
 ### World English Bible (WEB) — `engwebp`
 - Status: Public Domain.
@@ -161,7 +161,7 @@ All translation texts are downloaded at load time from eBible.org and are not co
 - Source: unfoldingWord Strong's Hebrew/Greek dictionaries + STEPBible TBESG/TBESH glosses.
 - Licence: unfoldingWord — CC BY-SA 4.0. STEPBible — CC BY 4.0.
 - Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.
-- Loader: `scripts/load-lexicons.mjs`. Files are downloaded at load time and are not copied into this repo.
+- Loader: `scripts/load-lexicon.mjs` (manual workflow: `Load Lexicons`). Files are downloaded at load time and are not copied into this repo.
 - Joined in UI via Strong's number from `original.ts` (`OrigWord[3]`, e.g. `H7225`, `G25`).
 - Sources:
     - https://github.com/unfoldingWord/en_strongs
@@ -171,5 +171,5 @@ All translation texts are downloaded at load time from eBible.org and are not co
 
 - Source: OpenBible cross-reference votes (https://www.openbible.info/labs/cross-references/).
 - Rule: Only references with votes >= 5 are shown. Implemented in `getWordStudy` in `packages/scripture/src/lexicon.ts` (`filter(c => c.votes >= 5)`).
-- Loader/table: `cross_refs (from_ref, to_ref, votes)`. See `packages/scripture/src/crossrefs.ts` if present for the import parser.
+- Loader/table: `cross_references (from_ref, to_ref, votes)`. See `packages/scripture/src/crossrefs.ts` if present for the import parser.
 - Attribution: Cross-reference data from OpenBible.info, used under its stated terms. Votes are OpenBible community votes, not editorial endorsement.
