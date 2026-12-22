@@ -1,8 +1,8 @@
 // Loads Strong's lexicon entries into Tapestry D1.
 // Run from GitHub Actions: "Load Lexicons". Dry-run first; no writes unless DRY_RUN is false.
 // Mirrors scripts/load-original-languages.mjs: same bridge, batch 100, MAX_NEW_ROWS, resume-from-missing.
-// Sources are downloaded directly from unfoldingWord and are not copied into this repo.
-import { LEXICON_CREDIT, LEXICON_HE_URL, LEXICON_GR_URL, parseLexiconTsv, looksRightLexicon, approxBytesLexicon } from '../packages/scripture/src/lexicon.ts';
+// Sources are downloaded directly from OpenScriptures and are not copied into this repo.
+import { LEXICON_CREDIT, LEXICON_HE_URL, LEXICON_GR_URL, parseLexiconJson, looksRightLexicon, approxBytesLexicon } from '../packages/scripture/src/lexicon.ts';
 
 const base = (process.env.TAPESTRY_DATA_WORKER_URL || 'https://tapestry-api.buildingsaasapps.workers.dev').replace(/\/$/, '');
 const token = process.env.CLOUDFLARE_INTERNAL_TOKEN || '';
@@ -58,7 +58,7 @@ for (const lang of wanted) {
   const res = await fetch(SOURCES[lang], { headers: { 'User-Agent': 'EarShelf-Tapestry-Scripture-Loader' } });
   if (!res.ok) { console.error(`${label}: download failed HTTP ${res.status}`); failedAny = true; continue; }
   const source = await res.text();
-  const entries = parseLexiconTsv(source, lang);
+  const entries = parseLexiconJson(source, lang);
   console.log(`${label}: ${entries.length.toLocaleString()} entries; ~${(approxBytesLexicon(entries)/1048576).toFixed(2)} MB`);
   if (entries.length) console.log('  Sample:', JSON.stringify(entries[0]));
   if (!looksRightLexicon(entries, lang)) { console.error(`${label}: completeness guard failed. Nothing imported.`); failedAny = true; continue; }
