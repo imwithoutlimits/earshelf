@@ -9,9 +9,8 @@ import type { OrigVerse, OrigWord, OrigLang } from './original.ts';
 import type { CrossRef } from './crossrefs.ts';
 
 export const LEXICON_CREDIT = 'Strong\u2019s lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.';
-export const LEXICON_HE_URL = 'https://raw.githubusercontent.com/unfoldingWord/en_strongs/master/strongs-hebrew.tsv';
-export const LEXICON_GR_URL = 'https://raw.githubusercontent.com/unfoldingWord/en_strongs/master/strongs-greek.tsv';
-
+export const LEXICON_HE_URL = 'https://raw.githubusercontent.com/openscriptures/strongs/master/hebrew/strongs-hebrew-dictionary.js';
+export const LEXICON_GR_URL = 'https://raw.githubusercontent.com/openscriptures/strongs/master/greek/strongs-greek-dictionary.js';
 export interface LexiconEntry { strongs: string; lang: OrigLang; gloss: string; definition: string; }
 
 /**
