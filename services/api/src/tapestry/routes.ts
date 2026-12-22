@@ -192,13 +192,24 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
     'GET /v1/tapestry/word-occurrences': { auth: true, run: async (c) => {
       requireFeature(await c.plan(), 'interlinear');
       const strongs = String(c.query.get('strongs') ?? '').toUpperCase();
-      if (!/^[HG]\\d{1,4}$/.test(strongs)) throw bad('Choose a valid Strong\'s number.');
+      if (!/^[HG]\d{1,4}$/.test(strongs)) throw bad('Choose a valid Strong\'s number.');
       limit(`t-word-occurrences:${c.user.id}`, 120, 3600_000);
-      const rows = await rest<Array<{ book: number; chapter: number; verse: number }>>(
-        `original_languages?strongs=eq.${encodeURIComponent(strongs)}&select=book,chapter,verse&order=book.asc,chapter.asc,verse.asc&limit=100`,
+      // original_verses is the canonical imported STEPBible dataset. Search its
+      // compact JSON text and verify the Strong's token exactly to avoid prefix matches.
+      const rows = await rest<Array<{ ref: string; words: string }>>(
+        `original_verses?words=like.*${encodeURIComponent(strongs)}*&select=ref,words&limit=500`,
       );
-      const unique = [...new Map(rows.map((r) => [`${r.book}.${r.chapter}.${r.verse}`, r])).values()];
-      return { strongs, items: unique.map((r) => ({ book: r.book, chapter: r.chapter, verse: r.verse, ref: `${BOOKS.find((b) => b.n === r.book)?.code ?? r.book}.${r.chapter}.${r.verse}`, label: `${BOOKS.find((b) => b.n === r.book)?.name ?? r.book} ${r.chapter}:${r.verse}` })), truncated: unique.length === 100 };
+      const matching = rows.filter((row) => {
+        try { return (JSON.parse(row.words) as Array<[string, string, string, string]>).some((word) => word[3] === strongs); }
+        catch { return false; }
+      });
+      const unique = [...new Set(matching.map((row) => row.ref))].sort().slice(0, 100);
+      const items = unique.flatMap((ref) => {
+        const match = /^([A-Z0-9]{3})\\.(\\d+)\\.(\\d+)$/.exec(ref);
+        const book = match ? BOOKS.find((b) => b.code === match[1]) : undefined;
+        return match ? [{ ref, label: `${book?.name ?? match[1]} ${match[2]}:${match[3]}` }] : [];
+      });
+      return { strongs, items, truncated: matching.length > 100 || rows.length === 500 };
     } },
 
     'POST /v1/tapestry/well-draft': { auth: true, run: async (c) => {
