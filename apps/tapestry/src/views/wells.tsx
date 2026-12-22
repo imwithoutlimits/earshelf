@@ -30,7 +30,7 @@ export function Wells() {
   
   const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
-  const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], []);
+  const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], [] as string[]);
   const [armed, setArmed] = useState<string | null>(null); const press = useRef<number | undefined>(undefined); const held = useRef(false);
   const endPress = () => window.clearTimeout(press.current);
   const removeWell = async (id: string, name: string) => {
