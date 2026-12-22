@@ -32,6 +32,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
   const db = drizzle(env.AUTH_DB, { schema });
   const adminOnly = options.adminOnly === true;
   const superEmails = new Set((env.ADMIN_SUPER_EMAILS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const allowedDuringProvisioning = new Set<string>();
   const isAdminEmail = async (email: string): Promise<boolean> => {
     const normalized = email.trim().toLowerCase();
     if (!normalized) return false;
@@ -67,6 +68,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
                 console.warn("[admin-auth] rejected new identity outside admin allowlist");
                 return false;
               }
+              allowedDuringProvisioning.add(newUser.id);
               return true;
             },
           },
@@ -74,6 +76,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
         session: {
           create: {
             before: async (newSession) => {
+              if (allowedDuringProvisioning.has(newSession.userId)) return true;
               try {
                 const account = await env.AUTH_DB.prepare(
                   'SELECT email, emailVerified FROM "user" WHERE id = ? LIMIT 1'
