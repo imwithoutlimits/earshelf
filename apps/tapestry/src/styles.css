@@ -138,3 +138,7 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .tapestry-highlight-palette{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 2px 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surf)}
 .tapestry-highlight-swatch{width:30px;height:30px;flex:0 0 30px;border:2px solid color-mix(in srgb,var(--ink) 18%,transparent);border-radius:50%;box-shadow:0 1px 2px #0002}
 .tapestry-highlight-swatch:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+
+/* Keep the first verse action fully reachable at the left edge on touch screens. */
+.tapestry-selection-tools .action-icon-row{justify-content:flex-start;padding-left:4px;padding-right:4px;scroll-padding-inline:4px}
+.tapestry-selection-tools .action-icon{flex:0 0 64px}
