@@ -1,7 +1,6 @@
 import { sharedTransitionName } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { Highlighter } from 'lucide-react';
 import { alignVerses, GENERIC_PROMPTS, hideWords, loopPlan, nextReview, parseRefKey, scheduleRecall, STARTER_WELLS, type Token, type TranslationInfo } from '@wells/scripture';
 import { speakAloud, stopSpeaking, wait } from '../speech';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -103,7 +102,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
                 if (selectedMarked === selectedKeys.length) await db.bookmarks.where('ref').anyOf(selectedKeys).delete();
                 else { const existing = new Set((await db.bookmarks.where('ref').anyOf(selectedKeys).toArray()).map((item) => item.ref)); for (const key of selectedKeys) if (!existing.has(key)) { await db.bookmarks.add({ id: uid(), ref: key, createdAt: Date.now() }); await award('save_passage', key); } }
               } },
-              { key: 'highlight', label: 'Highlight selected verses', caption: 'Highlight', icon: <Highlighter size={22} aria-hidden />, pressed: highlightPicker, active: highlightPicker, onClick: () => setHighlightPicker((open) => !open) },
+              { key: 'highlight', label: 'Highlight selected verses', caption: 'Highlight', icon: <Icon n="highlighter" s={22} />, pressed: highlightPicker, active: highlightPicker, onClick: () => setHighlightPicker((open) => !open) },
               { key: 'add', label: 'Add selected verses to a well', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => nav.save(selectedKeys) },
               { key: 'memorize', label: 'Memorize selected verses', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: selectionKey }) },
               { key: 'context', label: 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, onClick: async () => setCtx(await loadChapter(selectionKey)) },
