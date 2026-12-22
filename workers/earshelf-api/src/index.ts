@@ -81,6 +81,30 @@ export default {
       if (bridge) return bridge;
     }
 
+    // Isolated admin auth namespace. Unlike product auth, this instance checks the
+    // shared admin allowlist before creating identities and before issuing sessions.
+    if (url.pathname.startsWith("/api/admin-auth")) {
+      if (!env.AUTH_DB || !env.EARSHELF_DB || !env.BETTER_AUTH_SECRET || !(env.BETTER_AUTH_URL || env.VITE_AUTH_URL)) {
+        return Response.json(
+          { error: "misconfigured", message: "Admin authentication requires AUTH_DB, EARSHELF_DB, BETTER_AUTH_SECRET, and BETTER_AUTH_URL." },
+          { status: 500, headers: cors }
+        );
+      }
+      try {
+        const auth = createAuth(env, { adminOnly: true });
+        const response = await auth.handler(request);
+        const headers = new Headers(response.headers);
+        for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
+        return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      } catch (error) {
+        console.error("[earshelf-admin-auth] request failed:", error);
+        return Response.json(
+          { error: "admin_auth_unavailable", message: "Admin authentication could not complete. Check the Worker logs." },
+          { status: 500, headers: cors }
+        );
+      }
+    }
+
     if (url.pathname.startsWith("/api/auth")) {
       if (!env.AUTH_DB || !env.BETTER_AUTH_SECRET || !(env.BETTER_AUTH_URL || env.VITE_AUTH_URL)) {
         return Response.json(
