@@ -32,7 +32,7 @@ test('getWordStudy returns null on bad index', async () => {
   assert.equal(study, null);
 });
 
-test('getWordStudy cross-refs use from/to from crossreference.ts', async () => {
+test('getWordStudy cross-refs use from/to from crossrefs.ts', async () => {
   const study = await getWordStudy({
     fetchOriginal: async () => ({ ref: 'GEN.1.1', lang: 'he', words: [['בְּרֵאשִׁית', 'bereshit', 'in beginning', 'H7225']] }),
     fetchLexicon: async () => null,
