@@ -8,7 +8,7 @@ import { queueBuild, queueClear, queueMove, queueRemove, queueRestore, queueRetr
 import { ConfirmSheet } from './WellSheets';
 import { DocCover } from './DocCover';
 import { Sheet } from './Sheet';
-import { Select } from '@wells/ui';
+import { Select, startReorder } from '@wells/ui';
 
 const MODES: Array<{ id: SmartMode; label: string; hint: string }> = [
   { id: 'mix', label: 'Pick for me', hint: 'Unfinished first, then new' },
@@ -21,10 +21,10 @@ const LONG_PRESS_MS = 450;
 const PRESS_SLOP_PX = 10;
 
 function QueueRow({
-  it, index, total, doc, playing, left, armed, onArm, onPlay, onRemove, onRetry, onMove,
+  it, index, doc, playing, left, armed, onArm, onPlay, onRemove, onRetry, onMove,
 }: {
   it: { id: string; docId: string; status: string; note?: string | null };
-  index: number; total: number;
+  index: number;
   doc: { id: string; title: string; author?: string | null } | undefined;
   playing: boolean; left: string;
   /** True after a long press: a tiny X shows at the top left of this row. */
@@ -33,8 +33,7 @@ function QueueRow({
   onMove: (delta: number) => void;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const ptr = useRef<{ x: number; y: number; reorder: boolean } | null>(null);
+  const ptr = useRef<{ x: number; y: number } | null>(null);
   const timer = useRef<number | null>(null);
   const longFired = useRef(false);
 
@@ -42,14 +41,9 @@ function QueueRow({
   useEffect(() => stopTimer, []);
 
   const onPointerDown = (e: ReactPointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-queue-x]')) return;
-    const handle = (e.target as HTMLElement).closest('[data-queue-handle]');
-    ptr.current = { x: e.clientX, y: e.clientY, reorder: !!handle };
+    if ((e.target as HTMLElement).closest('[data-queue-x], [data-queue-handle]')) return;
+    ptr.current = { x: e.clientX, y: e.clientY };
     longFired.current = false;
-    if (handle) {
-      try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* */ }
-      return;
-    }
     stopTimer();
     timer.current = window.setTimeout(() => {
       timer.current = null;
@@ -61,27 +55,12 @@ function QueueRow({
   const onPointerMove = (e: ReactPointerEvent) => {
     const p = ptr.current;
     if (!p) return;
-    const ady = e.clientY - p.y;
-    if (!p.reorder) {
-      // Scrolling the list or moving the finger away cancels the long press.
-      if (Math.abs(e.clientX - p.x) > PRESS_SLOP_PX || Math.abs(ady) > PRESS_SLOP_PX) { stopTimer(); ptr.current = null; }
-      return;
-    }
-    setDragging(true);
-    const rowH = rowRef.current?.offsetHeight ?? 64;
-    const steps = Math.round(ady / rowH);
-    if (steps !== 0) {
-      const target = Math.max(0, Math.min(total - 1, index + steps));
-      if (target !== index) {
-        onMove(target - index);
-        p.y = e.clientY;
-      }
-    }
+    // Scrolling the list or moving the finger away cancels the long press.
+    if (Math.abs(e.clientX - p.x) > PRESS_SLOP_PX || Math.abs(e.clientY - p.y) > PRESS_SLOP_PX) { stopTimer(); ptr.current = null; }
   };
   const onPointerEnd = () => {
     stopTimer();
     ptr.current = null;
-    setDragging(false);
   };
   const onMainClick = () => {
     // The finger lifting after a long press must not also start playback.
@@ -98,7 +77,7 @@ function QueueRow({
   return (
     <li
       ref={rowRef}
-      className={`queue-row${playing ? ' playing' : ''}${it.status === 'unavailable' ? ' off' : ''}${dragging ? ' is-dragging' : ''}`}
+      className={`queue-row${playing ? ' playing' : ''}${it.status === 'unavailable' ? ' off' : ''}`}
       data-no-sheet-drag
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -119,7 +98,14 @@ function QueueRow({
           <X size={11} strokeWidth={3} />
         </button>
       )}
-      <button type="button" className="queue-handle" data-queue-handle aria-label={`Reorder ${doc?.title ?? 'item'}`}>
+      <button
+        type="button"
+        className="queue-handle"
+        data-queue-handle
+        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => startReorder(e, rowRef.current, (from, to) => onMove(to - from))}
+        aria-label={`Reorder ${doc?.title ?? 'item'}`}
+      >
         <GripVertical size={18} />
       </button>
       <button
@@ -196,7 +182,6 @@ export function QueueSheet({ onClose }: { onClose: () => void }) {
                   key={it.id}
                   it={it}
                   index={k}
-                  total={items.length}
                   doc={d}
                   playing={playing}
                   left={left}

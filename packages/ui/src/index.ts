@@ -1,4 +1,5 @@
 export { Sheet } from './Sheet.tsx';
+export { startReorder } from './dragReorder.ts';
 export { ActionIconRow, type ActionIcon } from './ActionIconRow.tsx';
 export { useBackLayer, openLayers } from './back.ts';
 export { ErrorBoundary } from './ErrorBoundary.tsx';
