@@ -16,7 +16,7 @@ import { useTranslation } from '../tr';
 import { dueRecall, formatReference, parseRefKey, type Ref } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { usePlan } from '../billing';
-import { sharedTransitionName } from '@wells/ui';
+import { sharedTransitionName, startReorder } from '@wells/ui';
 
 export const queueFor = async (w: WellView, from = 0) => {
   const out = []; for (let i = from; i < w.items.length; i++) { const p = await loadPassage(w.items[i].key); if (p) out.push({ key: p.key, title: p.title, text: p.text, wellId: w.id, wellName: w.name, index: i }); } return out;
@@ -55,8 +55,6 @@ export function Home() {
   const savedWells = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []);
   const [savedWellViews, setSavedWellViews] = useState<WellView[]>([]);
   const [savedWellOrder, setSavedWellOrder] = useState<string[]>([]);
-  const [draggingSavedWell, setDraggingSavedWell] = useState<string | null>(null);
-  const [dragOverSavedWell, setDragOverSavedWell] = useState<string | null>(null);
   const [revealedDeleteWell, setRevealedDeleteWell] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
@@ -66,38 +64,6 @@ export function Home() {
     const ai = savedWellOrder.indexOf(a.id), bi = savedWellOrder.indexOf(b.id);
     return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
   });
-  useEffect(() => {
-    if (!draggingSavedWell) return;
-    const move = (event: PointerEvent) => {
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-home-well]');
-      setDragOverSavedWell(target?.dataset.homeWell ?? null);
-    };
-    const finish = (event: PointerEvent) => {
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-home-well]');
-      const targetId = target?.dataset.homeWell;
-      if (targetId && targetId !== draggingSavedWell) {
-        const ids = orderedSavedWellViews.map((view) => view.id);
-        const from = ids.indexOf(draggingSavedWell), to = ids.indexOf(targetId);
-        if (from >= 0 && to >= 0) {
-          const [moved] = ids.splice(from, 1);
-          ids.splice(to, 0, moved);
-          setSavedWellOrder(ids);
-          void setSetting('playlistOrder', ids);
-        }
-      }
-      setDraggingSavedWell(null); setDragOverSavedWell(null);
-    };
-    const cancel = () => { setDraggingSavedWell(null); setDragOverSavedWell(null); };
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', finish, true);
-    window.addEventListener('pointercancel', cancel, true);
-    return () => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', finish, true);
-      window.removeEventListener('pointercancel', cancel, true);
-    };
-  }, [draggingSavedWell, orderedSavedWellViews.map((view) => view.id).join('|')]);
-
   useEffect(() => {
     let cancelled = false;
     void Promise.all(savedWells.map((saved) => wellView(saved.id))).then((views) => {
@@ -264,7 +230,7 @@ export function Home() {
           <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => nav.tab('wells')}>See all</button>
         </div>
         {orderedSavedWellViews.length === 0 && <p className="sm mut">Wells you save become your Scripture playlists. Find them in the Wells tab.</p>}
-        {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id} className="item" style={{ position: 'relative', alignItems: 'center', outline: dragOverSavedWell === saved.id ? '2px dashed var(--acc)' : draggingSavedWell === saved.id ? '2px dashed var(--acc)' : 'none', opacity: draggingSavedWell === saved.id ? 0.65 : 1 }}>
+        {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id} className="item" style={{ position: 'relative', alignItems: 'center' }}>
           <button type="button" className="row grow" style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1, textAlign: 'left' }}
             onPointerDown={() => { longPressTriggered.current = false; if (longPressTimer.current) clearTimeout(longPressTimer.current); longPressTimer.current = setTimeout(() => { longPressTriggered.current = true; setRevealedDeleteWell(saved.id); }, 550); }}
             onPointerUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
@@ -276,7 +242,13 @@ export function Home() {
             <span className="grow" style={{ minWidth: 0 }}><span className="t" style={{ display: 'block' }}>{saved.name}</span><span className="sm mut">{saved.items.length} passages · {saved.minutes} min</span></span>
             <Icon n="right" s={18} />
           </button>
-          <button type="button" className="icon-btn plain" aria-label={`Drag to reorder ${saved.name}`} title="Hold and drag to reorder" onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); setDraggingSavedWell(saved.id); setRevealedDeleteWell(null); }} style={{ touchAction: 'none', cursor: 'grab', flex: 'none', opacity: draggingSavedWell === saved.id ? 1 : 0.65 }}><Icon n="grip-vertical" s={20} /></button>
+          <button type="button" className="icon-btn plain" aria-label={`Drag to reorder ${saved.name}`} title="Hold and drag to reorder" onPointerDown={(event) => { setRevealedDeleteWell(null); startReorder(event, event.currentTarget.closest<HTMLElement>('[data-home-well]'), (from, to) => {
+            const ids = orderedSavedWellViews.map((view) => view.id);
+            const [moved] = ids.splice(from, 1);
+            ids.splice(to, 0, moved);
+            setSavedWellOrder(ids);
+            void setSetting('playlistOrder', ids);
+          }); }} style={{ touchAction: 'none', cursor: 'grab', flex: 'none', opacity: 0.65 }}><Icon n="grip-vertical" s={20} /></button>
           {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={(event) => { event.stopPropagation(); if (confirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void deleteWell(saved.id).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
         </div>)}
       </section>
