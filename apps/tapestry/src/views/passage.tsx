@@ -129,8 +129,13 @@ function CompareSheet({ items, onClose }: { items: Array<{ info: TranslationInfo
 }
 /** Pro: the Hebrew (Old Testament) or Greek (New Testament) words behind the passage, with a pronunciation, a short English meaning and the Strong's number. */
 function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onClose: () => void }) {
-  const [data, setData] = useState<{ credit: string; truncated: boolean; verses: Array<{ n: number; lang: 'he' | 'gr'; words: Array<[string, string, string, string]> }> } | null>(null); const [err, setErr] = useState('');
-  useEffect(() => { if (!locked) api.apiGet<NonNullable<typeof data>>(`/v1/tapestry/original?ref=${encodeURIComponent(k)}`).then(setData).catch((e) => setErr(e instanceof Error ? e.message : 'Could not load the original words.')); }, [k, locked]);
+  const [data, setData] = useState<{ credit: string; lexiconCredit: string; truncated: boolean; verses: Array<{ n: number; lang: 'he' | 'gr'; words: Array<[string, string, string, string]> }>; lexicon: Record<string, { strongs: string; lang: 'he' | 'gr'; gloss: string; definition: string }> } | null>(null);
+  const [err, setErr] = useState('');
+  const [selectedStrong, setSelectedStrong] = useState<string | null>(null);
+  useEffect(() => {
+    setData(null); setErr(''); setSelectedStrong(null);
+    if (!locked) api.apiGet<NonNullable<typeof data>>(`/v1/tapestry/original?ref=${encodeURIComponent(k)}`).then(setData).catch((e) => setErr(e instanceof Error ? e.message : 'Could not load the original words.'));
+  }, [k, locked]);
   return (
     <Sheet label="Original language" onClose={onClose}>
       <h2>Original language</h2>
@@ -148,17 +153,36 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
               <div key={v.n} className="orig-verse" dir={v.lang === 'he' ? 'rtl' : 'ltr'}>
                 <span className="orig-n" dir="ltr">{v.n}</span>
                 {v.words.map((w, i) => (
-                  <div key={i} className="orig-w">
+                  <button key={i} type="button" className="orig-w" dir="auto"
+                    aria-label={`Study ${w[0]}, ${w[2]}, Strong's ${w[3] || 'number unavailable'}`}
+                    aria-pressed={selectedStrong === w[3] && !!w[3]}
+                    disabled={!w[3]}
+                    onClick={() => setSelectedStrong(w[3] || null)}
+                    style={{ border: 0, background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'inherit', cursor: w[3] ? 'pointer' : 'default' }}>
                     <div className="orig-o" lang={v.lang === 'he' ? 'he' : 'el'}>{w[0]}</div>
                     <div className="orig-t" dir="ltr">{w[1]}</div>
                     <div className="orig-g" dir="ltr">{w[2]}</div>
                     <div className="orig-s" dir="ltr">{w[3]}</div>
-                  </div>
+                  </button>
                 ))}
               </div>
             ))}
+            {selectedStrong && (
+              <section className="sec" aria-live="polite" aria-label="Word study">
+                <div className="row between">
+                  <strong>{selectedStrong}</strong>
+                  <button type="button" className="link-btn" onClick={() => setSelectedStrong(null)}>Close</button>
+                </div>
+                {data.lexicon[selectedStrong] ? (
+                  <>
+                    <p className="b" style={{ marginTop: 8 }}>{data.lexicon[selectedStrong].gloss}</p>
+                    <p className="sm" style={{ marginTop: 6 }}>{data.lexicon[selectedStrong].definition || 'No extended definition is available for this entry.'}</p>
+                  </>
+                ) : <p className="sm mut" style={{ marginTop: 8 }}>The Strong's number is present, but its lexicon entry has not been imported yet.</p>}
+              </section>
+            )}
             {data.truncated && <p className="sm mut">Showing the first 60 verses. Open a smaller passage to see the rest.</p>}
-            <p className="sm mut">Short meanings are word-by-word helps, not full definitions. {data.credit}</p>
+            <p className="sm mut">Tap a word to open its Strong's lexicon entry. Short meanings are word-by-word helps, not full definitions. {data.lexiconCredit} {data.credit}</p>
           </>
         )}
     </Sheet>

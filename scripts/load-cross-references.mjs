@@ -7,7 +7,9 @@ import { CROSSREF_ZIP_URL, looksRight, parseCrossRefFile } from '../packages/scr
 const base = (process.env.TAPESTRY_DATA_WORKER_URL || 'https://tapestry-api.buildingsaasapps.workers.dev').replace(/\/$/, '');
 const token = process.env.CLOUDFLARE_INTERNAL_TOKEN || '';
 const dry = process.env.DRY_RUN === '1' || process.env.DRY_RUN === 'true';
-const minVotes = Math.max(0, Number(process.env.MIN_VOTES ?? 1) || 0);
+const requestedMinVotes = Number(process.env.MIN_VOTES ?? 5);
+if (!Number.isInteger(requestedMinVotes) || requestedMinVotes < 5) throw new Error('MIN_VOTES must be an integer of at least 5 to match the D1 table constraint.');
+const minVotes = requestedMinVotes;
 
 async function request(path, init = {}) {
   const response = await fetch(`${base}${path}`, {

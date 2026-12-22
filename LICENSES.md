@@ -91,3 +91,85 @@ These are for the optional extra voices (TTS_POOL_*). Nothing here is bundled: y
 | Chatterbox (Resemble AI) | MIT | Its maker has retired it (Nov 2026), so no updates. Not recommended for new work. |
 | Breeze TTS 2, F5-TTS weights, Fish Speech S2-Pro, XTTS v2, IndexTTS | Non-commercial or custom licenses | Not used: this app is a paid product, so non-commercial voices are not allowed. |
 
+## Bible Translations (Tapestry)
+
+All translation texts are downloaded at load time from eBible.org and are not copied into this repository. Loader: `scripts/load-tapestry-content.mjs` (manual workflow: `Load Tapestry content`). Parser/guard: `packages/scripture/src/vpl.ts` (`parseVpl`, `looksComplete`).
+
+### World English Bible (WEB) — `engwebp`
+- Status: Public Domain.
+- Notice: The World English Bible is in the public domain. "World English Bible" is a trademark of eBible.org: if the text is changed in any way, it must not be called the World English Bible.
+- Source: https://ebible.org/details.php?id=engwebp
+
+### Berean Standard Bible (BSB) — `engbsb`
+- Status: Public Domain.
+- Notice: The Holy Bible, Berean Standard Bible, BSB is produced in cooperation with Bible Hub, Discovery Bible, OpenBible.com, and the Berean Bible Translation Committee. This text of God's Word has been dedicated to the public domain. Apps that keep the verbatim text may use the Berean name; a changed text should not.
+- Source: https://ebible.org/details.php?id=engbsb
+
+### King James Version (KJV) — `eng-kjv2006`
+- Status: Public Domain (1769 text).
+- Notice: The King James Version (1769 text) is in the public domain. In the United Kingdom the Crown holds letters patent for printing it; that has no effect elsewhere. Text courtesy of the Crosswire Bible Society and eBible.org.
+- Source: https://ebible.org/details.php?id=eng-kjv2006
+
+### American Standard Version (ASV) — `eng-asv`
+- Status: Public Domain (1901).
+- Notice: The American Standard Version (1901) is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=eng-asv
+
+### Young's Literal Translation (YLT) — `engylt`
+- Status: Public Domain (1898).
+- Notice: Young's Literal Translation (1898) is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=engylt
+
+### Bible in Basic English (BBE) — `engBBE`
+- Status: Public Domain (1949).
+- Notice: The Bible in Basic English (1949) is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=engBBE
+
+### Darby Translation (Darby) — `engdarby`
+- Status: Public Domain (1890).
+- Notice: The Darby Translation (1890) is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=engdarby
+
+### Geneva Bible 1599 (Geneva) — `enggnv`
+- Status: Public Domain (1599).
+- Notice: The Geneva Bible (1599) is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=enggnv
+
+### World English Bible Updated (WEBU) — `engwebu`
+- Status: Public Domain.
+- Notice: The World English Bible Updated is in the public domain. Text courtesy of eBible.org.
+- Source: https://ebible.org/details.php?id=engwebu
+
+### Not included: Literal Standard Version (LSV) — `englsv`
+- Status: CC BY-SA 4.0 (NOT public domain) — intentionally excluded.
+- Reason: `packages/scripture/src/translations.ts` header states every translation is public domain, and `NARRATION_TRANSLATIONS` is public-domain-only. LSV would break both.
+- To add later: change the header in `translations.ts`, add the entry (uncommented), add it to `LICENSES.md` as CC BY-SA 4.0 with attribution to Covenant Press, and do NOT add it to `NARRATION_TRANSLATIONS` unless owner-approved for natural-voice narration.
+- Source: https://ebible.org/details.php?id=englsv
+
+---
+
+## Hebrew and Greek Word Data (Tapestry Pro)
+
+- Source: STEPBible-Data (TAHOT + TAGNT), by STEPBible.org / Tyndale House, Cambridge.
+- Licence: CC BY 4.0.
+- Credit (as used in code, `STEP_CREDIT` in `packages/scripture/src/original.ts`): Hebrew and Greek word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Reformatted from the original files: some columns were left out and separator marks removed; no wording was changed.
+- Loader: `scripts/load-original-languages.mjs`. Files are downloaded straight from STEPBible's own repository and are not copied into this repo.
+- Source: https://github.com/STEPBible/STEPBible-Data
+
+## Strong's Lexicon (Tapestry Pro word-study tap)
+
+- Source: unfoldingWord Strong's Hebrew/Greek dictionaries + STEPBible TBESG/TBESH glosses.
+- Licence: unfoldingWord — CC BY-SA 4.0. STEPBible — CC BY 4.0.
+- Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.
+- Loader: `scripts/load-lexicons.mjs` (manual workflow: `Load Lexicons`). Files are downloaded at load time and are not copied into this repo.
+- Joined in UI via Strong's number from `original.ts` (`OrigWord[3]`, e.g. `H7225`, `G25`).
+- Sources:
+    - https://github.com/unfoldingWord/en_strongs
+    - https://github.com/STEPBible/STEPBible-Data
+
+## Cross-References
+
+- Source: OpenBible cross-reference votes (https://www.openbible.info/labs/cross-references/).
+- Rule: Only references with votes >= 5 are shown. Implemented in `getWordStudy` in `packages/scripture/src/lexicon.ts` (`filter(c => c.votes >= 5)`).
+- Loader/table: `cross_references (from_ref, to_ref, votes)`. See `packages/scripture/src/crossrefs.ts` if present for the import parser.
+- Attribution: Cross-reference data from OpenBible.info, used under its stated terms. Votes are OpenBible community votes, not editorial endorsement.

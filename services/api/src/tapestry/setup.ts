@@ -6,7 +6,7 @@ async function download(id: string): Promise<string> {
   const res = await fetch(`https://ebible.org/Scriptures/${id}_vpl.zip`);
   if (!res.ok) throw new Error(`eBible returned ${res.status} for ${id}`);
   const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
-  const txt = Object.entries(files).filter(([n]) => /\\.txt$/i.test(n)).sort((a, b) => b[1].length - a[1].length)[0];
+  const txt = Object.entries(files).filter(([n]) => /\.txt$/i.test(n)).sort((a, b) => b[1].length - a[1].length)[0];
   if (!txt) throw new Error('The download did not contain a text file.');
   return strFromU8(txt[1]);
 }
