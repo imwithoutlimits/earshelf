@@ -243,3 +243,11 @@ body { font-size: var(--text-body); }
  .auth-screen--tapestry .auth-card-v2 { padding:20px 14px 16px; }
 }
 
+.sheet.full-sheet{height:100dvh;max-height:100dvh;overflow-y:auto;border-radius:0;}
+.tapestry-profile-card{align-items:center;text-align:center;gap:14px;padding-top:24px;padding-bottom:24px;}
+.tapestry-profile-card>.row{justify-content:center!important;width:100%;}
+.tapestry-profile-card>.row.between>.row{flex-direction:column;gap:14px;width:100%;}
+.tapestry-profile-card>.row.between>.row>div>.row{justify-content:center;}
+.tapestry-profile-card .tapestry-profile-avatar{width:96px;height:96px;font-size:30px;}
+.tapestry-profile-card .tapestry-profile-edit{align-self:center;}
+.tapestry-profile-card .tapestry-profile-form{width:100%;}
