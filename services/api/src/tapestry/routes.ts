@@ -196,13 +196,14 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       limit(`t-word-occurrences:${c.user.id}`, 120, 3600_000);
       // original_verses is the canonical imported STEPBible dataset. Search its
       // compact JSON text and verify the Strong's token exactly to avoid prefix matches.
-      const rows = await rest<Array<{ ref: string; words: string }>>(
-        `original_verses?words=like.*${encodeURIComponent(strongs)}*&select=ref,words&limit=500`,
+      const rows = await rest<Array<{ ref: string; words: Array<[string, string, string, string]> }>>(
+        `original_verses?words=like.*${encodeURIComponent(strongs)}*&select=ref,words&limit=5000`,
       );
-      const matching = rows.filter((row) => {
-        try { return (JSON.parse(row.words) as Array<[string, string, string, string]>).some((word) => word[3] === strongs); }
-        catch { return false; }
-      });
+      // The private D1 bridge decodes JSON columns before returning them. Treat
+      // words as the four-field tuple array; JSON.parse(array) always fails.
+      const matching = rows.filter((row) =>
+        Array.isArray(row.words) && row.words.some((word) => Array.isArray(word) && word[3] === strongs),
+      );
       const unique = [...new Set(matching.map((row) => row.ref))].sort().slice(0, 100);
       const items = unique.flatMap((ref) => {
         const match = /^([A-Z0-9]{3})\.(\d+)\.(\d+)$/.exec(ref);
