@@ -1,6 +1,7 @@
 /** Admin authentication through the shared Better Auth Worker (Bearer plugin). */
 const AUTH_BASE = (window.ADMIN_CONFIG && window.ADMIN_CONFIG.authUrl) || "https://earshelf-api.buildingsaasapps.workers.dev";
 const TOKEN_KEY = "better-auth-bearer-token";
+const AUTH_PATH = "/api/admin-auth";
 export class AuthError extends Error {}
 export async function accessToken() {
   try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
@@ -9,7 +10,7 @@ async function request(path, body) {
   const token = await accessToken();
   let res;
   try {
-    res = await fetch(`${AUTH_BASE}/api/auth/${path}`, {
+    res = await fetch(`${AUTH_BASE}${AUTH_PATH}/${path}`, {
       method: body ? "POST" : "GET", credentials: "include",
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
