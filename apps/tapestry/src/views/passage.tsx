@@ -116,20 +116,20 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
                 { label: 'Yellow', color: '#FDE68A' }, { label: 'Green', color: '#BBF7D0' },
                 { label: 'Blue', color: '#BFDBFE' }, { label: 'Pink', color: '#FBCFE8' },
                 { label: 'Purple', color: '#DDD6FE' }, { label: 'Orange', color: '#FED7AA' },
-              ].map((choice) => <button key={choice.label} type="button" className="tapestry-highlight-swatch" aria-label={`Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
-                await db.transaction('rw', db.highlights, async () => {
-                  for (const key of selectedKeys) {
-                    const existing = await db.highlights.where('ref').equals(key).first();
-                    if (existing) await db.highlights.update(existing.id, { color: choice.color, updatedAt: Date.now() });
-                    else await db.highlights.add({ id: uid(), ref: key, color: choice.color, createdAt: Date.now(), updatedAt: Date.now() });
-                  }
-                });
-                setHighlightPicker(false);
-              }} />)}
-              <button type="button" className="link-btn" onClick={async () => {
-                await db.highlights.where('ref').anyOf(selectedKeys).delete();
-                setHighlightPicker(false);
-              }}>Remove highlight</button>
+              ].map((choice) => {
+                const applied = selectedKeys.length > 0 && selectedKeys.every((key) => chapterHighlights.some((item) => item.ref === key && item.color === choice.color));
+                return <button key={choice.label} type="button" className="tapestry-highlight-swatch" aria-label={applied ? `Remove ${choice.label.toLowerCase()} highlight from selected verses` : `Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={applied ? `Remove ${choice.label} highlight` : choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
+                  if (applied) await db.highlights.where('ref').anyOf(selectedKeys).delete();
+                  else await db.transaction('rw', db.highlights, async () => {
+                    for (const key of selectedKeys) {
+                      const existing = await db.highlights.where('ref').equals(key).first();
+                      if (existing) await db.highlights.update(existing.id, { color: choice.color, updatedAt: Date.now() });
+                      else await db.highlights.add({ id: uid(), ref: key, color: choice.color, createdAt: Date.now(), updatedAt: Date.now() });
+                    }
+                  });
+                  setHighlightPicker(false);
+                }}>{applied && <span className="tapestry-highlight-cancel" aria-hidden="true">×</span>}</button>;
+              })}
             </div>}
           </div>}
         </div>;
