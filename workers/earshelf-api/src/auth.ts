@@ -9,6 +9,46 @@ import { bearer, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
 import { schema } from "./schema";
 
+/**
+ * Keep Better Auth's admin-only diagnostic logs useful without dumping request
+ * objects, SQL parameters, cookies, OAuth state, or provider tokens.
+ */
+function safeErrorDetails(error: unknown, depth = 0): Record<string, unknown> | undefined {
+  if (depth > 3 || error == null) return undefined;
+
+  if (error instanceof Error) {
+    const value = error as Error & { code?: unknown };
+    const cause = safeErrorDetails(error.cause, depth + 1);
+    return {
+      name: error.name,
+      message: error.message.slice(0, 500),
+      ...(typeof value.code === "string" || typeof value.code === "number" ? { code: value.code } : {}),
+      ...(cause ? { cause } : {}),
+    };
+  }
+
+  if (typeof error === "string") return { message: error.slice(0, 500) };
+  if (typeof error !== "object") return undefined;
+
+  const value = error as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
+  const details: Record<string, unknown> = {};
+  if (typeof value.name === "string") details.name = value.name.slice(0, 100);
+  if (typeof value.message === "string") details.message = value.message.slice(0, 500);
+  if (typeof value.code === "string" || typeof value.code === "number") details.code = value.code;
+  const cause = safeErrorDetails(value.cause, depth + 1);
+  if (cause) details.cause = cause;
+  return Object.keys(details).length ? details : undefined;
+}
+
+function logAdminAuthError(level: string, message: string, ...args: unknown[]): void {
+  const errors = args.map((arg) => safeErrorDetails(arg)).filter((item) => item !== undefined);
+  console.error("[admin-auth][better-auth]", {
+    level,
+    message: message.slice(0, 500),
+    errors,
+  });
+}
+
 export type AuthEnv = {
   AUTH_DB: D1Database;
   BETTER_AUTH_SECRET: string;
@@ -57,6 +97,14 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
     secret: env.BETTER_AUTH_SECRET,
     baseURL: authBaseUrl,
     ...(adminOnly ? { basePath: "/api/admin-auth" } : {}),
+    ...(adminOnly ? {
+      // Keep detailed Better Auth errors confined to the admin namespace. The
+      // normal EarShelf /api/auth instance retains its existing logger behavior.
+      logger: {
+        level: "error" as const,
+        log: logAdminAuthError,
+      },
+    } : {}),
     ...(adminOnly ? {
       // This namespace is isolated from normal product sign-in. New identities and
       // sessions are admitted only when the verified email is already on the admin allowlist.
