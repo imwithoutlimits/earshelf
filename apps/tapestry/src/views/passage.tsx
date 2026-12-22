@@ -1,6 +1,7 @@
 import { sharedTransitionName } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
+import { Highlighter } from 'lucide-react';
 import { alignVerses, GENERIC_PROMPTS, hideWords, loopPlan, nextReview, parseRefKey, scheduleRecall, STARTER_WELLS, type Token, type TranslationInfo } from '@wells/scripture';
 import { speakAloud, stopSpeaking, wait } from '../speech';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -19,14 +20,19 @@ import { MemoryGames } from './memoryGames';
 import { useNav } from '../nav';
 
 export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; wellId?: string; reflectOnOpen?: boolean }) {
-  const plan = usePlan(); const [cmpLocked, setCmpLocked] = useState(false); const [related, setRelated] = useState(false); const [orig, setOrig] = useState(false); const [studyKey, setStudyKey] = useState(k); const [selectedVerse, setSelectedVerse] = useState<number | null>(null);
+  const plan = usePlan(); const [cmpLocked, setCmpLocked] = useState(false); const [related, setRelated] = useState(false); const [orig, setOrig] = useState(false); const [studyKey, setStudyKey] = useState(k); const [selectedVerses, setSelectedVerses] = useState<number[]>([]); const [highlightPicker, setHighlightPicker] = useState(false);
   const tr = useTranslation(); const [cmp, setCmp] = useState<Array<{ info: TranslationInfo; p: Passage | null }> | null>(null);
   const nav = useNav(); const [p, setP] = useState<Passage | null | undefined>(undefined); const [ctx, setCtx] = useState<Passage | null>(null); const [prompts, setPrompts] = useState<{ label: string; list: string[] } | null>(null); const [note, setNote] = useState(''); const noteRef = useRef<HTMLTextAreaElement>(null); const [writingReflection, setWritingReflection] = useState(false);
-  const marked = useLiveQuery(() => db.bookmarks.where('ref').equals(k).count(), [k], 0); const verseMarked = useLiveQuery(() => selectedVerse === null ? Promise.resolve(0) : db.bookmarks.where('ref').equals(`${ref?.book.code}.${ref?.chapter}.${selectedVerse}`).count(), [k, selectedVerse], 0); const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
   const [cloudEntries, setCloudEntries] = useState<Array<{ id: string; note: string; verse_text: string; verse_start: number; verse_end: number }>>([]);
   const [cloudReady, setCloudReady] = useState(false); const [cloudBusy, setCloudBusy] = useState(false);
   const ref = parseRefKey(k);
-  useEffect(() => { void loadPassage(k).then(setP); setSelectedVerse(null); setStudyKey(k); }, [k]);
+  const selectedKeys = ref ? selectedVerses.map((n) => `${ref.book.code}.${ref.chapter}.${n}`) : [];
+  const selectionKey = ref && selectedVerses.length ? `${ref.book.code}.${ref.chapter}.${Math.min(...selectedVerses)}${Math.max(...selectedVerses) !== Math.min(...selectedVerses) ? `-${Math.max(...selectedVerses)}` : ''}` : k;
+  const marked = useLiveQuery(() => db.bookmarks.where('ref').equals(k).count(), [k], 0);
+  const selectedMarked = useLiveQuery(() => selectedKeys.length ? db.bookmarks.where('ref').anyOf(selectedKeys).count() : Promise.resolve(0), [k, selectedVerses.join(',')], 0);
+  const chapterHighlights = useLiveQuery(() => p && ref ? db.highlights.where('ref').anyOf(p.verses.map((v) => `${ref.book.code}.${ref.chapter}.${v.n}`)).toArray() : Promise.resolve([]), [k, p], []);
+  const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
+  useEffect(() => { void loadPassage(k).then(setP); setSelectedVerses([]); setHighlightPicker(false); setStudyKey(k); }, [k]);
   useEffect(() => {
     let live = true;
     setCloudReady(false); setCloudEntries([]);
@@ -69,7 +75,66 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
       <h1 className="h1" style={{ fontSize: 34, marginTop: 4, viewTransitionName: sharedTransitionName('passage-title', k) }}>{p?.title ?? (ref ? `${ref.book.name} ${ref.chapter}` : k)}</h1><p className="sm mut" style={{ marginTop: 4 }}>{tr.name}</p>
       {p === undefined && <p className="mut" style={{ marginTop: 16 }}>Loading…</p>}
       {p === null && <p className="mut" style={{ marginTop: 16 }} role="status">This passage is not available in this translation on this device yet. Connect to the internet once and it will be saved for offline use. If it never appears, the owner has not loaded this translation.</p>}
-      {p && <div className="read" style={{ marginTop: 16 }}>{p.verses.map((v) => { const verseKey = `${ref?.book.code}.${ref?.chapter}.${v.n}`; const active = selectedVerse === v.n; return <div key={v.n} className="tapestry-verse-unit"><button type="button" className="tapestry-verse-text" aria-label={`Select verse ${v.n}`} aria-expanded={active} onClick={() => setSelectedVerse(active ? null : v.n)}>{p.verses.length > 1 && <sup>{v.n}</sup>}{v.text}</button>{active && <ActionIconRow label={`Verse ${v.n} actions`} actions={[{ key: 'bookmark', label: verseMarked ? 'Remove bookmark' : 'Bookmark', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={!!verseMarked} />, pressed: !!verseMarked, active: !!verseMarked, onClick: async () => { if (verseMarked) await db.bookmarks.where('ref').equals(verseKey).delete(); else { await db.bookmarks.add({ id: uid(), ref: verseKey, createdAt: Date.now() }); await award('save_passage', verseKey); } } },{ key: 'add', label: 'Add to well', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => nav.save([verseKey]) },{ key: 'memorize', label: 'Memorize', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: verseKey }) },{ key: 'context', label: 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, onClick: async () => setCtx(await loadChapter(verseKey)) },{ key: 'compare', label: 'Compare', caption: 'Compare', icon: <Icon n="compare" s={22} />, onClick: async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(verseKey, id) })))); } },{ key: 'related', label: 'Related', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => { setStudyKey(verseKey); setRelated(true); } },{ key: 'original', label: 'Original', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => { setStudyKey(verseKey); setOrig(true); } }] as ActionIcon[]} />}</div>; })}</div>}
+      {p && <div className="read" style={{ marginTop: 16 }}>{p.verses.map((v) => {
+        const verseKey = `${ref?.book.code}.${ref?.chapter}.${v.n}`;
+        const active = selectedVerses.includes(v.n);
+        const highlight = chapterHighlights.find((item) => item.ref === verseKey);
+        const lastSelected = selectedVerses.length > 0 && v.n === Math.max(...selectedVerses);
+        return <div key={v.n} className={`tapestry-verse-unit${active ? ' is-selected' : ''}`}>
+          <button type="button" className="tapestry-verse-text" aria-label={`Select verse ${v.n}`} aria-pressed={active}
+            style={highlight ? { backgroundColor: highlight.color, borderRadius: 4, padding: '1px 3px' } : undefined}
+            onClick={() => {
+              setHighlightPicker(false);
+              setSelectedVerses((current) => {
+                if (current.includes(v.n)) {
+                  if (current.length === 1) return [];
+                  const low = Math.min(...current), high = Math.max(...current);
+                  if (v.n === low || v.n === high) return current.filter((n) => n !== v.n);
+                  return [v.n];
+                }
+                if (!current.length) return [v.n];
+                const low = Math.min(...current, v.n), high = Math.max(...current, v.n);
+                return Array.from({ length: high - low + 1 }, (_, i) => low + i);
+              });
+            }}>{p.verses.length > 1 && <sup>{v.n}</sup>}{v.text}</button>
+          {lastSelected && <div className="tapestry-selection-tools">
+            <ActionIconRow label={selectedKeys.length > 1 ? `${selectedKeys.length} selected verse actions` : `Verse ${v.n} actions`} actions={[
+              { key: 'bookmark', label: selectedMarked === selectedKeys.length ? 'Remove bookmarks' : 'Bookmark selected', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={selectedMarked === selectedKeys.length} />, pressed: selectedMarked === selectedKeys.length, active: selectedMarked === selectedKeys.length, onClick: async () => {
+                if (selectedMarked === selectedKeys.length) await db.bookmarks.where('ref').anyOf(selectedKeys).delete();
+                else { const existing = new Set((await db.bookmarks.where('ref').anyOf(selectedKeys).toArray()).map((item) => item.ref)); for (const key of selectedKeys) if (!existing.has(key)) { await db.bookmarks.add({ id: uid(), ref: key, createdAt: Date.now() }); await award('save_passage', key); } }
+              } },
+              { key: 'highlight', label: 'Highlight selected verses', caption: 'Highlight', icon: <Highlighter size={22} aria-hidden />, pressed: highlightPicker, active: highlightPicker, onClick: () => setHighlightPicker((open) => !open) },
+              { key: 'add', label: 'Add selected verses to a well', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => nav.save(selectedKeys) },
+              { key: 'memorize', label: 'Memorize selected verses', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: selectionKey }) },
+              { key: 'context', label: 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, onClick: async () => setCtx(await loadChapter(selectionKey)) },
+              { key: 'compare', label: 'Compare selected verses', caption: 'Compare', icon: <Icon n="compare" s={22} />, onClick: async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(selectionKey, id) })))); } },
+              { key: 'related', label: 'Related passages', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => { setStudyKey(selectionKey); setRelated(true); } },
+              { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => { setStudyKey(selectionKey); setOrig(true); } },
+            ] as ActionIcon[]} />
+            {highlightPicker && <div className="tapestry-highlight-palette" role="group" aria-label="Highlight colour">
+              <span className="sm mut">Highlight colour</span>
+              {[
+                { label: 'Yellow', color: '#FDE68A' }, { label: 'Green', color: '#BBF7D0' },
+                { label: 'Blue', color: '#BFDBFE' }, { label: 'Pink', color: '#FBCFE8' },
+                { label: 'Purple', color: '#DDD6FE' }, { label: 'Orange', color: '#FED7AA' },
+              ].map((choice) => <button key={choice.label} type="button" className="tapestry-highlight-swatch" aria-label={`Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
+                await db.transaction('rw', db.highlights, async () => {
+                  for (const key of selectedKeys) {
+                    const existing = await db.highlights.where('ref').equals(key).first();
+                    if (existing) await db.highlights.update(existing.id, { color: choice.color, updatedAt: Date.now() });
+                    else await db.highlights.add({ id: uid(), ref: key, color: choice.color, createdAt: Date.now(), updatedAt: Date.now() });
+                  }
+                });
+                setHighlightPicker(false);
+              }} />)}
+              <button type="button" className="link-btn" onClick={async () => {
+                await db.highlights.where('ref').anyOf(selectedKeys).delete();
+                setHighlightPicker(false);
+              }}>Remove highlight</button>
+            </div>}
+          </div>}
+        </div>;
+      })}</div>}
       {p && <div><button className="btn primary big" onClick={() => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); nav.go({ t: 'player' }); }}><PlayGlyph />Listen</button></div>}
       <ActionIconRow label="Passage actions" actions={[
         { key: 'bookmark', label: marked ? 'Remove bookmark' : 'Bookmark', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={!!marked} />, pressed: !!marked, active: !!marked, onClick: async () => { if (marked) await db.bookmarks.where('ref').equals(k).delete(); else { await db.bookmarks.add({ id: uid(), ref: k, createdAt: Date.now() }); await award('save_passage', k); } } },
