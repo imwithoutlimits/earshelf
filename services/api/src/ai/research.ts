@@ -770,8 +770,20 @@ export async function buildResearchArticle(
       // work stops at expiry instead of running on ignored.
       const searchAbort = new AbortController();
       const searchTimer = setTimeout(() => searchAbort.abort(new Error('Evidence-audit deadline reached during follow-up search.')), Math.max(0, auditDeadlineAt - auditNow()));
-      const searched = await withinDeadline(searcher(expanded, { depth, mode, signal: searchAbort.signal }), [] as ResearchSource[])
-        .finally(() => clearTimeout(searchTimer));
+      // Do NOT race this search with withinDeadline's own timer: that timer
+      // fires ~1ms before searchTimer, and the .finally() below then clears
+      // searchTimer before it can abort — leaving signal.aborted === false.
+      // The searchTimer alone owns cancellation; expiry is read from the
+      // signal / clock after the search settles.
+      let searchedValue: ResearchSource[] = [];
+      try {
+        searchedValue = await searcher(expanded, { depth, mode, signal: searchAbort.signal });
+      } catch {
+        searchedValue = [];
+      } finally {
+        clearTimeout(searchTimer);
+      }
+      const searched = { value: searchedValue, expired: searchAbort.signal.aborted || auditNow() >= auditDeadlineAt };
       if (!searched.expired) {
         const additions = searched.value;
         const knownUrls = new Set(evaluated.map((source) => source.url));
