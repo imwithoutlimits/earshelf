@@ -140,7 +140,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
       <h1 className="h1">Profile</h1>
 
       {/* Profile & Plan Card */}
-      <div className="sec stack" style={{ marginTop: 18 }}>
+      <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
             <label className="tapestry-profile-avatar" title={user ? 'Change profile photo' : undefined}>
