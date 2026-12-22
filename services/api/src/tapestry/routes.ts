@@ -205,7 +205,7 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       });
       const unique = [...new Set(matching.map((row) => row.ref))].sort().slice(0, 100);
       const items = unique.flatMap((ref) => {
-        const match = /^([A-Z0-9]{3})\\.(\\d+)\\.(\\d+)$/.exec(ref);
+        const match = /^([A-Z0-9]{3})\.(\d+)\.(\d+)$/.exec(ref);
         const book = match ? BOOKS.find((b) => b.code === match[1]) : undefined;
         return match ? [{ ref, label: `${book?.name ?? match[1]} ${match[2]}:${match[3]}` }] : [];
       });
