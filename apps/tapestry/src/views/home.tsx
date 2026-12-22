@@ -13,6 +13,7 @@ import { player, unlockAudio, usePlayer } from '../audio';
 import { Constellation, Icon, PlayGlyph, Ring, Seg } from '../ui';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
+import { PlaylistSheet } from './playlistSheet';
 import { dueRecall, formatReference, parseRefKey, type Ref } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { usePlan } from '../billing';
@@ -53,8 +54,10 @@ export function Home() {
   const sum = useLiveQuery(summary, [], null); const wellId = useLiveQuery(() => getSetting('currentWell', 'courage-for-difficult-days'), [], 'courage-for-difficult-days');
   const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const savedWells = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []);
+  const listedStarters = useLiveQuery(() => getSetting<string[]>('playlistStarters', []), [], [] as string[]);
   const [savedWellViews, setSavedWellViews] = useState<WellView[]>([]);
   const [savedWellOrder, setSavedWellOrder] = useState<string[]>([]);
+  const [openPlaylist, setOpenPlaylist] = useState<string | null>(null);
   const [revealedDeleteWell, setRevealedDeleteWell] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
@@ -66,11 +69,11 @@ export function Home() {
   });
   useEffect(() => {
     let cancelled = false;
-    void Promise.all(savedWells.map((saved) => wellView(saved.id))).then((views) => {
-      if (!cancelled) setSavedWellViews(views.filter((view): view is WellView => !!view && !view.starter));
+    void Promise.all([...savedWells.map((saved) => saved.id), ...listedStarters].map((id) => wellView(id))).then((views) => {
+      if (!cancelled) setSavedWellViews(views.filter((view): view is WellView => !!view && (!view.starter || listedStarters.includes(view.id))));
     });
     return () => { cancelled = true; };
-  }, [savedWells]);
+  }, [savedWells, listedStarters.join('|')]);
 
   const plan = usePlan(); const memos = useLiveQuery(() => db.memo.toArray(), [], []);
   useEffect(() => {
@@ -224,6 +227,7 @@ export function Home() {
           </div>
         );
       })()}
+      {openPlaylist && <PlaylistSheet wells={orderedSavedWellViews} startId={openPlaylist} onClose={() => setOpenPlaylist(null)} />}
       <section style={{ marginTop: 22 }} aria-label="Your playlists">
         <div className="row between" style={{ marginBottom: 6 }}>
           <span className="b">Your playlists</span>
@@ -237,7 +241,7 @@ export function Home() {
             onPointerLeave={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
             onPointerCancel={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
             onContextMenu={(event) => event.preventDefault()}
-            onClick={() => { if (longPressTriggered.current) { longPressTriggered.current = false; return; } if (revealedDeleteWell) { setRevealedDeleteWell(null); return; } nav.go({ t: 'well', id: saved.id }); }}>
+            onClick={() => { if (longPressTriggered.current) { longPressTriggered.current = false; return; } if (revealedDeleteWell) { setRevealedDeleteWell(null); return; } setOpenPlaylist(saved.id); }}>
             <span className="no" aria-hidden><Icon n="book" s={18} /></span>
             <span className="grow" style={{ minWidth: 0 }}><span className="t" style={{ display: 'block' }}>{saved.name}</span><span className="sm mut">{saved.items.length} passages · {saved.minutes} min</span></span>
             <Icon n="right" s={18} />
@@ -249,7 +253,7 @@ export function Home() {
             setSavedWellOrder(ids);
             void setSetting('playlistOrder', ids);
           }); }} style={{ touchAction: 'none', cursor: 'grab', flex: 'none', opacity: 0.65 }}><Icon n="grip-vertical" s={20} /></button>
-          {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={(event) => { event.stopPropagation(); if (confirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void deleteWell(saved.id).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
+          {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={(event) => { event.stopPropagation(); if (confirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void (saved.starter ? setSetting('playlistStarters', listedStarters.filter((x) => x !== saved.id)) : deleteWell(saved.id)).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
         </div>)}
       </section>
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
