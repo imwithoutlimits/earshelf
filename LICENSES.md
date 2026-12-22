@@ -161,7 +161,7 @@ All translation texts are downloaded at load time from eBible.org and are not co
 - Source: unfoldingWord Strong's Hebrew/Greek dictionaries + STEPBible TBESG/TBESH glosses.
 - Licence: unfoldingWord — CC BY-SA 4.0. STEPBible — CC BY 4.0.
 - Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.
-- Loader: `scripts/load-lexicon.mjs` (manual workflow: `Load Lexicons`). Files are downloaded at load time and are not copied into this repo.
+- Loader: `scripts/load-lexicons.mjs` (manual workflow: `Load Lexicons`). Files are downloaded at load time and are not copied into this repo.
 - Joined in UI via Strong's number from `original.ts` (`OrigWord[3]`, e.g. `H7225`, `G25`).
 - Sources:
     - https://github.com/unfoldingWord/en_strongs

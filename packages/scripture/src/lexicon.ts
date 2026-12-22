@@ -3,7 +3,7 @@
  * Lexicon source: unfoldingWord Strong's Hebrew/Greek dictionaries (CC BY-SA 4.0)
  * + STEPBible TBESG/TBESH glosses (CC BY 4.0).
  * Joined in UI via OrigWord[3] (e.g. "H7225", "G25") — original.ts is untouched.
- * Lexicon files are downloaded at load time (scripts/load-lexicon.mjs), not copied into this repo.
+ * Lexicon files are downloaded at load time (scripts/load-lexicons.mjs), not copied into this repo.
  */
 import type { OrigVerse, OrigWord, OrigLang } from './original.ts';
 import type { CrossRef } from './crossrefs.ts';
