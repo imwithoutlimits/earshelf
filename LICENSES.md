@@ -159,8 +159,7 @@ All translation texts are downloaded at load time from eBible.org and are not co
 ## Strong's Lexicon (Tapestry Pro word-study tap)
 
 - Source: unfoldingWord Strong's Hebrew/Greek dictionaries + STEPBible TBESG/TBESH glosses.
-- Licence: unfoldingWord — CC BY-SA 4.0. STEPBible — CC BY 4.0.
-- Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.
+- Strong's Hebrew/Greek Dictionaries (1890) — public domain. Digital JSON edition by Open Scriptures, CC BY-SA.Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.
 - Loader: `scripts/load-lexicons.mjs` (manual workflow: `Load Lexicons`). Files are downloaded at load time and are not copied into this repo.
 - Joined in UI via Strong's number from `original.ts` (`OrigWord[3]`, e.g. `H7225`, `G25`).
 - Sources:
