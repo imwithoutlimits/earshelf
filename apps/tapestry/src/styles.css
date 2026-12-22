@@ -126,3 +126,6 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .opt[aria-pressed=true]{color:var(--acc);font-weight:700}
 .vpill{display:inline-flex;flex-direction:column;align-items:flex-start;gap:0}
 .read .said{color:var(--ink)}
+
+/* Individual verse selection and its compact action strip. */
+.tapestry-verse-unit{display:block;margin:0 0 10px}.tapestry-verse-text{display:inline;background:transparent;border:0;padding:0;text-align:left;font:inherit;line-height:inherit;color:inherit;border-radius:4px}.tapestry-verse-text[aria-expanded=true]{text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:4px}.tapestry-verse-unit [aria-label$='actions']{margin:8px 0 14px;padding:8px 10px;border:1px solid var(--line);border-radius:14px;background:var(--surf)}
