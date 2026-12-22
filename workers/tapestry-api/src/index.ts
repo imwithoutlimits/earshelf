@@ -1,5 +1,6 @@
 import { createAuth, type AuthEnv } from "./auth";
 import { handleInternalBridge } from "./internal-bridge";
+import { forwardOracleRequest } from "./oracle-proxy";
 
 export interface Env extends AuthEnv {
   TAPESTRY_DB?: D1Database;
@@ -136,17 +137,7 @@ export default {
       "/v1/tapestry/cross-refs",
     ]);
     if (oracleRoutes.has(url.pathname) || url.pathname.startsWith("/v1/research/") || url.pathname.startsWith("/v1/ai/")) {
-      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
-      const upstreamUrl = `${origin}${url.pathname}${url.search}`;
-      const upstreamRequest = new Request(upstreamUrl, request);
-      upstreamRequest.headers.set("X-App-Source", "tapestry" );
-      const geminiConsent = request.headers.get("X-AI-Gemini-Consent");
-      if (geminiConsent) upstreamRequest.headers.set("X-AI-Gemini-Consent", geminiConsent);
-      const upstream = await fetch(upstreamRequest);
-      const headers = new Headers(upstream.headers);
-      for (const [key, value] of Object.entries(cors)) headers.set(key, value as string);
-      headers.set("Vary", "Origin");
-      return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
+      return forwardOracleRequest(request, env.API_ORIGIN, cors);
     }
 
     if ((url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/scripture")) && env.TAPESTRY_DB) {
