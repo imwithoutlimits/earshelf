@@ -1,4 +1,4 @@
-import { DRAMATIZED_NOTE, pickCast, segmentVerses, STEP_CREDIT, LEXICON_CREDIT, verseKeys, CROSSREF_CREDIT, chosenRefs, classifyQuery, formatReference, parseRefKey, rankRelated, refKey, versesIn, DEFAULT_TRANSLATION, TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';
+import { BOOKS, DRAMATIZED_NOTE, pickCast, segmentVerses, STEP_CREDIT, LEXICON_CREDIT, verseKeys, CROSSREF_CREDIT, chosenRefs, classifyQuery, formatReference, parseRefKey, rankRelated, refKey, versesIn, DEFAULT_TRANSLATION, TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';
 import { DEFAULT_TARGET_DAYS, LISTEN_MIN_SECONDS, XP, isDay, isXpKind, addDays, localDay, validTimeZone, xpAward, DAILY_XP_CAP, BADGES, type Session } from '../../../../packages/activity/src/index.ts';
 import type { Feature, Plan } from '../../../../packages/billing/src/plans.ts';
 import { config } from '../config.ts';
@@ -198,7 +198,7 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
         `original_languages?strongs=eq.${encodeURIComponent(strongs)}&select=book,chapter,verse&order=book.asc,chapter.asc,verse.asc&limit=100`,
       );
       const unique = [...new Map(rows.map((r) => [`${r.book}.${r.chapter}.${r.verse}`, r])).values()];
-      return { strongs, items: unique.map((r) => ({ book: r.book, chapter: r.chapter, verse: r.verse, ref: `${r.book}.${r.chapter}.${r.verse}` })), truncated: unique.length === 100 };
+      return { strongs, items: unique.map((r) => ({ book: r.book, chapter: r.chapter, verse: r.verse, ref: `${BOOKS.find((b) => b.n === r.book)?.code ?? r.book}.${r.chapter}.${r.verse}`, label: `${BOOKS.find((b) => b.n === r.book)?.name ?? r.book} ${r.chapter}:${r.verse}` })), truncated: unique.length === 100 };
     } },
 
     'POST /v1/tapestry/well-draft': { auth: true, run: async (c) => {
