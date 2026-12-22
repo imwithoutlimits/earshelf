@@ -35,6 +35,15 @@ export async function passwordSignIn(email, password) {
   await request("sign-in/email", { email, password, rememberMe: true });
   if (!(await getSession())) throw new AuthError("Sign-in succeeded but the session could not be verified.");
 }
+export async function hasPasswordCredential() {
+  const data = await request("list-accounts");
+  const accounts = data?.data ?? data;
+  if (!Array.isArray(accounts)) throw new AuthError("Could not verify the account's sign-in methods.");
+  return accounts.some((account) => account?.providerId === "credential");
+}
+export async function setAccountPassword(newPassword) {
+  await request("set-password", { newPassword });
+}
 export async function googleSignIn() {
   const data = await request("sign-in/social", { provider: "google", callbackURL: location.origin + location.pathname + location.hash });
   const url = data?.url || data?.data?.url;
