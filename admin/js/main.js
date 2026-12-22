@@ -1,5 +1,5 @@
 import { api, ApiError, demoMode } from './api.js';
-import { authRedirectError, consumeRedirect, getSession, googleSignIn, passwordSignIn, signOut } from './auth.js';
+import { authRedirectError, consumeRedirect, getSession, googleSignIn, hasPasswordCredential, passwordSignIn, setAccountPassword, signOut } from './auth.js';
 import { clear, closeAllOverlays, h, icon, toast } from './ui.js';
 import { VIEWS, NAV } from './views.js';
 
@@ -22,6 +22,32 @@ function loginScreen(initialError = '') {
     h('label', { class: 'field' }, h('span', {}, 'Email'), email), h('label', { class: 'field' }, h('span', {}, 'Password'), pw), err, btn);
   const google = c.google !== false ? h('button', { class: 'btn', type: 'button', onclick: async () => { err.textContent = ''; google.disabled = true; google.textContent = 'Connecting to Google…'; try { await googleSignIn(); } catch (x) { err.textContent = x instanceof Error ? x.message : 'Google sign-in could not start. Please try again.'; google.disabled = false; google.textContent = 'Continue with Google'; } } }, 'Continue with Google') : null;
   screen('Admin', 'Sign in with the account you use for the apps. Only people on the team get in.', form, google);
+}
+
+function passwordSetupScreen() {
+  const password = h('input', { type: 'password', autocomplete: 'new-password', minlength: '8', required: true });
+  const confirm = h('input', { type: 'password', autocomplete: 'new-password', minlength: '8', required: true });
+  const error = h('p', { class: 'error sm', role: 'alert' });
+  const submit = h('button', { class: 'btn primary', type: 'submit' }, 'Create password');
+  const form = h('form', { class: 'stack', onsubmit: async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    if (password.value.length < 8) { error.textContent = 'Use at least 8 characters.'; return; }
+    if (password.value !== confirm.value) { error.textContent = 'The passwords do not match.'; return; }
+    submit.disabled = true;
+    try {
+      await setAccountPassword(password.value);
+      await start();
+    } catch (e) {
+      error.textContent = e instanceof Error ? e.message : 'Could not set the password. Please try again.';
+      submit.disabled = false;
+    }
+  } },
+    h('label', { class: 'field' }, h('span', {}, 'Create password'), password),
+    h('label', { class: 'field' }, h('span', {}, 'Confirm password'), confirm),
+    error, submit);
+  screen('Create your password', 'Your Google account has been verified. Set a password once to enable email-and-password sign-in for this same account.', form,
+    h('button', { class: 'btn ghost', type: 'button', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
 }
 
 function switcher(onChange) {
@@ -86,6 +112,11 @@ async function start() {
   try { state.me = await api('me'); } catch (e) {
     if (e instanceof ApiError && e.status === 403) return screen('Not on the team', `${(await getSession())?.user?.email ?? 'This account'} is not an admin. Ask the owner to add you on the Team page.`, h('button', { class: 'btn', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
     return screen('Could not connect', e.message ?? 'Something went wrong.', h('button', { class: 'btn', onclick: () => location.reload() }, 'Try again'), h('button', { class: 'btn ghost', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
+  }
+  try {
+    if (!(await hasPasswordCredential())) return passwordSetupScreen();
+  } catch (e) {
+    return screen('Could not verify sign-in methods', e instanceof Error ? e.message : 'Please try again.', h('button', { class: 'btn', onclick: () => location.reload() }, 'Try again'), h('button', { class: 'btn ghost', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
   }
   shell();
 }
