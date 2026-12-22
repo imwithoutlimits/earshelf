@@ -7,11 +7,17 @@ export async function accessToken() {
 }
 async function request(path, body) {
   const token = await accessToken();
-  const res = await fetch(`${AUTH_BASE}/api/auth/${path}`, {
-    method: body ? "POST" : "GET", credentials: "include",
-    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${AUTH_BASE}/api/auth/${path}`, {
+      method: body ? "POST" : "GET", credentials: "include",
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    throw new AuthError(`Could not reach the authentication service. Check your connection and try again.${detail ? ` (${detail})` : ""}`);
+  }
   const setToken = res.headers.get("set-auth-token");
   if (setToken) { try { localStorage.setItem(TOKEN_KEY, setToken); } catch {} }
   const data = await res.json().catch(() => ({}));
@@ -30,10 +36,17 @@ export async function passwordSignIn(email, password) {
   if (!(await getSession())) throw new AuthError("Sign-in succeeded but the session could not be verified.");
 }
 export async function googleSignIn() {
-  const data = await request("sign-in/social", { provider: "google", callbackURL: location.href });
+  const data = await request("sign-in/social", { provider: "google", callbackURL: location.origin + location.pathname + location.hash });
   const url = data?.url || data?.data?.url;
-  if (!url) throw new AuthError("Google sign-in did not return a redirect URL.");
+  if (!url) throw new AuthError("Google sign-in did not return a redirect URL. Check the Google OAuth configuration on the authentication Worker.");
   location.assign(url);
+}
+export function authRedirectError() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("error");
+  if (!code) return "";
+  const description = params.get("error_description") || params.get("message");
+  return description ? `Google sign-in failed: ${description}` : `Google sign-in failed (${code}). Check the Google OAuth redirect URI and client configuration.`;
 }
 export function consumeRedirect() { return new URLSearchParams(location.search).has("callbackURL"); }
 export async function signOut() {
