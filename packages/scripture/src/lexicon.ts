@@ -1,21 +1,48 @@
 /**
  * Strong's lexicon + word-study lookup for Tapestry Pro.
- * Lexicon source: unfoldingWord Strong's Hebrew/Greek dictionaries (CC BY-SA 4.0)
- * + STEPBible TBESG/TBESH glosses (CC BY 4.0).
+ * Lexicon source: Strong's Hebrew/Greek Dictionaries (1890, public domain).
+ * Digital JSON edition by Open Scriptures, CC BY-SA.
  * Joined in UI via OrigWord[3] (e.g. "H7225", "G25") — original.ts is untouched.
  * Lexicon files are downloaded at load time (scripts/load-lexicons.mjs), not copied into this repo.
  */
 import type { OrigVerse, OrigWord, OrigLang } from './original.ts';
 import type { CrossRef } from './crossrefs.ts';
 
-export const LEXICON_CREDIT = 'Strong\u2019s lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.';
+export const LEXICON_CREDIT = 'Strong\u2019s Hebrew/Greek Dictionaries (1890, public domain). Digital JSON edition by Open Scriptures, CC BY-SA. Reformatted: no wording changed.';
 export const LEXICON_HE_URL = 'https://raw.githubusercontent.com/openscriptures/strongs/master/hebrew/strongs-hebrew-dictionary.js';
 export const LEXICON_GR_URL = 'https://raw.githubusercontent.com/openscriptures/strongs/master/greek/strongs-greek-dictionary.js';
 export interface LexiconEntry { strongs: string; lang: OrigLang; gloss: string; definition: string; }
 
 /**
- * unfoldingWord TSV: Strong\tGloss\tDefinition
- * Example: "H7225\tbeginning\tfrom H7218; ... a beginning"
+ * OpenScriptures JSON: var strongsHebrewDictionary = { "H1": { lemma, translit, pronunc, strongs_def, kjv_def } }
+ * Example: "H1": {"lemma":"אָב","translit":"'ab","pronunc":"awb","strongs_def":"A primitive word; father...","kjv_def":"chief, (fore-)father(-less)..."}
+ * gloss = kjv_def, definition = strongs_def. Never throws on a bad entry — skips it.
+ */
+export function parseLexiconJson(text: string, lang: OrigLang): LexiconEntry[] {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end < 0 || end <= start) return [];
+  let data: Record<string, { lemma?: string; translit?: string; pronunc?: string; strongs_def?: string; kjv_def?: string }>;
+  try {
+    data = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  const out: LexiconEntry[] = [];
+  for (const [key, v] of Object.entries(data)) {
+    if (!v || typeof v !== 'object') continue;
+    const strongs = key.trim().toUpperCase();
+    if (!/^[HG]\d{1,4}$/.test(strongs)) continue;
+    const gloss = (v.kjv_def ?? v.lemma ?? '').trim();
+    if (!gloss) continue;
+    out.push({ strongs, lang, gloss, definition: (v.strongs_def ?? '').trim() });
+  }
+  return out;
+}
+
+/**
+ * Legacy unfoldingWord TSV: Strong\tGloss\tDefinition
+ * Kept for backwards compatibility. The loader now uses parseLexiconJson.
  * Skips header row. Never throws on a bad line — skips it.
  */
 export function parseLexiconTsv(text: string, lang: OrigLang): LexiconEntry[] {
