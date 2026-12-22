@@ -231,7 +231,7 @@ export function Home() {
       <section style={{ marginTop: 22 }} aria-label="Your playlists">
         <div className="row between" style={{ marginBottom: 6 }}>
           <span className="b">Your playlists</span>
-          <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => nav.tab('wells')}>See all</button>
+          <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => { const first = orderedSavedWellViews.find((v) => v.id === pl.queue[pl.index]?.wellId) ?? orderedSavedWellViews[0]; if (first) setOpenPlaylist(first.id); else nav.tab('wells'); }}>See all</button>
         </div>
         {orderedSavedWellViews.length === 0 && <p className="sm mut">Wells you save become your Scripture playlists. Find them in the Wells tab.</p>}
         {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id} className="item" style={{ position: 'relative', alignItems: 'center' }}>

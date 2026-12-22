@@ -14,6 +14,7 @@ import { useNav } from '../nav';
 import { wellView, progressOf } from '../data';
 import { queueFor } from './home';
 import { timelineEntry, type TimelineItem } from '../timeline';
+import { ActivitySections } from './activitySections';
 
 type LocalSummary = Awaited<ReturnType<typeof summary>>;
 type DayEvent = { day: string; kind: string; amount: number };
@@ -75,7 +76,6 @@ export function Activity() {
   const [remoteError, setRemoteError] = useState('');
   const [remoteLoading, setRemoteLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
-  const [filter, setFilter] = useState<TimelineFilter>('all');
   const s = usableSnapshot(remote) ? remote : local;
 
   useEffect(() => {
@@ -132,21 +132,9 @@ export function Activity() {
     // Memorisation scheduling is device-local today; preserve those entries even when the cross-device server feed is available.
     const localMemorisation = localTimeline.filter((e) => e.eventName === 'memorisation_reviewed');
     const items = serverItems ? [...serverItems, ...localMemorisation] : localTimeline;
-    const filtered = filter === 'all' ? items : items.filter((e) => eventCategory(e.eventName) === filter);
-    const unique = new Map<string, TimelineItem>(filtered.map((e) => [e.id, e] as const));
-    return [...unique.values()].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)).slice(0, 100);
-  }, [remote, localTimeline, filter]);
-  const months = useMemo(() => {
-    const groups = new Map<string, TimelineItem[]>();
-    for (const item of timeline) {
-      const [year, month] = String(item.localDate).split('-').map(Number);
-      const when = new Date(year, month - 1, 15, 12);
-      if (!Number.isFinite(when.getTime())) continue;
-      const key = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(when);
-      groups.set(key, [...(groups.get(key) ?? []), item]);
-    }
-    return [...groups.entries()];
-  }, [timeline]);
+    const unique = new Map<string, TimelineItem>(items.map((e) => [e.id, e] as const));
+    return [...unique.values()].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+  }, [remote, localTimeline]);
 
   if (!s) return <div className="screen"><h1 className="h1">Activity</h1><div className="sec" role="status">Loading your activity…</div></div>;
   const analyticsEvents = (usableSnapshot(remote) && Array.isArray(remote.activityEvents) ? remote.activityEvents : null) ?? events.map((e) => ({ day: e.day, kind: e.kind, amount: e.amount }));
@@ -208,20 +196,7 @@ export function Activity() {
       <div className="sec"><div className="b">Milestones</div><div className="row" style={{ marginTop: 12, alignItems: 'flex-start' }}>{BADGES.map((b) => { const earned = s.badges.earned.some((e) => e.id === b.id); const st = earned ? 'earned' : b.id === nextId ? 'next' : 'locked'; return <div key={b.id} className="grow stack" style={{ alignItems: 'center', gap: 6, textAlign: 'center' }}><BadgeArt strands={b.strands} state={st} progress={s.badges.progress} /><div className="b sm" style={{ lineHeight: 1.2 }}>{b.name}</div><div className="sm mut" style={{ fontSize: 12 }}>{st === 'next' ? `${s.thread.count} of ${b.days} days` : `${b.days} days`}</div></div>; })}</div>{s.badges.next && <p className="sm mut" style={{ marginTop: 12 }}>{s.badges.next.days - s.thread.count <= 1 ? `Tomorrow you could earn the ${s.badges.next.name}.` : `${s.badges.next.days - s.thread.count} more days to the ${s.badges.next.name}.`}</p>}</div>
       <div className="sec"><div className="row between"><span className="b">Weekly insight</span><span className="sm tx">Summary of your week</span></div><p className="serif" style={{ fontSize: 20, lineHeight: 1.4, marginTop: 10 }}>{s.insight.text}</p></div>
 
-      <TimelineGuard><section className="sec" aria-labelledby="growth-timeline-title">
-        <div className="row between"><span className="b" id="growth-timeline-title">Your spiritual growth timeline</span><span className="sm mut">Private to you</span></div>
-        <p className="sm mut" style={{ marginTop: 6 }}>A record of activities and milestones, not a score or judgement.</p>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-          {(['all', 'scripture', 'journeys', 'memorisation', 'listening', 'milestones'] as TimelineFilter[]).map((f) => <button key={f} className="pill" style={{ minHeight: 44 }} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1)}</button>)}
-        </div>
-        {months.length === 0 ? <p className="sm mut" style={{ marginTop: 12 }}>Your timeline will grow as you save passages, practise memorisation and take part in journeys.</p> : months.map(([month, items]) => <div key={month} style={{ marginTop: 16 }}>
-          <div className="label mut">{month}</div>
-          {items.map((e) => <div key={e.id} className="row" style={{ alignItems: 'flex-start', gap: 10, padding: '11px 0', borderBottom: '1px solid var(--line)' }}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 99, background: 'var(--acc)', marginTop: 7, flex: 'none' }} />
-            <span className="grow"><span className="b" style={{ fontSize: 14 }}>{eventLabel(e)}</span><span className="sm mut" style={{ display: 'block', marginTop: 3 }}>{new Date(`${e.localDate}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span></span>
-          </div>)}
-        </div>)}
-      </section></TimelineGuard>
+      <TimelineGuard><ActivitySections timeline={timeline} memoRows={memoRows} label={eventLabel} category={eventCategory} /></TimelineGuard>
     </div>
   );
 }
