@@ -796,6 +796,7 @@ export async function buildResearchArticle(
         : searchOutcome.kind === 'error'
           ? { value: [] as ResearchSource[], expired: auditNow() >= auditDeadlineAt }
           : { value: searchOutcome.value, expired: auditNow() >= auditDeadlineAt };
+      let followupExpired = searched.expired;
       if (!searched.expired) {
         const additions = searched.value;
         const knownUrls = new Set(evaluated.map((source) => source.url));
@@ -809,8 +810,9 @@ export async function buildResearchArticle(
         if (!evaluatedRun.expired) {
           return buildResearchArticle(ai, query, searcher, { ...options, mode, evidenceRound: round + 1, brief, auditDeadlineAt, progressFloor, checkpoint: { draft, evaluated: [...evaluated, ...evaluatedRun.value], draftCaveats: [...draftCaveats] } });
         }
+        followupExpired = true;
       }
-      if (searched.expired) {
+      if (followupExpired) {
         draftCaveats.push(`Evidence-audit time budget (${Math.round(auditBudgetMs / 1000)}s) was reached during follow-up evidence gathering; unresolved units are retained as qualified, not verified.`);
       } else if (searchOutcome.kind === 'error') {
         draftCaveats.push('The follow-up evidence search failed; unresolved units are retained as qualified, not verified.');
