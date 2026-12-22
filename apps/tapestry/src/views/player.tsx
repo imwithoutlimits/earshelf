@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Sheet, sharedTransitionName } from '@wells/ui';
+import { Sheet, sharedTransitionName, startReorder } from '@wells/ui';
 import { player, usePlayer, SPEEDS, type QItem } from '../audio';
 import { Icon, PauseGlyph, PlayGlyph, fmt } from '../ui';
 import { LiveWave } from '../livewave';
@@ -70,8 +70,6 @@ function SleepSheet({ onClose, current }: { onClose: () => void; current: number
 export function PlayerView() {
   const tr = useTranslation(); const nav = useNav(); const p = usePlayer(); const it = p.queue[p.index];
   const [readyPulse, setReadyPulse] = useState(false);
-  const [draggingQueueGroup, setDraggingQueueGroup] = useState<string | null>(null);
-  const [dragOverQueueGroup, setDragOverQueueGroup] = useState<string | null>(null);
   useEffect(() => {
     if (!it || !p.playing || pulsedPassages.has(it.key)) return;
     if (pulsedPassages.size >= 256) pulsedPassages.clear();
@@ -79,29 +77,6 @@ export function PlayerView() {
     const timer = window.setTimeout(() => setReadyPulse(false), 950);
     return () => window.clearTimeout(timer);
   }, [it?.key, p.playing]);
-  // Dragging the grip reorders complete Wells in the listening playlist. Pointer events support mouse and touch.
-  useEffect(() => {
-    if (!draggingQueueGroup) return;
-    const move = (event: PointerEvent) => {
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-queue-well]');
-      setDragOverQueueGroup(target?.dataset.queueWell ?? null);
-    };
-    const finish = (event: PointerEvent) => {
-      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-queue-well]');
-      const targetId = target?.dataset.queueWell;
-      if (targetId && targetId !== draggingQueueGroup) player.moveWellGroup(draggingQueueGroup, targetId);
-      setDraggingQueueGroup(null); setDragOverQueueGroup(null);
-    };
-    const cancel = () => { setDraggingQueueGroup(null); setDragOverQueueGroup(null); };
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', finish, true);
-    window.addEventListener('pointercancel', cancel, true);
-    return () => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', finish, true);
-      window.removeEventListener('pointercancel', cancel, true);
-    };
-  }, [draggingQueueGroup]);
   const queueGroups = queueWellGroups(p.queue.slice(p.index));
   const marked = useLiveQuery(() => (it ? db.bookmarks.where('ref').equals(it.key).count() : Promise.resolve(0)), [it?.key], 0);
   const [sleepOpen, setSleepOpen] = useState(false); const mark = useRef<HTMLElement>(null); const slow = useAfter(p.loading, 1200);
@@ -189,11 +164,7 @@ export function PlayerView() {
           const active = group.items.some((item) => item === it);
           const currentPassage = active ? it.title : group.items[0]?.title;
           return (
-            <div key={group.id} data-queue-well={group.id} className="item" style={{
-              alignItems: 'center',
-              outline: dragOverQueueGroup === group.id ? '2px solid var(--acc)' : draggingQueueGroup === group.id ? '2px dashed var(--acc)' : active ? '1px solid var(--line)' : 'none',
-              opacity: draggingQueueGroup === group.id ? 0.65 : 1,
-            }}>
+            <div key={group.id} data-queue-well={group.id} data-reorder-fixed={active || undefined} className="item" style={{ alignItems: 'center', outline: active ? '1px solid var(--line)' : 'none' }}>
               <span className="no" aria-hidden>{active ? <Icon n="volume" s={18} /> : <Icon n="book" s={18} />}</span>
               <span className="grow" style={{ minWidth: 0 }}>
                 <span className="well-name" style={{ display: 'block' }}>{group.name}</span>
@@ -208,13 +179,13 @@ export function PlayerView() {
                 title={active ? "The currently playing Well stays in place" : "Drag to reorder"}
                 disabled={active}
                 onPointerDown={(event) => {
-                  if (active || event.button !== 0) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setDraggingQueueGroup(group.id);
-                  setDragOverQueueGroup(group.id);
+                  if (active) return;
+                  startReorder(event, event.currentTarget.closest<HTMLElement>('[data-queue-well]'), (from, to) => {
+                    const movable = queueGroups.filter((g) => !g.items.some((item) => item === it));
+                    player.moveWellGroup(group.id, movable[to].id);
+                  });
                 }}
-                style={{ touchAction: 'none', cursor: active ? 'default' : 'grab', opacity: active ? 0.3 : draggingQueueGroup === group.id ? 1 : 0.7, flex: 'none' }}
+                style={{ touchAction: 'none', cursor: active ? 'default' : 'grab', opacity: active ? 0.3 : 0.7, flex: 'none' }}
               ><Icon n="grip-vertical" s={22} /></button>
               {!active && <button className="icon-btn plain" aria-label={`Remove ${group.name} from listening queue`} title="Remove from queue" onClick={() => player.removeWellGroup(group.id)} style={{ flex: 'none', opacity: 0.62 }}><Icon n="trash" s={18} /></button>}
             </div>
