@@ -339,6 +339,12 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
     "end_offset",
     "note"
   ],
+  "lexicon_entries": [
+    "strongs",
+    "lang",
+    "gloss",
+    "definition"
+  ],
   "listening_sessions": [
     "id",
     "user_id",
@@ -553,6 +559,7 @@ export const TABLE_COLUMNS: Record<string, readonly string[]> = {
   "research_revisions": [
     "id",
     "project_id",
+    "revision_id",
     "user_id",
     "product",
     "version",
