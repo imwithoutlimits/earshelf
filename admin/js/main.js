@@ -1,5 +1,5 @@
 import { api, ApiError, demoMode } from './api.js';
-import { consumeRedirect, getSession, googleSignIn, passwordSignIn, signOut } from './auth.js';
+import { authRedirectError, consumeRedirect, getSession, googleSignIn, passwordSignIn, signOut } from './auth.js';
 import { clear, closeAllOverlays, h, icon, toast } from './ui.js';
 import { VIEWS, NAV } from './views.js';
 
@@ -14,14 +14,14 @@ function screen(title, text, ...extra) {
 }
 function configured() { const c = window.ADMIN_CONFIG ?? {}; return !!(c.apiUrl && c.authUrl); }
 
-function loginScreen() {
-  const c = window.ADMIN_CONFIG ?? {}; const err = h('p', { class: 'error sm', role: 'alert' });
+function loginScreen(initialError = '') {
+  const c = window.ADMIN_CONFIG ?? {}; const err = h('p', { class: 'error sm', role: 'alert' }, initialError);
   const email = h('input', { type: 'email', autocomplete: 'username', required: true }), pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Sign in');
   const form = h('form', { class: 'stack', onsubmit: async (e) => { e.preventDefault(); err.textContent = ''; btn.disabled = true; try { await passwordSignIn(email.value, pw.value); start(); } catch (x) { err.textContent = x.message; btn.disabled = false; } } },
     h('label', { class: 'field' }, h('span', {}, 'Email'), email), h('label', { class: 'field' }, h('span', {}, 'Password'), pw), err, btn);
-  screen('Admin', 'Sign in with the account you use for the apps. Only people on the team get in.', form,
-    c.google !== false ? h('button', { class: 'btn', type: 'button', onclick: googleSignIn }, 'Continue with Google') : null);
+  const google = c.google !== false ? h('button', { class: 'btn', type: 'button', onclick: async () => { err.textContent = ''; google.disabled = true; google.textContent = 'Connecting to Google…'; try { await googleSignIn(); } catch (x) { err.textContent = x instanceof Error ? x.message : 'Google sign-in could not start. Please try again.'; google.disabled = false; google.textContent = 'Continue with Google'; } } }, 'Continue with Google') : null;
+  screen('Admin', 'Sign in with the account you use for the apps. Only people on the team get in.', form, google);
 }
 
 function switcher(onChange) {
@@ -77,10 +77,11 @@ function shell() {
 
 async function start() {
   document.documentElement.dataset.app = state.app;
+  const redirectError = authRedirectError();
   if (consumeRedirect()) { /* signed in with Google: carry on */ }
   if (demoMode()) { state.me = { email: 'demo@example.com', role: 'super_admin' }; return shell(); }
   if (!configured()) return screen('Almost ready', 'This dashboard needs apiUrl and authUrl in admin/config.js.');
-  if (!(await getSession())) return loginScreen();
+  if (!(await getSession())) return loginScreen(redirectError);
   screen('Admin', 'Checking your access…');
   try { state.me = await api('me'); } catch (e) {
     if (e instanceof ApiError && e.status === 403) return screen('Not on the team', `${(await getSession())?.user?.email ?? 'This account'} is not an admin. Ask the owner to add you on the Team page.`, h('button', { class: 'btn', onclick: async () => { await signOut(); location.reload(); } }, 'Sign out'));
