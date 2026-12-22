@@ -8,7 +8,7 @@ import { Sheet, openPlans, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { uid } from '@wells/offline';
 import { api, currentSession } from '../api';
 import { VoiceLine } from './narrate';
-import { db } from '../db';
+import { db, type HighlightRow } from '../db';
 import { loadPassage, loadChapter, enabledTranslations, infoOf, type Passage } from '../data';
 import { useTranslation } from '../tr';
 import { award } from '../activity';
@@ -29,7 +29,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   const selectionKey = ref && selectedVerses.length ? `${ref.book.code}.${ref.chapter}.${Math.min(...selectedVerses)}${Math.max(...selectedVerses) !== Math.min(...selectedVerses) ? `-${Math.max(...selectedVerses)}` : ''}` : k;
   const marked = useLiveQuery(() => db.bookmarks.where('ref').equals(k).count(), [k], 0);
   const selectedMarked = useLiveQuery(() => selectedKeys.length ? db.bookmarks.where('ref').anyOf(selectedKeys).count() : Promise.resolve(0), [k, selectedVerses.join(',')], 0);
-  const chapterHighlights = useLiveQuery(() => p && ref ? db.highlights.where('ref').anyOf(p.verses.map((v) => `${ref.book.code}.${ref.chapter}.${v.n}`)).toArray() : Promise.resolve([]), [k, p], []);
+  const chapterHighlights = useLiveQuery(() => p && ref ? db.highlights.where('ref').anyOf(p.verses.map((v) => `${ref.book.code}.${ref.chapter}.${v.n}`)).toArray() : Promise.resolve([] as HighlightRow[]), [k, p], [] as HighlightRow[]);
   const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
   useEffect(() => { void loadPassage(k).then(setP); setSelectedVerses([]); setHighlightPicker(false); setStudyKey(k); }, [k]);
   useEffect(() => {
