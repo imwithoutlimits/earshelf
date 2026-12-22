@@ -20,12 +20,33 @@ export type AuthEnv = {
   RESEND_API_KEY?: string;
   /** From address, e.g. "Earshelf <noreply@lehemnetwork.org>" */
   EMAIL_FROM?: string;
+  /** Comma-separated owner emails allowed into the admin-only auth namespace. */
+  ADMIN_SUPER_EMAILS?: string;
+  /** Product D1 database containing the shared admins allowlist. */
+  EARSHELF_DB?: D1Database;
 };
 
-export function createAuth(env: AuthEnv) {
+export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) {
   const authBaseUrl = (env.BETTER_AUTH_URL || env.VITE_AUTH_URL || '').trim().replace(/\/$/, '');
   if (!authBaseUrl) throw new Error('Missing BETTER_AUTH_URL (or VITE_AUTH_URL compatibility alias).');
   const db = drizzle(env.AUTH_DB, { schema });
+  const adminOnly = options.adminOnly === true;
+  const superEmails = new Set((env.ADMIN_SUPER_EMAILS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const isAdminEmail = async (email: string): Promise<boolean> => {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return false;
+    if (superEmails.has(normalized)) return true;
+    if (!env.EARSHELF_DB) return false;
+    try {
+      const row = await env.EARSHELF_DB.prepare(
+        "SELECT role FROM admins WHERE lower(email) = ? LIMIT 1"
+      ).bind(normalized).first<{ role: string }>();
+      return row?.role === "admin" || row?.role === "super_admin";
+    } catch (error) {
+      console.error("[admin-auth] eligibility lookup failed; denying access:", error);
+      return false;
+    }
+  };
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -34,6 +55,43 @@ export function createAuth(env: AuthEnv) {
     }),
     secret: env.BETTER_AUTH_SECRET,
     baseURL: authBaseUrl,
+    ...(adminOnly ? { basePath: "/api/admin-auth" } : {}),
+    ...(adminOnly ? {
+      // This namespace is isolated from normal product sign-in. New identities and
+      // sessions are admitted only when the verified email is already on the admin allowlist.
+      databaseHooks: {
+        user: {
+          create: {
+            before: async (newUser) => {
+              if (newUser.emailVerified !== true || !(await isAdminEmail(newUser.email))) {
+                console.warn("[admin-auth] rejected new identity outside admin allowlist");
+                return false;
+              }
+              return true;
+            },
+          },
+        },
+        session: {
+          create: {
+            before: async (newSession) => {
+              try {
+                const account = await env.AUTH_DB.prepare(
+                  'SELECT email, emailVerified FROM "user" WHERE id = ? LIMIT 1'
+                ).bind(newSession.userId).first<{ email: string; emailVerified: number | boolean }>();
+                if (!account || (account.emailVerified !== 1 && account.emailVerified !== true) || !(await isAdminEmail(account.email))) {
+                  console.warn("[admin-auth] rejected session outside admin allowlist");
+                  return false;
+                }
+                return true;
+              } catch (error) {
+                console.error("[admin-auth] session eligibility check failed; denying access:", error);
+                return false;
+              }
+            },
+          },
+        },
+      },
+    } : {}),
     trustedOrigins: [
       "https://earshelf.pages.dev",
       "https://eartapadmin.pages.dev",
