@@ -6,6 +6,7 @@
  * Lexicon files are downloaded at load time (scripts/load-lexicons.mjs), not copied into this repo.
  */
 import type { OrigVerse, OrigWord, OrigLang } from './original.ts';
+import type { CrossRef } from './crossreference.ts';
 
 export const LEXICON_CREDIT = 'Strong\u2019s lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.';
 export const LEXICON_HE_URL = 'https://raw.githubusercontent.com/unfoldingWord/en_strongs/master/strongs-hebrew.tsv';
@@ -52,6 +53,8 @@ export interface WordStudyDeps {
   fetchLexicon: (strongs: string) => Promise<LexiconEntry | null>;
   /** Fetch one translation verse text by ref + translation_id from D1 translation_verses. */
   fetchTranslation: (ref: string, translationId: string) => Promise<string | null>;
+  /** Fetch cross-refs for this ref from D1 cross_refs. Optional — returns [] if not provided. */
+  fetchCrossRefs?: (ref: string) => Promise<CrossRef[]>;
 }
 
 export interface WordStudyResult {
@@ -66,6 +69,8 @@ export interface WordStudyResult {
   translationText: string | null;
   /** All words in the verse, so UI can highlight the tapped word. */
   verseWords: OrigWord[];
+  /** Cross-refs from crossreference.ts — shape is { from, to, votes } */
+  crossRefs: CrossRef[];
 }
 
 /**
@@ -75,7 +80,7 @@ export interface WordStudyResult {
  */
 export async function getWordStudy(
   deps: WordStudyDeps,
-  opts: { ref: string; wordIndex: number; translationId?: string },
+  opts: { ref: string; wordIndex: number; translationId?: string; maxCrossRefs?: number },
 ): Promise<WordStudyResult | null> {
   const { ref, wordIndex, translationId = 'engwebp' } = opts;
   const verse = await deps.fetchOriginal(ref);
@@ -87,10 +92,19 @@ export async function getWordStudy(
     strongs ? deps.fetchLexicon(strongs) : Promise.resolve(null),
     deps.fetchTranslation(ref, translationId),
   ]);
+  let crossRefs: CrossRef[] = [];
+  if (deps.fetchCrossRefs) {
+    const raw = await deps.fetchCrossRefs(ref);
+    crossRefs = raw
+      .filter((c) => c.to !== ref && c.from === ref)
+      .sort((a, b) => b.votes - a.votes)
+      .slice(0, opts.maxCrossRefs ?? 10);
+  }
   return {
     ref, lang: verse.lang, wordIndex,
     word: original, translit, gloss, strongs,
     lexicon, translationText,
     verseWords: verse.words,
+    crossRefs,
   };
 }
