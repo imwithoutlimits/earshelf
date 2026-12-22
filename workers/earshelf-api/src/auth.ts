@@ -17,10 +17,12 @@ function safeErrorDetails(error: unknown, depth = 0): Record<string, unknown> | 
   if (depth > 3 || error == null) return undefined;
 
   if (error instanceof Error) {
+    const value = error as Error & { code?: unknown };
     const cause = safeErrorDetails(error.cause, depth + 1);
     return {
       name: error.name,
       message: error.message.slice(0, 500),
+      ...(typeof value.code === "string" || typeof value.code === "number" ? { code: value.code } : {}),
       ...(cause ? { cause } : {}),
     };
   }
