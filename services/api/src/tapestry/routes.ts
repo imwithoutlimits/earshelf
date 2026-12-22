@@ -2,6 +2,7 @@ import { BOOKS, DRAMATIZED_NOTE, pickCast, segmentVerses, STEP_CREDIT, LEXICON_C
 import { DEFAULT_TARGET_DAYS, LISTEN_MIN_SECONDS, XP, isDay, isXpKind, addDays, localDay, validTimeZone, xpAward, DAILY_XP_CAP, BADGES, type Session } from '../../../../packages/activity/src/index.ts';
 import type { Feature, Plan } from '../../../../packages/billing/src/plans.ts';
 import { config } from '../config.ts';
+import { findStrongOccurrenceRefs } from './wordOccurrences.ts';
 import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
 import { rest } from '../persistence.ts';
@@ -201,16 +202,14 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       );
       // The private D1 bridge decodes JSON columns before returning them. Treat
       // words as the four-field tuple array; JSON.parse(array) always fails.
-      const matching = rows.filter((row) =>
-        Array.isArray(row.words) && row.words.some((word) => Array.isArray(word) && word[3] === strongs),
-      );
-      const unique = [...new Set(matching.map((row) => row.ref))].sort().slice(0, 100);
+      const matches = findStrongOccurrenceRefs(rows, strongs);
+      const unique = matches.slice(0, 100);
       const items = unique.flatMap((ref) => {
         const match = /^([A-Z0-9]{3})\.(\d+)\.(\d+)$/.exec(ref);
         const book = match ? BOOKS.find((b) => b.code === match[1]) : undefined;
         return match ? [{ ref, label: `${book?.name ?? match[1]} ${match[2]}:${match[3]}` }] : [];
       });
-      return { strongs, items, truncated: matching.length > 100 || rows.length === 500 };
+      return { strongs, items, truncated: matches.length > 100 || rows.length === 5000 };
     } },
 
     'POST /v1/tapestry/well-draft': { auth: true, run: async (c) => {
