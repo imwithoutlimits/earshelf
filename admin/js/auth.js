@@ -29,7 +29,10 @@ export async function getSession() {
   try {
     const data = await request("get-session");
     const value = data?.data ?? data;
-    return value?.session && value?.user ? { session: value.session, user: value.user } : null;
+    if (!value?.session || !value?.user) return null;
+    // After Google sign-in the session exists only as a cookie, but the API needs a Bearer token.
+    if (value.session.token) { try { localStorage.setItem(TOKEN_KEY, value.session.token); } catch {} }
+    return { session: value.session, user: value.user };
   } catch { return null; }
 }
 export async function passwordSignIn(email, password) {
