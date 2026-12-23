@@ -47,6 +47,7 @@ export async function loadVoicePrefs(): Promise<void> {
 }
 export async function saveVoicePrefs(p: Partial<VoicePrefs>): Promise<void> {
   const next = { ...prefs, ...p, voiceByEngine: { ...prefs.voiceByEngine, ...(p.voiceByEngine ?? {}) } };
+  kokoroOnly = false; // a new choice gets a fresh try
   const targetEngine = p.engine !== undefined ? (p.engine || 'kokoro') : (next.engine || 'kokoro');
   if (p.voice !== undefined) next.voiceByEngine[targetEngine] = p.voice;
   else if (p.engine !== undefined) next.voice = next.voiceByEngine[targetEngine] ?? '';
@@ -58,6 +59,9 @@ export async function saveVoicePrefs(p: Partial<VoicePrefs>): Promise<void> {
     setSetting('voiceByEngine', prefs.voiceByEngine),
   ]);
 }
+
+/** Set when the chosen voice fails, so the rest of this visit reads with Kokoro instead of the phone. */
+let kokoroOnly = false;
 
 // ---- one audio element for every natural-voice part ----
 // A phone only lets a page start sound from an element a tap has already unlocked. A new element for each part would work with the screen on
@@ -211,10 +215,18 @@ class Player {
     unlockAudio(); // inside the tap
     void this.startNatural(it, my).catch((e) => {
       if (my !== this.token) return;
+      if (this.tryKokoro(e, fromChar)) return;
       el?.pause(); this.nat = null;
       this.set({ engine: 'device', loading: false, note: whyNot(e) });
       this.startDevice(it, 0, my);
     });
+  }
+  private tryKokoro(e: unknown, fromChar: number): boolean {
+    const code = (e as { code?: string })?.code;
+    if (kokoroOnly || !prefs.engine || code === 'signed_out' || code === 'not_narratable') return false;
+    kokoroOnly = true; prepared.clear(); el?.pause(); this.nat = null;
+    this.start(fromChar);
+    return true;
   }
   private startDevice(it: QItem, fromChar: number, my: number) {
     const synth = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
@@ -231,7 +243,7 @@ class Player {
   // ---- the natural voice ----
   /** Where each verse sits in the text (so the highlight follows the voice word by word) and a place to keep the audio parts as they arrive. */
   private prepare(it: QItem): Promise<Nat> {
-    const key = `${it.key}|${prefs.style}|${prefs.engine}|${prefs.voice}|${it.text.length}`;
+    const key = `${it.key}|${prefs.style}|${kokoroOnly ? '' : prefs.engine}|${kokoroOnly ? '' : prefs.voice}|${it.text.length}`;
     let p = prepared.get(key);
     if (!p) {
       p = (async () => {
@@ -239,7 +251,7 @@ class Player {
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         const ps = await loadPassage(it.key, trId).catch(() => null);
         const offsets = ps && ps.text === it.text ? verseOffsets(ps.verses) : null;
-        return { my: 0, key: it.key, trId, style: prefs.engine ? 'single' : prefs.style, voice: prefs.voice, engine: prefs.engine, text: it.text, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
+        return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
@@ -325,6 +337,7 @@ class Player {
     if (my !== this.token) return;
     const it = this.item; if (!it) return;
     const at = this.nat?.part ? this.natPos()?.charPos ?? 0 : 0;
+    if (this.tryKokoro(e, at)) return;
     el?.pause(); this.nat = null;
     this.set({ engine: 'device', loading: false, note: whyNot(e) });
     this.startDevice(it, at, my);

@@ -94,3 +94,20 @@ export function download(name, text, type = 'text/csv') {
 }
 /** A CSV cell that cannot run a formula when opened in a spreadsheet (a leading = + - @ is neutralised). */
 export const csvCell = (v) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+// App-styled dropdowns: every <select> is hidden behind a button that opens our own list.
+function enhanceSelect(sel) {
+  if (sel.dataset.styled) return; sel.dataset.styled = '1';
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dd-btn'; btn.setAttribute('aria-label', sel.getAttribute('aria-label') || 'Choose');
+  const label = () => { btn.textContent = (sel.selectedOptions[0]?.textContent || 'Choose') + ' \u25be'; };
+  btn.onclick = () => {
+    const dlg = document.createElement('dialog'); dlg.className = 'dd-list';
+    for (const o of sel.options) { const b = document.createElement('button'); b.type = 'button'; b.textContent = o.textContent; b.disabled = o.disabled; b.setAttribute('aria-pressed', String(o.selected));
+      b.onclick = () => { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); label(); dlg.close(); }; dlg.append(b); }
+    dlg.onclose = () => dlg.remove(); dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+    document.body.append(dlg); dlg.showModal();
+  };
+  sel.style.display = 'none'; sel.after(btn); label();
+  sel.addEventListener('change', label); new MutationObserver(label).observe(sel, { childList: true, subtree: true });
+}
+new MutationObserver(() => document.querySelectorAll('select:not([data-styled])').forEach(enhanceSelect)).observe(document.documentElement, { childList: true, subtree: true });

@@ -1,3 +1,4 @@
+import { FlashCard } from '../components/FlashCard';
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, Layers, Trash2 } from 'lucide-react';
@@ -74,10 +75,9 @@ export function Review({ onClose, onOpen }: { onClose: () => void; onOpen: (docI
       ) : (
         <div className="stack">
           <p className="hint" role="status">{queue!.length} left</p>
-          <div className="review-card reading">{card.front}</div>
+          <FlashCard key={card.id} id={card.id} front={card.front} back={card.back} shown={shown} onFlip={() => setShown((v) => !v)} onSwipe={(knew) => void grade(knew ? 'good' : 'again')} />
           {!shown ? <button className="btn primary" onClick={() => setShown(true)}>Show answer</button> : (
             <>
-              <div className="review-card back reading">{card.back}</div>
               <div className="grades" role="group" aria-label="How well did you remember?">
                 {GRADES.map(({ g, label }, i) => <button key={g} className={`btn grade-${g}`} onClick={() => void grade(g)}><span>{label}</span><span className="doc-meta">{previewInterval(card, g)} · {i + 1}</span></button>)}
               </div>

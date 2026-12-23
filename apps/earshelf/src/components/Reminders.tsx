@@ -1,3 +1,4 @@
+import { TimeSelect } from '@wells/ui';
 import { useState } from 'react';
 import { DEFAULT_NOTIFY, type NotifyPrefs } from '@wells/core';
 import { useUser } from '../auth';
@@ -37,7 +38,7 @@ export function Reminders() {
               <label className="check-row"><input type="checkbox" checked={p.continue} onChange={(e) => void change({ ...p, continue: e.target.checked })} /> Continue where I left off, around midday</label>
               <label className="check-row"><input type="checkbox" checked={p.streak} onChange={(e) => void change({ ...p, streak: e.target.checked })} /> Keep my streak, in the evening</label>
               <label className="field">Morning reminder at
-                <input className="text-input" type="time" value={p.time} onChange={(e) => { if (e.target.value) void change({ ...p, time: e.target.value }); }} />
+                <TimeSelect value={p.time} onChange={(e) => { if (e.target.value) void change({ ...p, time: e.target.value }); }} />
               </label>
               <div className="row-end"><button className="btn" disabled={busy} onClick={() => void test()}>Send me a test</button></div>
             </>

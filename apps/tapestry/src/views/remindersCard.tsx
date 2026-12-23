@@ -1,3 +1,4 @@
+import { TimeSelect } from '@wells/ui';
 import { REMINDER_COPY, REMINDER_CATEGORIES, type ReminderCategory, type ReminderPrefs } from '@wells/core';
 import { deviceZone, saveReminderPrefs, useReminderPrefs } from '../reminders';
 import { Select } from '@wells/ui';
@@ -31,7 +32,7 @@ export function RemindersCard() {
               <div style={{ marginTop: 8 }}>
                 <div className="row" style={{ gap: 10, alignItems: 'center' }}>
                   <label className="sm mut" htmlFor={`t-${c}`}>At</label>
-                  <input id={`t-${c}`} className="input" type="time" value={x.times[0] ?? '08:00'} onChange={(e) => e.target.value && setCat(c, { times: [e.target.value] })} style={{ maxWidth: 140, minHeight: 40 }} />
+                  <TimeSelect id={`t-${c}`} value={x.times[0] ?? '08:00'} onChange={(e) => e.target.value && setCat(c, { times: [e.target.value] })} style={{ maxWidth: 140, minHeight: 40 }} />
                 </div>
                 <div className="seg-row" role="group" aria-label={`${LABEL[c][0]} days`} style={{ marginTop: 8 }}>
                   {DAYS.map((d, i) => <button key={i} type="button" className="pill" aria-pressed={x.days.includes(i)} aria-label={DAY_NAMES[i]} onClick={() => { const next = x.days.includes(i) ? x.days.filter((n) => n !== i) : [...x.days, i]; if (next.length) setCat(c, { days: next }); }}>{d}</button>)}
@@ -46,9 +47,9 @@ export function RemindersCard() {
         <div style={{ marginTop: 16 }}>
           <div className="label" style={{ marginBottom: 6 }}>Quiet hours (no reminders)</div>
           <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-            <input className="input" type="time" aria-label="Quiet from" value={p.quietFrom} onChange={(e) => e.target.value && save({ ...p, quietFrom: e.target.value })} style={{ maxWidth: 130, minHeight: 40 }} />
+            <TimeSelect aria-label="Quiet from" value={p.quietFrom} onChange={(e) => e.target.value && save({ ...p, quietFrom: e.target.value })} style={{ maxWidth: 130, minHeight: 40 }} />
             <span className="sm mut">to</span>
-            <input className="input" type="time" aria-label="Quiet until" value={p.quietUntil} onChange={(e) => e.target.value && save({ ...p, quietUntil: e.target.value })} style={{ maxWidth: 130, minHeight: 40 }} />
+            <TimeSelect aria-label="Quiet until" value={p.quietUntil} onChange={(e) => e.target.value && save({ ...p, quietUntil: e.target.value })} style={{ maxWidth: 130, minHeight: 40 }} />
           </div>
           <label className="field-sm"><span className="label">Most reminders in a day</span>
             <Select value={p.maxPerDay} onChange={(e) => save({ ...p, maxPerDay: Number(e.target.value) })} aria-label="Most reminders in a day">{[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</Select>
