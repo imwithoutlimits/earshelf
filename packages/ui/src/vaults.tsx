@@ -1,3 +1,4 @@
+import { askConfirm } from './dialogs.ts';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 /**
@@ -61,7 +62,7 @@ export function VaultsPanel({ product, api, kinds, signedIn, displayName, render
             <div className="vt-code" aria-label={`Invite code ${v.code}`}>{v.code}</div>
             <div className="vt-row">
               <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(v.code!).then(() => setNote('Code copied. Send it to the people you want to invite.')).catch(() => setNote('Press and hold the code to copy it.')); }}>Copy code</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => { if (confirm('Make a new code? The old code stops working. People already in the vault stay.')) void act(async () => { await api.post('/v1/vaults/rotate-code', { id: v.id }); reload(); }); }}>New code</button>
+              <button type="button" className="btn" disabled={busy} onClick={async () => { if (await askConfirm('Make a new code? The old code stops working. People already in the vault stay.')) void act(async () => { await api.post('/v1/vaults/rotate-code', { id: v.id }); reload(); }); }}>New code</button>
             </div>
           </div>
         )}
@@ -69,7 +70,7 @@ export function VaultsPanel({ product, api, kinds, signedIn, displayName, render
           <div className="vt-label">People</div>
           <ul className="vt-list">{detail.members.map((m, i) => (
             <li key={m.userId ?? `${m.name}-${i}`} className="vt-row vt-between"><span>{m.name}{m.you ? ' (you)' : ''}{m.role === 'owner' ? ' · owner' : ''}</span>
-              {owner && m.userId && <button type="button" className="btn" disabled={busy} aria-label={`Remove ${m.name}`} onClick={() => { if (confirm(`Remove ${m.name} from this vault?`)) void act(async () => { await api.post('/v1/vaults/remove-member', { id: v.id, userId: m.userId }); reload(); }); }}>Remove</button>}
+              {owner && m.userId && <button type="button" className="btn" disabled={busy} aria-label={`Remove ${m.name}`} onClick={async () => { if (await askConfirm(`Remove ${m.name} from this vault?`)) void act(async () => { await api.post('/v1/vaults/remove-member', { id: v.id, userId: m.userId }); reload(); }); }}>Remove</button>}
             </li>))}</ul>
         </div>
         <div className="vt-box">
@@ -84,13 +85,13 @@ export function VaultsPanel({ product, api, kinds, signedIn, displayName, render
               <div className="vt-row">
                 <input className="vt-input" value={text[it.id] ?? ''} maxLength={280} placeholder="Add a short comment" aria-label={`Comment on ${it.title}`} onChange={(e) => setText((t) => ({ ...t, [it.id]: e.target.value }))} />
                 <button type="button" className="btn" disabled={busy || !(text[it.id] ?? '').trim()} onClick={() => void act(async () => { await api.post('/v1/vaults/comments', { id: v.id, itemId: it.id, body: text[it.id] }); setText((t) => ({ ...t, [it.id]: '' })); reload(); })}>Send</button>
-                {(it.mine || owner) && <button type="button" className="btn" disabled={busy} onClick={() => { if (confirm('Remove this from the vault for everyone?')) void act(async () => { await api.post('/v1/vaults/items/remove', { id: v.id, itemId: it.id }); reload(); }); }}>Remove</button>}
+                {(it.mine || owner) && <button type="button" className="btn" disabled={busy} onClick={async () => { if (await askConfirm('Remove this from the vault for everyone?')) void act(async () => { await api.post('/v1/vaults/items/remove', { id: v.id, itemId: it.id }); reload(); }); }}>Remove</button>}
               </div>
             </li>))}</ul>
         </div>
         {owner
-          ? <button type="button" className="btn" disabled={busy} onClick={() => { if (confirm('Delete this vault and everything shared in it, for everyone? This cannot be undone.')) void act(async () => { await api.post('/v1/vaults/delete', { id: v.id }); setOpen(null); void loadList(); }); }}>Delete vault</button>
-          : <button type="button" className="btn" disabled={busy} onClick={() => { if (confirm('Leave this vault?')) void act(async () => { await api.post('/v1/vaults/leave', { id: v.id }); setOpen(null); void loadList(); }); }}>Leave vault</button>}
+          ? <button type="button" className="btn" disabled={busy} onClick={async () => { if (await askConfirm('Delete this vault and everything shared in it, for everyone? This cannot be undone.')) void act(async () => { await api.post('/v1/vaults/delete', { id: v.id }); setOpen(null); void loadList(); }); }}>Delete vault</button>
+          : <button type="button" className="btn" disabled={busy} onClick={async () => { if (await askConfirm('Leave this vault?')) void act(async () => { await api.post('/v1/vaults/leave', { id: v.id }); setOpen(null); void loadList(); }); }}>Leave vault</button>}
       </div>
     );
   }

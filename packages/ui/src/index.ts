@@ -21,3 +21,4 @@ export {
 
 export { withViewTransition, sharedTransitionName } from './viewTransition.ts';
 export { TimeSelect } from './TimeSelect.tsx';
+export { askConfirm, askText } from './dialogs.ts';
