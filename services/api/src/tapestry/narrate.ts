@@ -9,7 +9,18 @@ import type { Cast, Segment } from '../../../../packages/scripture/src/index.ts'
  */
 export { NARRATION_TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';
 export const MAX_NARRATED_VERSES = 200;
-export const VERSE_PAUSE_MS = 380;
+export const VERSE_PAUSE_MS = 90;
+
+/** Voice engines pad each clip with silence, which adds up to a long gap between verses. Keeps 30 ms either side. */
+function trimSilence(samples: Int16Array, rate: number): Int16Array {
+  const loud = (x: number) => Math.abs(x) > 250;
+  const first = samples.findIndex(loud);
+  if (first < 0) return samples;
+  let last = samples.length - 1;
+  while (!loud(samples[last])) last--;
+  const keep = Math.round(rate * 0.03);
+  return samples.subarray(Math.max(0, first - keep), Math.min(samples.length, last + 1 + keep));
+}
 
 export interface NarrVerse { n: number; text: string }
 
@@ -39,7 +50,7 @@ export async function narratePart(deps: { engine: TtsEngine; voice: string; toMp
   const clips = await mapPool([...verses], 2, (v) => deps.engine.synthesize(v.text, deps.voice));
   const rate = clips[0]?.sampleRate ?? 24000;
   if (clips.some((c) => c.sampleRate !== rate)) throw new Error('The voice engine returned mixed sample rates.');
-  const s = stitch(clips.map((c, i) => ({ samples: c.samples, pauseAfterMs: i === clips.length - 1 ? 0 : VERSE_PAUSE_MS })), rate);
+  const s = stitch(clips.map((c, i) => ({ samples: trimSilence(c.samples, rate), pauseAfterMs: i === clips.length - 1 ? 0 : VERSE_PAUSE_MS })), rate);
   return { mp3: await deps.toMp3(s.samples, rate), durationMs: s.durationMs, verses: verses.map((v, i) => ({ n: v.n, startMs: s.startMs[i] })) };
 }
 

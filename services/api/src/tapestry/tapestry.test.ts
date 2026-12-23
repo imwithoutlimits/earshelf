@@ -136,8 +136,8 @@ test('a part is spoken verse by verse and stitched with a pause; each verse know
   const out = await narratePart({ engine, voice: 'af_heart', toMp3: async (s) => Buffer.from(`mp3:${s.length}`) }, [V(1, 10), V(2, 10), V(3, 10)]);
   assert.equal(spoken.length, 3);
   assert.deepEqual(out.verses.map((v) => v.n), [1, 2, 3]);
-  assert.deepEqual(out.verses.map((v) => v.startMs), [0, 100 + 380, 2 * (100 + 380)], 'each clip is 100 ms, plus the pause between verses');
-  assert.equal(out.durationMs, 3 * 100 + 2 * 380, 'no pause after the last verse');
+  assert.deepEqual(out.verses.map((v) => v.startMs), [0, 100 + 90, 2 * (100 + 90)], 'each clip is 100 ms, plus the pause between verses');
+  assert.equal(out.durationMs, 3 * 100 + 2 * 90, 'no pause after the last verse');
   assert.match(out.mp3.toString(), /^mp3:/);
   const bad = { ...engine, synthesize: async (t: string) => ({ samples: new Int16Array(10), sampleRate: t.startsWith('v1') ? 24000 : 22050 }) };
   await assert.rejects(narratePart({ engine: bad, voice: 'x', toMp3: async () => Buffer.alloc(0) }, [V(1, 5), V(2, 5)]), /mixed sample rates/);
@@ -156,5 +156,5 @@ test('a dramatized part is read by the right voice for each stretch, with every 
   assert.deepEqual(out.verses.map((v) => v.n), [3, 4], 'one start time per verse, at its first stretch');
   assert.equal(out.verses[0].startMs, 0);
   assert.ok(out.verses[1].startMs > 3 * 100, 'verse 4 starts after verse 3 has been read');
-  assert.equal(out.durationMs, 4 * 100 + 2 * 170 + 380, 'short pauses inside a verse, a longer one between verses, none at the end');
+  assert.equal(out.durationMs, 4 * 100 + 2 * 170 + 90, 'short pauses inside a verse, a longer one between verses, none at the end');
 });
