@@ -210,6 +210,34 @@ export async function handleProductRoutes(
     return new Response(object.body, { status: 200, headers });
   }
 
+  // Private notes: AES-GCM encrypted at rest, kept in the person's preferences row so account deletion covers them.
+  if (path === "/v1/private-notes" && (request.method === "GET" || request.method === "PUT")) {
+    const secret = (env as any).NOTES_KEY as string | undefined;
+    if (!secret) return json({ error: "not_configured", message: "Note sync is not set up yet." }, 503, cors);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+    const key = await crypto.subtle.importKey("raw", hash, "AES-GCM", false, ["encrypt", "decrypt"]);
+    const aad = new TextEncoder().encode(uid);
+    const row = await sharedDb.prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`).bind(uid).first<{ prefs: string }>();
+    const prefs = JSON.parse(row?.prefs || "{}");
+    if (request.method === "GET") {
+      if (!prefs.privateNotes) return json({ box: null }, 200, cors);
+      const raw = Uint8Array.from(atob(prefs.privateNotes), (c) => c.charCodeAt(0));
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12), additionalData: aad }, key, raw.slice(12));
+      return json({ box: JSON.parse(new TextDecoder().decode(plain)) }, 200, cors);
+    }
+    const body = (await request.json()) as Json;
+    const text = JSON.stringify(body.box);
+    if (!text || text.length > 600_000) return json({ error: "too_large", message: "Your notes are too large to sync." }, 413, cors);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, new TextEncoder().encode(text)));
+    let binary = "";
+    for (const b of [...iv, ...data]) binary += String.fromCharCode(b);
+    prefs.privateNotes = btoa(binary);
+    await sharedDb.prepare(`INSERT INTO user_preferences (user_id, product, prefs, updated_at) VALUES (?, 'tapestry', ?, datetime('now'))
+      ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`).bind(uid, JSON.stringify(prefs)).run();
+    return json({ ok: true }, 200, cors);
+  }
+
   if (path === "/v1/preferences" && request.method === "GET") {
     const row = await sharedDb
       .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`)
