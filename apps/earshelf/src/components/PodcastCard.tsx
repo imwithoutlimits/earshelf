@@ -1,3 +1,4 @@
+import { askConfirm } from '@wells/ui';
 import { useEffect, useState } from 'react';
 import { Copy, Trash2 } from 'lucide-react';
 import { hasFeature } from '@wells/billing/src/plans.ts';
@@ -57,7 +58,7 @@ export function PodcastCard() {
               ))}
             </ul>
             <p className="hint">Each episode and its audio file are removed {st.usage.keepDays} days after you add it. Add it again from a new audiobook file any time.</p>
-            <button className="btn" disabled={busy} onClick={() => { if (confirm('Make a new feed address? The old one stops working, so you will need to follow the new one in your podcast app.')) void run(() => apiPost<PodcastState>('/v1/podcast/rotate', {})); }}>Make a new address</button>
+            <button className="btn" disabled={busy} onClick={async () => { if (await askConfirm('Make a new feed address? The old one stops working, so you will need to follow the new one in your podcast app.')) void run(() => apiPost<PodcastState>('/v1/podcast/rotate', {})); }}>Make a new address</button>
             {!confirmDelete ? (
               <button className="btn danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={16} aria-hidden /> Delete this feed</button>
             ) : (
