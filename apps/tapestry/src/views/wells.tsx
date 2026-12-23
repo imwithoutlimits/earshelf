@@ -1,3 +1,4 @@
+import { askConfirm } from '@wells/ui';
 import { WellIllustration } from '../components/WellIllustration';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
@@ -37,7 +38,7 @@ export function Wells() {
   const [armed, setArmed] = useState<string | null>(null); const press = useRef<number | undefined>(undefined); const held = useRef(false);
   const endPress = () => window.clearTimeout(press.current);
   const removeWell = async (id: string, name: string) => {
-    if (!confirm(`Do you really want to remove “${name}”?`)) return;
+    if (!await askConfirm(`Do you really want to remove “${name}”?`)) return;
     if (STARTER_WELLS.some((w) => w.id === id)) await setSetting('hiddenStarters', [...hidden, id]); else await deleteWell(id);
     if (isPinned(id)) toggle(id);
     setArmed(null);
@@ -62,7 +63,7 @@ export function Wells() {
   return (
     <div className="screen">
       {sel ? (
-        <div className="row between" role="toolbar" aria-label="Selected wells"><button className="btn" onClick={() => setSel(null)}>Cancel</button><span className="b" role="status">{sel.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setSel(sel.size === mine.length ? new Set() : new Set(mine.map((w) => w.id)))}>{sel.size === mine.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={sel.size === 0} onClick={() => { if (confirm(`Delete ${sel.size} ${sel.size === 1 ? 'well' : 'wells'}? The passages stay in your other wells.`)) void deleteWells([...sel]).then(() => { nav.toast(`Deleted ${sel.size}`); setSel(null); }); }}>Delete</button></span></div>
+        <div className="row between" role="toolbar" aria-label="Selected wells"><button className="btn" onClick={() => setSel(null)}>Cancel</button><span className="b" role="status">{sel.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setSel(sel.size === mine.length ? new Set() : new Set(mine.map((w) => w.id)))}>{sel.size === mine.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={sel.size === 0} onClick={async () => { if (await askConfirm(`Delete ${sel.size} ${sel.size === 1 ? 'well' : 'wells'}? The passages stay in your other wells.`)) void deleteWells([...sel]).then(() => { nav.toast(`Deleted ${sel.size}`); setSel(null); }); }}>Delete</button></span></div>
       ) : (
         <div className="row between"><h1 className="h1">Wells</h1><span className="row" style={{ gap: 8 }}>{mine.length > 0 && <button className="btn" onClick={() => setSel(new Set())}>Select</button>}<button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></span></div>
       )}
@@ -148,7 +149,7 @@ export function WellDetail({ id }: { id: string }) {
   };
   return (
     <div className="screen">
-      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (confirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
+      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (await askConfirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
       <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
@@ -167,7 +168,7 @@ export function WellDetail({ id }: { id: string }) {
         { key: 'look', label: 'Change colour', caption: 'Look', icon: <Palette size={22} />, onClick: () => setLook((v) => !v) },
       ] as ActionIcon[]} />
       {look && <Swatches value={skins[id]} onPick={(n) => void setWellSkin(id, n)} />}
-      {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={() => { if (confirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
+      {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={async () => { if (await askConfirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
       {!w.starter && w.items.length === 0 && <div className="well-empty wells-rise-in" role="region" aria-label="Empty well"><WellIllustration /><h2>This well is quiet.</h2><p className="mut">Give it a first passage to return to. You can add one from Scripture search or choose a passage now.</p><button className="btn primary" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
       {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap the Save icon to make your own copy, where you can add, remove and reorder passages.</p>}
       <div style={{ marginTop: 16 }}>{w.items.map((it, i) => { const r = parseRefKey(it.key); return (
@@ -176,7 +177,7 @@ export function WellDetail({ id }: { id: string }) {
           <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', gap: 14 }} onClick={(e) => { if (pick && it.id) setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; }); else { const title = e.currentTarget.querySelector('.t') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('passage-title', it.key); nav.go({ t: 'passage', key: it.key, wellId: id }); } }}><span className="no" style={{ fontWeight: 700, color: 'var(--mut)', width: 28 }}>{String(i + 1).padStart(2, '0')}</span><span><span className="t">{r ? formatReference(r) : it.key}</span>{it.link && <span className="sm tx" style={{ display: 'block' }}>{LINK_LABEL[it.link as keyof typeof LINK_LABEL]}</span>}{it.note && <span className="sm mut" style={{ display: 'block' }}>{it.note}</span>}</span></button>
           {!w.starter && it.id && !pick && <span className="row" style={{ gap: 0 }}>
             <button className="icon-btn plain" aria-label={`Drag to reposition ${r ? formatReference(r) : it.key}`} title="Drag to reposition" onPointerDown={(event) => startReorder(event, event.currentTarget.closest<HTMLElement>('[data-well-item]'), (from, to) => { const target = w.items[to]?.id; if (w.items[from]?.id && target) void moveItemTo(id, it.id!, target); })} style={{ touchAction: 'none', cursor: 'grab', opacity: 0.65 }}><Icon n="grip-vertical" s={20} /></button>
-            <button className="icon-btn plain" aria-label={`Delete ${r ? formatReference(r) : 'passage'} from this well`} title="Remove passage from this Well" onClick={() => { if (confirm(`Remove ${r ? formatReference(r) : it.key} from “${w.name}”?`)) void removeItem(it.id!); }}><Icon n="trash" s={20} /></button>
+            <button className="icon-btn plain" aria-label={`Delete ${r ? formatReference(r) : 'passage'} from this well`} title="Remove passage from this Well" onClick={async () => { if (await askConfirm(`Remove ${r ? formatReference(r) : it.key} from “${w.name}”?`)) void removeItem(it.id!); }}><Icon n="trash" s={20} /></button>
           </span>}
         </div>); })}</div>
       {add && <AddPassageSheet wellId={id} wellName={w.name} have={w.items.map((i) => i.key)} onClose={() => setAdd(false)} />}

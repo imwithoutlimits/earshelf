@@ -1,3 +1,4 @@
+import { askConfirm, askText } from '@wells/ui';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, ChevronRight, Copy, KeyRound, Lock, Share2, Trash2, Unlock as LockOpen } from 'lucide-react';
@@ -40,14 +41,14 @@ function NotesVault({ onClose }: { onClose: () => void }) {
   const folders = useFolders(); const [at, setAt] = useState('other'); const [painting, setPainting] = useState(false);
   const here = allFolders(folders).find((x) => x.id === at);
   const inHere = notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === at);
-  const newFolder = () => { const name = prompt('Folder name')?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); setAt(id); };
-  const rename = () => { const name = prompt('Rename folder', here?.name)?.trim(); if (name) void saveFolders((f) => ({ ...f, list: f.list.map((x) => (x.id === at ? { ...x, name } : x)) })); };
-  const removeFolder = () => { if (!confirm(`Delete “${here?.name}”? Its notes move to Other.`)) return; void saveFolders((f) => ({ ...f, list: f.list.filter((x) => x.id !== at) })); setAt('other'); };
+  const newFolder = async () => { const name = (await askText('Folder name'))?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); setAt(id); };
+  const rename = async () => { const name = (await askText('Rename folder', here?.name))?.trim(); if (name) void saveFolders((f) => ({ ...f, list: f.list.map((x) => (x.id === at ? { ...x, name } : x)) })); };
+  const removeFolder = async () => { if (!await askConfirm(`Delete “${here?.name}”? Its notes move to Other.`)) return; void saveFolders((f) => ({ ...f, list: f.list.filter((x) => x.id !== at) })); setAt('other'); };
   const paint = (skin: string) => void saveFolders((f) => (at === 'other' ? { ...f, otherSkin: skin } : { ...f, list: f.list.map((x) => (x.id === at ? { ...x, skin } : x)) }));
   const valid = /^\d{4,6}$/.test(pin);
   const unlock = async () => { if ((await hash(pin)) === lock) { setOpen(true); setPin(''); } else nav.toast('Wrong PIN'); };
   const save = async () => { const h = await hash(pin); setOpen(true); await setSetting('notesPin', h); setPin(''); setSettingPin(false); };
-  const forgot = async () => { if (!confirm('Forgot PIN? This permanently DELETES all your notes, on all your devices, and removes the lock.')) return; await removeNotes(notes.map((n) => n.id)); await setSetting('notesPin', ''); };
+  const forgot = async () => { if (!await askConfirm('Forgot PIN? This permanently DELETES all your notes, on all your devices, and removes the lock.')) return; await removeNotes(notes.map((n) => n.id)); await setSetting('notesPin', ''); };
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); nav.toast('Copied'); } catch { nav.toast('Could not copy'); } };
   const share = async (text: string) => { if (!navigator.share) return copy(text); try { await navigator.share({ text }); } catch { /* cancelled */ } };
   const action = (key: string, caption: string, label: string, icon: ActionIcon['icon'], onClick: () => void, disabled?: boolean): ActionIcon => ({ key, caption, label, icon, onClick, disabled });
@@ -63,7 +64,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
         ]} />
       </> : <>
         <ActionIconRow label="Notes lock" align="start" actions={[
-          lock ? action('remove', 'Remove lock', 'Remove PIN lock', <LockOpen size={22} />, () => { if (confirm('Remove the PIN lock?')) void setSetting('notesPin', ''); })
+          lock ? action('remove', 'Remove lock', 'Remove PIN lock', <LockOpen size={22} />, async () => { if (await askConfirm('Remove the PIN lock?')) void setSetting('notesPin', ''); })
             : action('add', 'Add lock', 'Add a PIN lock', <Lock size={22} />, () => setSettingPin((v) => !v)),
         ]} />
         {setting && !lock && <>{input}<ActionIconRow label="Save PIN" align="start" actions={[action('set', 'Set PIN', 'Save this PIN', <KeyRound size={22} />, () => void save(), !valid)]} /></>}
@@ -86,7 +87,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
               action('share', 'Share', 'Share note', <Share2 size={22} />, () => void share(text)),
               action('copy', 'Copy', 'Copy note', <Copy size={22} />, () => void copy(text)),
               action('passage', 'Passage', 'Open the passage', <BookOpen size={22} />, () => { onClose(); nav.go({ t: 'passage', key: n.ref }); }),
-              action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, () => { if (confirm('Delete this note?')) void removeNotes([n.id]); }),
+              action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, async () => { if (await askConfirm('Delete this note?')) void removeNotes([n.id]); }),
             ]} />}
           </div>); })}
       </>}

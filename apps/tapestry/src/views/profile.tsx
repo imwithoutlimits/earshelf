@@ -1,3 +1,4 @@
+import { askConfirm } from '@wells/ui';
 import { useEffect, useState } from 'react';
 import { Camera, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -549,7 +550,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
                 className="btn"
                 onClick={async () => {
                   if (
-                    window.confirm(
+                    await askConfirm(
                       'Remove downloaded Scripture from this device? Your wells and notes are kept.',
                     )
                   ) {

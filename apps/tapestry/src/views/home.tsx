@@ -1,3 +1,4 @@
+import { askConfirm } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db, getSetting, setSetting } from '../db';
@@ -255,7 +256,7 @@ export function Home() {
             setSavedWellOrder(ids);
             void setSetting('playlistOrder', ids);
           }); }} style={{ touchAction: 'none', cursor: 'grab', flex: 'none', opacity: 0.65 }}><Icon n="grip-vertical" s={20} /></button>
-          {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={(event) => { event.stopPropagation(); if (confirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void (saved.starter ? setSetting('playlistStarters', listedStarters.filter((x) => x !== saved.id)) : deleteWell(saved.id)).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
+          {revealedDeleteWell === saved.id && <button type="button" className="icon-btn plain" aria-label={`Delete ${saved.name}`} title="Delete playlist" onClick={async (event) => { event.stopPropagation(); if (await askConfirm(`Delete “${saved.name}”? This removes the saved playlist, not its passages from other playlists.`)) void (saved.starter ? setSetting('playlistStarters', listedStarters.filter((x) => x !== saved.id)) : deleteWell(saved.id)).then(() => { setRevealedDeleteWell(null); setSavedWellViews((current) => current.filter((view) => view.id !== saved.id)); }); }} style={{ position: 'absolute', right: 38, top: 2, width: 26, height: 26, minWidth: 26, minHeight: 26, padding: 3, opacity: 0.72 }}><Icon n="x" s={15} /></button>}
         </div>)}
       </section>
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
