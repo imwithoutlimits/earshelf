@@ -20,3 +20,4 @@ export {
 } from './SettingsPrimitives.tsx';
 
 export { withViewTransition, sharedTransitionName } from './viewTransition.ts';
+export { TimeSelect } from './TimeSelect.tsx';
