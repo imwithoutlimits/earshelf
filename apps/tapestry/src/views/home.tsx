@@ -14,6 +14,7 @@ import { Constellation, Icon, PlayGlyph, Ring, Seg } from '../ui';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
 import { PlaylistSheet } from './playlistSheet';
+import { skinStyle, useWellSkins } from '../skins';
 import { dueRecall, formatReference, parseRefKey, type Ref } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { usePlan } from '../billing';
@@ -57,6 +58,7 @@ export function Home() {
   const listedStarters = useLiveQuery(() => getSetting<string[]>('playlistStarters', []), [], [] as string[]);
   const [savedWellViews, setSavedWellViews] = useState<WellView[]>([]);
   const [savedWellOrder, setSavedWellOrder] = useState<string[]>([]);
+  const skins = useWellSkins();
   const [openPlaylist, setOpenPlaylist] = useState<string | null>(null);
   const [revealedDeleteWell, setRevealedDeleteWell] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -234,7 +236,7 @@ export function Home() {
           <button className="sm tx" style={{ all: 'unset', cursor: 'pointer' }} onClick={() => { const first = orderedSavedWellViews.find((v) => v.id === pl.queue[pl.index]?.wellId) ?? orderedSavedWellViews[0]; if (first) setOpenPlaylist(first.id); else nav.tab('wells'); }}>See all</button>
         </div>
         {orderedSavedWellViews.length === 0 && <p className="sm mut">Wells you save become your Scripture playlists. Find them in the Wells tab.</p>}
-        {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id} className="item" style={{ position: 'relative', alignItems: 'center' }}>
+        {orderedSavedWellViews.map((saved) => <div key={saved.id} data-home-well={saved.id}  className="item" style={{ ...skinStyle(skins[saved.id]), position: 'relative', alignItems: 'center' }}>
           <button type="button" className="row grow" style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1, textAlign: 'left' }}
             onPointerDown={() => { longPressTriggered.current = false; if (longPressTimer.current) clearTimeout(longPressTimer.current); longPressTimer.current = setTimeout(() => { longPressTriggered.current = true; setRevealedDeleteWell(saved.id); }, 550); }}
             onPointerUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}

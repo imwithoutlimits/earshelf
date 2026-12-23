@@ -10,6 +10,7 @@ import { db, getSetting } from '../db';
 import { uid } from '@wells/offline';
 import { award } from '../activity';
 import { AmbientControls } from './ambient';
+import { FolderTags, fileNote } from '../folders';
 
 /** True only once `flag` has stayed on for `ms`. A voice that is ready in a moment never shows a "getting ready" message at all. */
 function useAfter(flag: boolean, ms: number): boolean {
@@ -89,6 +90,7 @@ export function PlayerView() {
   const field = useRef<HTMLTextAreaElement>(null);
   const [reflecting, setReflecting] = useState<{ key: string; last: boolean } | null>(null);
   const [draft, setDraft] = useState('');
+  const [folder, setFolder] = useState('other');
   useEffect(() => {
     if (p.ended === seenEnd.current) return; // only a passage that ends while this screen is open
     seenEnd.current = p.ended;
@@ -107,7 +109,8 @@ export function PlayerView() {
     const body = draft.trim();
     if (!body || !reflecting) return;
     const now = Date.now();
-    await db.notes.add({ id: uid(), ref: reflecting.key, body, createdAt: now, updatedAt: now });
+    const noteId = uid(); await db.notes.add({ id: noteId, ref: reflecting.key, body, createdAt: now, updatedAt: now });
+    await fileNote(noteId, folder);
     await award('write_note', reflecting.key);
     nav.toast('Reflection saved');
     finishBeat();
@@ -136,6 +139,7 @@ export function PlayerView() {
         <section className="tapestry-beat wells-rise-in" aria-labelledby="beat-label">
           <label id="beat-label" className="label" htmlFor="beat-field">Your reflection</label>
           <textarea id="beat-field" ref={field} className="ta" rows={4} placeholder="What would you like to carry from this passage?" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <FolderTags value={folder} onChange={setFolder} />
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <button className="btn primary" disabled={!draft.trim()} onClick={() => void saveReflection()}>{reflecting.last ? 'Save' : 'Save and continue'}</button>
             <button className="btn" onClick={finishBeat}>{reflecting.last ? 'Done' : 'Continue'}</button>

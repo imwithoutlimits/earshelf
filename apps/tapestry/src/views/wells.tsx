@@ -2,6 +2,8 @@ import { WellIllustration } from '../components/WellIllustration';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { NotesSection } from './notes';
+import { Swatches, setWellSkin, skinStyle, useWellSkins } from '../skins';
+import { Palette } from 'lucide-react';
 import { Sheet, openPlans, useBackLayer, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
@@ -31,6 +33,7 @@ export function Wells() {
   const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], [] as string[]);
+  const skins = useWellSkins();
   const [armed, setArmed] = useState<string | null>(null); const press = useRef<number | undefined>(undefined); const held = useRef(false);
   const endPress = () => window.clearTimeout(press.current);
   const removeWell = async (id: string, name: string) => {
@@ -40,7 +43,7 @@ export function Wells() {
     setArmed(null);
   };
   const row = (id: string, name: string, n: number, mins: number, done: number, now: boolean) => (
-    <div key={id} className="item" style={{ alignItems: 'center', position: 'relative', userSelect: 'none', WebkitTouchCallout: 'none' }}
+    <div key={id} className="item" style={{ alignItems: 'center', position: 'relative', userSelect: 'none', WebkitTouchCallout: 'none', ...skinStyle(skins[id]) }}
       onPointerDown={() => { held.current = false; endPress(); press.current = window.setTimeout(() => { held.current = true; setArmed(id); }, 500); }}
       onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress} onContextMenu={(e) => e.preventDefault()}
       onClickCapture={(e) => { if (held.current) { held.current = false; e.stopPropagation(); e.preventDefault(); } }}>
@@ -101,6 +104,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
 }
 export function WellDetail({ id }: { id: string }) {
   const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
+  const skins = useWellSkins(); const [look, setLook] = useState(false);
   const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
@@ -145,7 +149,7 @@ export function WellDetail({ id }: { id: string }) {
   return (
     <div className="screen">
       <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (confirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
-      <h1 className="h1" style={{ fontSize: 34, marginTop: 6 }}>{w.name}</h1><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
+      <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
         <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
@@ -160,7 +164,9 @@ export function WellDetail({ id }: { id: string }) {
         ...(w.items.length > 0 ? [{ key: 'study', label: 'Study guide', caption: 'Study', icon: <Icon n="book" s={22} />, onClick: () => setGuide(true) }] : []),
         ...(!w.starter && !pick && w.items.length > 1 ? [{ key: 'select', label: 'Select passages to remove', caption: 'Select', icon: <Icon n="list-checks" s={22} />, pressed: false, onClick: () => setPick(new Set()) }] : []),
         ...(w.starter ? [{ key: 'save', label: 'Save as my well', caption: 'Save', icon: <Icon n="mark" s={22} />, onClick: async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } } }] : []),
+        { key: 'look', label: 'Change colour', caption: 'Look', icon: <Palette size={22} />, onClick: () => setLook((v) => !v) },
       ] as ActionIcon[]} />
+      {look && <Swatches value={skins[id]} onPick={(n) => void setWellSkin(id, n)} />}
       {!w.starter && pick && <div className="row between" style={{ marginTop: 14 }} role="toolbar" aria-label="Selected passages"><button className="btn" onClick={() => setPick(null)}>Cancel</button><span className="b" role="status">{pick.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setPick(pick.size === w.items.length ? new Set() : new Set(w.items.map((i) => i.id!).filter(Boolean)))}>{pick.size === w.items.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={pick.size === 0} onClick={() => { if (confirm(`Remove ${pick.size} ${pick.size === 1 ? 'passage' : 'passages'} from “${w.name}”?`)) void removeItems(id, [...pick]).then(() => { nav.toast(`Removed ${pick.size}`); setPick(null); }); }}>Remove</button></span></div>}
       {!w.starter && w.items.length === 0 && <div className="well-empty wells-rise-in" role="region" aria-label="Empty well"><WellIllustration /><h2>This well is quiet.</h2><p className="mut">Give it a first passage to return to. You can add one from Scripture search or choose a passage now.</p><button className="btn primary" onClick={() => setAdd(true)}><Icon n="plus" s={20} />Add a passage</button></div>}
       {w.starter && <p className="sm mut" style={{ marginTop: 12 }}>This is a starter well. Tap the Save icon to make your own copy, where you can add, remove and reorder passages.</p>}

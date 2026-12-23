@@ -5,6 +5,10 @@ import { Sheet, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { formatReference, parseRefKey } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { useNav } from '../nav';
+import { FolderTags, allFolders, fileNote, saveFolders, useFolders } from '../folders';
+import { Swatches } from '../skins';
+import { FolderPlus, Palette, Pencil } from 'lucide-react';
+import { uid } from '@wells/offline';
 
 const hash = async (pin: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`tapestry:${pin}`)))).map((b) => b.toString(16).padStart(2, '0')).join('');
 const title = (ref: string) => { const r = parseRefKey(ref); return r ? formatReference(r) : ref; };
@@ -32,6 +36,13 @@ function NotesVault({ onClose }: { onClose: () => void }) {
   const [open, setOpen] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [pin, setPin] = useState(''); const [setting, setSettingPin] = useState(false);
   const locked = !!lock && !open;
+  const folders = useFolders(); const [at, setAt] = useState('other'); const [painting, setPainting] = useState(false);
+  const here = allFolders(folders).find((x) => x.id === at);
+  const inHere = notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === at);
+  const newFolder = () => { const name = prompt('Folder name')?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); setAt(id); };
+  const rename = () => { const name = prompt('Rename folder', here?.name)?.trim(); if (name) void saveFolders((f) => ({ ...f, list: f.list.map((x) => (x.id === at ? { ...x, name } : x)) })); };
+  const removeFolder = () => { if (!confirm(`Delete “${here?.name}”? Its notes move to Other.`)) return; void saveFolders((f) => ({ ...f, list: f.list.filter((x) => x.id !== at) })); setAt('other'); };
+  const paint = (skin: string) => void saveFolders((f) => (at === 'other' ? { ...f, otherSkin: skin } : { ...f, list: f.list.map((x) => (x.id === at ? { ...x, skin } : x)) }));
   const valid = /^\d{4,6}$/.test(pin);
   const unlock = async () => { if ((await hash(pin)) === lock) { setOpen(true); setPin(''); } else nav.toast('Wrong PIN'); };
   const save = async () => { const h = await hash(pin); setOpen(true); await setSetting('notesPin', h); setPin(''); setSettingPin(false); };
@@ -55,13 +66,21 @@ function NotesVault({ onClose }: { onClose: () => void }) {
             : action('add', 'Add lock', 'Add a PIN lock', <Lock size={22} />, () => setSettingPin((v) => !v)),
         ]} />
         {setting && !lock && <>{input}<ActionIconRow label="Save PIN" align="start" actions={[action('set', 'Set PIN', 'Save this PIN', <KeyRound size={22} />, () => void save(), !valid)]} /></>}
-        {notes.length === 0 && <p className="sm mut">Your notes and reflections will appear here.</p>}
-        {notes.map((n) => { const text = `${title(n.ref)}\n\n${n.body}`; return (
+        <FolderTags value={at} onChange={setAt} />
+        <ActionIconRow label="Folder actions" align="start" actions={[
+          action('new', 'New folder', 'Create a folder', <FolderPlus size={22} />, newFolder),
+          action('colour', 'Colour', 'Change folder colour', <Palette size={22} />, () => setPainting((v) => !v)),
+          ...(at !== 'other' ? [action('rename', 'Rename', 'Rename folder', <Pencil size={22} />, rename), action('drop', 'Delete', 'Delete folder', <Trash2 size={22} />, removeFolder)] : []),
+        ]} />
+        {painting && <Swatches value={here?.skin} onPick={paint} />}
+        {inHere.length === 0 && <p className="sm mut">No notes in this folder yet.</p>}
+        {inHere.map((n) => { const text = `${title(n.ref)}\n\n${n.body}`; return (
           <div key={n.id} className="item" style={{ display: 'block' }}>
             <button style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} aria-expanded={shown === n.id} onClick={() => setShown(shown === n.id ? null : n.id)}>
               <div className="well-name">{title(n.ref)}</div>
               <div className="sm mut" style={shown === n.id ? { whiteSpace: 'pre-wrap' } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.body}</div>
             </button>
+            {shown === n.id && <><span className="sm mut">Move to</span><FolderTags value={at} onChange={(id) => void fileNote(n.id, id)} /></>}
             {shown === n.id && <ActionIconRow label="Note actions" align="start" actions={[
               action('share', 'Share', 'Share note', <Share2 size={22} />, () => void share(text)),
               action('copy', 'Copy', 'Copy note', <Copy size={22} />, () => void copy(text)),
