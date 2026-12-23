@@ -2,14 +2,15 @@ import { mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline'
 import { currentSession } from './api';
 import { dataApiGet, dataApiPut } from './dataApi';
 import { db, settingsChanged } from './db';
+import { syncNotes } from './notesSync';
 
 /**
- * Settings that follow a person between their devices: the journeys they are on and the wells they pinned. Tapestry keeps everything
+ * Settings that follow a person between their devices: the journeys they are on, the wells they pinned, their note folders, well colours and playlist choices. Tapestry keeps everything
  * else on the device. They travel in the person's own row of `user_preferences` (the same table, and the same newest-change-wins
  * rules, that Earshelf uses), so no new table is needed and "delete my content" already clears it.
  * Everything is best effort: offline, nothing is lost, it is simply tried again the next time the app opens, comes back online or is brought to the front.
  */
-export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs'] as const;
+export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs', 'noteFolders', 'wellSkins', 'playlistStarters', 'hiddenStarters', 'playlistOrder'] as const;
 let running = false, timer: ReturnType<typeof setTimeout> | null = null;
 
 async function localPrefs(): Promise<Map<string, LocalPref>> {
@@ -31,6 +32,8 @@ export async function syncPrefs(): Promise<void> {
     // Send what is newer on this device.
     const merged = mergePrefsForPush(SYNCED_SETTINGS, await localPrefs(), cloudPrefs);
     if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await dataApiPut('/v1/preferences', { prefs: merged });
+    // Separate, so a notes problem never stops the other settings from syncing. Runs after them so the two writes do not overlap.
+    await syncNotes().catch(() => {});
   } catch { /* offline or not signed in: tried again later */ }
   finally { running = false; }
 }
