@@ -1,4 +1,4 @@
-import { createAuth, type AuthEnv } from "./auth";
+import { createAuth, type AuthEnv, type AuthInstance } from "./auth";
 import { handleInternalBridge } from "./internal-bridge";
 
 export interface Env extends AuthEnv {
@@ -52,6 +52,23 @@ function corsHeaders(origin: string | null): HeadersInit {
   return headers;
 }
 
+/**
+ * Better Auth keeps setPassword server-only (it has no HTTP route), so the Worker
+ * exposes it. Better Auth still requires a valid session and refuses to overwrite
+ * an existing password.
+ */
+async function setAdminPassword(auth: AuthInstance, request: Request): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as { newPassword?: unknown } | null;
+  if (typeof body?.newPassword !== "string") {
+    return Response.json({ message: "A new password is required." }, { status: 400 });
+  }
+  return auth.api.setPassword({
+    body: { newPassword: body.newPassword },
+    headers: request.headers,
+    asResponse: true,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -92,7 +109,15 @@ export default {
       }
       try {
         const auth = createAuth(env, { adminOnly: true });
-        const response = await auth.handler(request);
+        const isSetPassword =
+          request.method === "POST" && url.pathname === "/api/admin-auth/set-password";
+        // This route bypasses Better Auth's router, so check the origin here (CSRF).
+        if (isSetPassword && !new Headers(cors).has("Access-Control-Allow-Origin")) {
+          return Response.json({ message: "Origin not allowed." }, { status: 403, headers: cors });
+        }
+        const response = isSetPassword
+          ? await setAdminPassword(auth, request)
+          : await auth.handler(request);
         const headers = new Headers(response.headers);
         for (const [k, v] of Object.entries(cors)) headers.set(k, v as string);
         return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
