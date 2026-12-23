@@ -5,6 +5,7 @@ import { Sheet, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { formatReference, parseRefKey } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { useNav } from '../nav';
+import { removeNotes } from '../notesSync';
 import { FolderTags, allFolders, fileNote, saveFolders, useFolders } from '../folders';
 import { Swatches } from '../skins';
 import { FolderPlus, Palette, Pencil } from 'lucide-react';
@@ -46,7 +47,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
   const valid = /^\d{4,6}$/.test(pin);
   const unlock = async () => { if ((await hash(pin)) === lock) { setOpen(true); setPin(''); } else nav.toast('Wrong PIN'); };
   const save = async () => { const h = await hash(pin); setOpen(true); await setSetting('notesPin', h); setPin(''); setSettingPin(false); };
-  const forgot = async () => { if (!confirm('Forgot PIN? This permanently DELETES all your notes and removes the lock.')) return; await db.notes.clear(); await setSetting('notesPin', ''); };
+  const forgot = async () => { if (!confirm('Forgot PIN? This permanently DELETES all your notes, on all your devices, and removes the lock.')) return; await removeNotes(notes.map((n) => n.id)); await setSetting('notesPin', ''); };
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); nav.toast('Copied'); } catch { nav.toast('Could not copy'); } };
   const share = async (text: string) => { if (!navigator.share) return copy(text); try { await navigator.share({ text }); } catch { /* cancelled */ } };
   const action = (key: string, caption: string, label: string, icon: ActionIcon['icon'], onClick: () => void, disabled?: boolean): ActionIcon => ({ key, caption, label, icon, onClick, disabled });
@@ -85,7 +86,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
               action('share', 'Share', 'Share note', <Share2 size={22} />, () => void share(text)),
               action('copy', 'Copy', 'Copy note', <Copy size={22} />, () => void copy(text)),
               action('passage', 'Passage', 'Open the passage', <BookOpen size={22} />, () => { onClose(); nav.go({ t: 'passage', key: n.ref }); }),
-              action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, () => { if (confirm('Delete this note?')) void db.notes.delete(n.id); }),
+              action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, () => { if (confirm('Delete this note?')) void removeNotes([n.id]); }),
             ]} />}
           </div>); })}
       </>}
