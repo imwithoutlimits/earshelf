@@ -1,0 +1,57 @@
+name: Fix notification sheet
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-notice.yml']
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          import sys, pathlib
+          p = pathlib.Path('packages/ui/src/social.tsx')
+          t = p.read_text()
+          edits = [
+              ("import { Sheet } from './Sheet.tsx';",
+               "import { Sheet } from './Sheet.tsx';\nimport { createPortal } from 'react-dom';\nimport './notice.css';"),
+              ('{open && <Sheet label="Notifications"', '{open && createPortal(<Sheet className="notice-sheet notice-list" dismissible={false} label="Notifications"'),
+              ('</Sheet>}\n      {reading && <Sheet label={reading.title}',
+               '</Sheet>, document.body)}\n      {reading && createPortal(<Sheet className="notice-sheet" dismissible={false} label={reading.title}'),
+              ('</Sheet>}\n    </>', '</Sheet>, document.body)}\n    </>'),
+              ('<h2>Notifications</h2>',
+               '<button type="button" className="icon-btn plain" aria-label="Close" onClick={() => setOpen(false)}><X size={22} /></button>\n        <h2>Notifications</h2>'),
+              ('onClick={() => setOpen(true)}',
+               "onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); }}"),
+          ]
+          for old, new in edits:
+              if t.count(old) != 1:
+                  sys.exit('social.tsx is not as expected. Nothing changed.')
+              t = t.replace(old, new)
+          p.write_text(t)
+          pathlib.Path('packages/ui/src/notice.css').write_text("""/* Notifications open from the top and grow with their text, up to the full screen */
+          .sheet-backdrop:has(.notice-sheet):not(#_) { position: fixed !important; inset: 0 !important; display: flex !important; flex-direction: column; justify-content: flex-start !important; align-items: center; padding: 0 !important; z-index: 1000; }
+          .sheet.notice-sheet:not(#_) { position: relative !important; inset: auto !important; transform-origin: top center; animation: notice-drop .24s ease-out !important; width: 100% !important; max-width: 640px; height: auto !important; min-height: 0 !important; max-height: 100dvh !important; margin: 0 !important; overflow-y: auto; box-sizing: border-box; border-radius: 0 0 24px 24px !important; padding: env(safe-area-inset-top, 0px) 20px 24px !important; }
+          .sheet.notice-sheet:not(#_)::before { display: none !important; }
+          .sheet.notice-sheet:not(#_) h2 { margin: 20px 0 12px; }
+          .sheet.notice-sheet:not(#_) button[aria-label="Close"] { position: sticky; top: 12px; float: right !important; margin: 12px -8px 0 12px; width: 44px; height: 44px; display: grid; place-items: center; z-index: 1; }
+          .sheet.notice-sheet:not(#_) p { overflow-wrap: anywhere; line-height: 1.6; }
+          /* The list drops from the bell */
+          .sheet-backdrop:has(.notice-list):not(#_) { padding-top: var(--bell-bottom, 64px) !important; }
+          .sheet.notice-list:not(#_) { transform-origin: top right; max-height: calc(100dvh - var(--bell-bottom, 64px)) !important; border-radius: 24px !important; padding-top: 0 !important; }
+          @media (min-width: 640px) {
+            .sheet-backdrop:has(.notice-list):not(#_) { align-items: flex-end; padding-right: var(--bell-right, 16px) !important; }
+            .sheet.notice-list:not(#_) { max-width: 420px; }
+          }
+          @keyframes notice-drop { from { opacity: 0; transform: translateY(-16px) scale(.96); } to { opacity: 1; transform: none; } }
+          @media (prefers-reduced-motion: reduce) { .sheet.notice-sheet:not(#_) { animation: none !important; } }
+          """)
+          PY
+          git config user.name "notice-fix"
+          git config user.email "notice-fix@users.noreply.github.com"
+          git add -A packages/ui/src
+          git commit -m "Notification sheet fits its message and opens from the top"
+          git push
