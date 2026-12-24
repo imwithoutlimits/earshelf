@@ -138,3 +138,5 @@ function open(message, input, done) {
   (input === null ? ok : field).focus();
 }
 export const askConfirm = (message) => new Promise((done) => open(message, null, (v) => done(v !== null)));
+
+export const askText = (message, value = '') => new Promise((done) => open(message, value, done));

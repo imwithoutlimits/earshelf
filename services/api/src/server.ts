@@ -522,7 +522,7 @@ function cors(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Max-Age', '86400');
-  if (o && config.allowedOrigins.includes(o)) res.setHeader('Access-Control-Allow-Origin', o);
+  if (o && (config.allowedOrigins.includes(o) || /^https:\/\/[a-z0-9-]+\.eartapadmin\.pages\.dev$/.test(o))) res.setHeader('Access-Control-Allow-Origin', o);
 }
 
 createServer(async (req, res) => {

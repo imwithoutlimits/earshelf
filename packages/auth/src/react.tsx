@@ -4,6 +4,7 @@
  */
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { AuthClient } from "./client.ts";
+import "./signin.css";
 
 /** Shared session shape exposed by the Better Auth client. */
 export type AppSession = {

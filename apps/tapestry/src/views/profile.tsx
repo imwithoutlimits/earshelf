@@ -140,7 +140,6 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   return (
     <div className="screen">
       <h1 className="sr-only">Profile</h1>
-      <AccountSettings />
 
       {/* Profile & Plan Card */}
       <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>
@@ -177,10 +176,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </div>
 
         {authClient && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
-        {editingProfile && <div className="stack tapestry-profile-form">
-          <label className="field-sm">Full name<input className="input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label>
-          <button className="btn primary" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
-        </div>}
+        {editingProfile && <AccountSettings onSaved={(name) => void authClient?.updateUser({ name })} />}
         <div className="row" style={{ flexWrap: 'wrap', marginTop: 4, justifyContent: 'center' }}>
           {!user && authClient && (
             <button type="button" className="btn primary" onClick={() => setSignIn(true)}>
