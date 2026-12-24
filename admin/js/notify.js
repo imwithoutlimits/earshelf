@@ -1,15 +1,32 @@
+// Full-page announcements to everyone's bell. Adds itself to the menu.
 import { accessToken } from './auth.js';
-import { askText, toast } from './ui.js';
-const API = (window.ADMIN_CONFIG && window.ADMIN_CONFIG.authUrl) || 'https://earshelf-api.buildingsaasapps.workers.dev';
-// A floating button on the dashboard that sends an announcement to everyone's bell in both apps.
-const btn = document.createElement('button');
-btn.type = 'button'; btn.textContent = 'Notify users'; btn.className = 'btn';
-btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:50';
-btn.onclick = async () => {
-  const app = window.ADMIN_APP === 'tapestry' ? 'tapestry' : 'earshelf', name = app === 'tapestry' ? 'Tapestry' : 'Earshelf';
-  const title = (await askText(`${name} notification title`))?.trim(); if (!title) return;
-  const body = (await askText(`Message to all ${name} users`))?.trim(); if (!body) return;
-  const res = await fetch(`${API}/v1/social/notices`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken()}` }, body: JSON.stringify({ app, title, body }) }).catch(() => null);
-  toast(res?.ok ? `Sent to ${name} users` : 'Could not send it');
-};
-document.body.append(btn);
+import { NAV, VIEWS } from './views.js';
+import { askConfirm, h, toast } from './ui.js';
+
+const API = window.ADMIN_CONFIG?.authUrl || 'https://earshelf-api.buildingsaasapps.workers.dev';
+const draft = { earshelf: { title: '', body: '' }, tapestry: { title: '', body: '' } };
+
+async function notifications({ app }) {
+  const d = draft[app], name = app === 'tapestry' ? 'Tapestry' : 'Earshelf';
+  const title = h('input', { type: 'text', maxlength: 120, value: d.title, oninput: (e) => { d.title = e.target.value; } });
+  const body = h('textarea', { maxlength: 20000, rows: 18, style: { width: '100%', 'box-sizing': 'border-box', 'min-height': '50vh', resize: 'vertical', 'line-height': '1.6' }, oninput: (e) => { d.body = e.target.value; } });
+  body.value = d.body;
+  const send = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    if (!d.title.trim() || !d.body.trim()) return toast('Add a title and a message');
+    if (!(await askConfirm(`Send this to all ${name} users?`))) return;
+    send.disabled = true;
+    const res = await fetch(`${API}/v1/social/notices`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken()}` }, body: JSON.stringify({ app, title: d.title.trim(), body: d.body.trim() }) }).catch(() => null);
+    send.disabled = false;
+    if (!res?.ok) return toast('Could not send it');
+    d.title = d.body = title.value = body.value = '';
+    toast(`Sent to ${name} users`);
+  } }, 'Send notification');
+  return h('div', { class: 'stack' },
+    h('div', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', {}, 'Notifications'), h('p', {}, `Write to everyone using ${name}. It appears under their bell.`))),
+    h('div', { class: 'card stack' }, h('label', { class: 'field' }, h('span', {}, 'Title'), title), h('label', { class: 'field' }, h('span', {}, 'Message'), body), send));
+}
+
+const renewals = NAV.findIndex((n) => n.id === 'renewals');
+NAV[renewals].icon = 'mail';
+NAV.splice(renewals + 1, 0, { id: 'notifications', label: 'Notifications', icon: 'bell' });
+VIEWS.notifications = notifications;
