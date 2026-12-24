@@ -1,3 +1,4 @@
+import { NotificationBell, AccountSettings } from '@wells/ui';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -258,6 +259,8 @@ export function Settings() {
 
   return (
     <section className="page settings-page wells-stagger">
+      <NotificationBell />
+      <AccountSettings />
       {/* Tier 1: Profile & Sanctuary Header (no Sync now button) */}
       <div className="card stack settings-profile-card">
         <div className="settings-identity settings-identity-centered">
