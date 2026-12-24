@@ -1,23 +1,24 @@
-/* Sign-in layout: full screen, centred logo and heading, field icons on the right. Uses the app's own fonts and colours. */
-.sheet:has(.auth-screen) { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important; overflow-y: auto; }
-.sheet:has(.auth-screen) .sheet-handle { display: none; }
-.auth-screen { min-height: 100dvh; box-sizing: border-box; padding: 24px !important; display: flex; flex-direction: column; justify-content: center; }
-.auth-layout { display: flex !important; flex-direction: column; gap: 24px; width: 100%; max-width: 420px; margin: 0 auto; }
+/* Sign-in layout. :not(#_) outranks the older per-app rules in styles.css and modern.css. */
+.sheet:has(.auth-screen):not(#_) { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important; overflow-y: auto; }
+.sheet:has(.auth-screen):not(#_) .sheet-handle { display: none !important; }
+.auth-screen:not(#_) { min-height: 100dvh !important; box-sizing: border-box; padding: 24px !important; display: flex !important; flex-direction: column; justify-content: center; }
+.auth-screen:not(#_) .auth-layout { display: flex !important; flex-direction: column !important; gap: 24px !important; width: 100%; max-width: 420px !important; margin: 0 auto !important; }
 
-/* Logo at the top, centred */
-.auth-story { display: flex !important; justify-content: center; padding: 0 !important; margin: 0 !important; min-height: 0 !important; background: none !important; border: 0 !important; }
-.auth-story > :not(.auth-mark) { display: none !important; }
-.auth-mark { display: flex !important; justify-content: center; margin: 0 !important; }
+/* App icon at the top, centred */
+.auth-screen:not(#_) .auth-story { display: flex !important; justify-content: center !important; visibility: visible !important; width: 100%; padding: 0 !important; margin: 0 !important; min-height: 0 !important; background: none !important; border: 0 !important; }
+.auth-screen:not(#_) .auth-story > :not(.auth-mark) { display: none !important; }
+.auth-screen:not(#_) .auth-mark { display: flex !important; justify-content: center !important; width: 100%; margin: 0 !important; }
+.auth-screen:not(#_) .auth-brand-icon { display: block !important; width: 88px !important; height: 88px !important; border-radius: 20px; margin: 0 auto !important; }
 
-.auth-card.auth-card-v2 { width: 100%; margin: 0 !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
-.auth-hero { text-align: center; }
-.auth-form-kicker { display: none; }
+/* Centred heading */
+.auth-screen:not(#_) .auth-card { width: 100%; margin: 0 !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+.auth-screen:not(#_) .auth-hero, .auth-screen:not(#_) .auth-hero * { text-align: center !important; }
+.auth-screen:not(#_) .auth-form-kicker { display: none !important; }
 
-/* Text on the left, icon on the right */
-.auth-field { position: relative; display: block; }
-.auth-field .auth-input { width: 100%; box-sizing: border-box; height: 52px; padding: 0 52px 0 16px !important; text-align: left; }
-.auth-field-icon { position: absolute !important; left: auto !important; right: 16px !important; top: 26px !important; transform: translateY(-50%) !important; display: flex; pointer-events: none; }
-.auth-eye { position: absolute !important; left: auto !important; right: 4px !important; top: 4px !important; transform: none !important; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; color: inherit; }
-.auth-eye svg { width: 20px; height: 20px; }
-/* The password field shows only the eye */
-.auth-field:has(.auth-eye) .auth-field-icon { display: none !important; }
+/* Text far left, icon far right, in both boxes */
+.auth-screen:not(#_) .auth-field { position: relative !important; display: block !important; }
+.auth-screen:not(#_) .auth-input { width: 100% !important; box-sizing: border-box; height: 52px !important; padding: 0 52px 0 16px !important; text-align: left !important; }
+.auth-screen:not(#_) .auth-field-icon { position: absolute !important; left: auto !important; right: 16px !important; top: 26px !important; transform: translateY(-50%) !important; display: flex !important; pointer-events: none; }
+.auth-screen:not(#_) .auth-eye { position: absolute !important; left: auto !important; right: 4px !important; top: 4px !important; bottom: auto !important; transform: none !important; width: 44px !important; height: 44px !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; display: grid !important; place-items: center; background: none !important; border: 0 !important; color: inherit; }
+.auth-screen:not(#_) .auth-eye svg { width: 20px; height: 20px; }
+.auth-screen:not(#_) .auth-field:has(.auth-eye) .auth-field-icon { display: none !important; }
