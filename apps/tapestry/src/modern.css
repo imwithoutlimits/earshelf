@@ -253,3 +253,19 @@ body { font-size: var(--text-body); }
 .tapestry-profile-card .tapestry-profile-form{width:100%;}
 /* Keep the play/pause icon visible on the filled button while a voice is loading or speaking. */
 .mini.is-speaking .play, .mini.is-preparing .play { color: var(--fg); }
+
+/* Text inside a highlight always takes the contrasting colour chosen for it. */
+.read [data-hl] * { color: inherit !important; }
+
+/* Sign in and sign up fit on one screen. */
+.auth-story { display: none !important; }
+.auth-layout { display: flex !important; flex-direction: column; justify-content: center; min-height: 100dvh; padding: 12px 16px; box-sizing: border-box; }
+.auth-card { gap: 10px !important; padding: 18px !important; margin: 0 auto !important; width: 100%; max-width: 420px; }
+.auth-form-kicker, .auth-sub { display: none; }
+.auth-card .auth-title { font-size: 26px; margin: 0; }
+.auth-card input, .auth-card .btn { min-height: 46px; }
+/* The eye sits inside the password box, on the left, in place of the lock. */
+.auth-card :has(> .auth-eye) { position: relative; }
+.auth-card :has(> .auth-eye) > .auth-field-icon { display: none; }
+.auth-card .auth-eye { position: absolute !important; left: 6px !important; right: auto !important; top: 5px !important; transform: none; width: 36px !important; height: 36px !important; min-height: 36px !important; margin: 0; padding: 0; border: 0; background: transparent; display: grid; place-items: center; z-index: 1; }
+.auth-card :has(> .auth-eye) > input { padding-left: 48px !important; }
