@@ -27,7 +27,7 @@ export const useWellSkins = () => useLiveQuery(() => getSetting<Record<string, s
 const toHex = (h: number, l: number) => { const f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - 0.75 * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
 
 /** Drag a finger across: left to right changes the hue, top to bottom goes from light to dark. */
-function Palette({ value, onPick }: { value?: string; onPick: (hex: string) => void }) {
+export function Palette({ value, onPick }: { value?: string; onPick: (hex: string) => void }) {
   const [hex, setHex] = useState(value?.startsWith('#') ? value : '#7a3bb5');
   const at = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); const c = (n: number) => Math.min(1, Math.max(0, n)); const next = toHex(c((e.clientX - r.left) / r.width) * 359, 0.85 - c((e.clientY - r.top) / r.height) * 0.7); setHex(next); return next; };
   return (

@@ -80,7 +80,7 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
 
   return (
     <section className="page">
-      <header className="page-head"><button className="icon-btn" onClick={onBack} aria-label="Close search"><ArrowLeft size={22} /></button><h1>Search</h1></header>
+      <header className="page-head"><button className="icon-btn" onClick={onBack} aria-label="Close search"><ArrowLeft size={22} /></button><h1 className="sr-only">Search</h1></header>
       <div className="search-box">
         <SearchIcon size={20} aria-hidden />
         <input className="text-input" type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'ask' ? 'Ask a question about what you have saved' : byMeaning ? 'Describe what you are looking for' : 'Search titles and text across your library'} aria-label="Search your library" />

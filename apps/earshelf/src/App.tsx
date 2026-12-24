@@ -1,3 +1,4 @@
+import { NotificationBell } from '@wells/ui';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { readThemeMirror, themeAttribute, writeThemeMirror } from './themeMirror';
 import { Activity as ActivityIcon, Library as LibraryIcon, Mic as MicIcon, Plus, Search as SearchIcon, User, WifiOff } from 'lucide-react';
@@ -373,6 +374,7 @@ export default function App() {
         <header className="app-topbar">
           <span className="app-wordmark">earshelf</span>
           <div className="app-topbar-actions">
+            <NotificationBell />
             {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
               <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to EarShelf"><MicIcon size={23} /></button>

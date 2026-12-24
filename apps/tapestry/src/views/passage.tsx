@@ -1,5 +1,5 @@
 import { FolderTags, fileNote } from '../folders';
-import { inkOn } from '../skins';
+import { inkOn, Palette, SKINS } from '../skins';
 import { sharedTransitionName } from '@wells/ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
@@ -36,6 +36,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   const selectedMarked = useLiveQuery(() => selectedKeys.length ? db.bookmarks.where('ref').anyOf(selectedKeys).count() : Promise.resolve(0), [k, selectedVerses.join(',')], 0);
   const chapterHighlights = useLiveQuery(() => p && ref ? db.highlights.where('ref').anyOf(p.verses.map((v) => `${ref.book.code}.${ref.chapter}.${v.n}`)).toArray() : Promise.resolve([] as HighlightRow[]), [k, p], [] as HighlightRow[]);
   const [folder, setFolder] = useState('other');
+  const [customHl, setCustomHl] = useState(''); const [pickingHl, setPickingHl] = useState(false);
   const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
   useEffect(() => { void loadPassage(k).then(setP); setSelectedVerses([]); setHighlightPicker(false); setStudyKey(k); }, [k]);
   useEffect(() => {
@@ -117,11 +118,15 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
               { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => { setStudyKey(selectionKey); setOrig(true); } },
             ] as ActionIcon[]} />
             {highlightPicker && <div className="tapestry-highlight-palette" role="group" aria-label="Highlight colour">
+              <button type="button" className="tapestry-highlight-swatch" aria-label="Any colour" aria-expanded={pickingHl} onClick={() => setPickingHl((v) => !v)}>⋮</button>
+              {pickingHl && <span style={{ flex: '0 0 240px' }}><Palette value={customHl} onPick={(hex) => { setCustomHl(hex); setPickingHl(false); }} /></span>}
               <span className="sm mut">Highlight colour</span>
               {[
                 { label: 'Yellow', color: '#FDE68A' }, { label: 'Green', color: '#BBF7D0' },
                 { label: 'Blue', color: '#BFDBFE' }, { label: 'Pink', color: '#FBCFE8' },
                 { label: 'Purple', color: '#DDD6FE' }, { label: 'Orange', color: '#FED7AA' },
+                ...Object.entries(SKINS).map(([label, v]) => ({ label, color: v.split(',')[0] })),
+                ...(customHl ? [{ label: 'Your colour', color: customHl }] : []),
               ].map((choice) => {
                 const applied = selectedKeys.length > 0 && selectedKeys.every((key) => chapterHighlights.some((item) => item.ref === key && item.color === choice.color));
                 return <button key={choice.label} type="button" className="tapestry-highlight-swatch" aria-label={applied ? `Remove ${choice.label.toLowerCase()} highlight from selected verses` : `Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={applied ? `Remove ${choice.label} highlight` : choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {

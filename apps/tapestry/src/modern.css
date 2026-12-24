@@ -267,5 +267,9 @@ body { font-size: var(--text-body); }
 /* The eye sits inside the password box, on the left, in place of the lock. */
 .auth-card :has(> .auth-eye) { position: relative; }
 .auth-card :has(> .auth-eye) > .auth-field-icon { display: none; }
-.auth-card .auth-eye { position: absolute !important; left: 6px !important; right: auto !important; top: 5px !important; transform: none; width: 36px !important; height: 36px !important; min-height: 36px !important; margin: 0; padding: 0; border: 0; background: transparent; display: grid; place-items: center; z-index: 1; }
+.auth-card .auth-eye { position: absolute !important; left: 6px !important; right: auto !important; top: 50%; transform: translateY(-50%); width: 36px !important; height: 36px !important; min-height: 36px !important; margin: 0; padding: 0; border: 0; background: transparent; display: grid; place-items: center; z-index: 1; }
 .auth-card :has(> .auth-eye) > input { padding-left: 48px !important; }
+
+.tapestry-topbar{display:flex;align-items:center;justify-content:space-between;flex:none;padding:calc(env(safe-area-inset-top,0px) + 8px) 18px 6px;background:var(--bg);z-index:30}
+.tapestry-topbar>span{font:600 1.5rem/1 var(--font-reading,serif);letter-spacing:-.03em;color:var(--ink)}
+.sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
