@@ -1,0 +1,23 @@
+/* Sign-in layout: full screen, centred logo and heading, field icons on the right. Uses the app's own fonts and colours. */
+.sheet:has(.auth-screen) { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important; overflow-y: auto; }
+.sheet:has(.auth-screen) .sheet-handle { display: none; }
+.auth-screen { min-height: 100dvh; box-sizing: border-box; padding: 24px !important; display: flex; flex-direction: column; justify-content: center; }
+.auth-layout { display: flex !important; flex-direction: column; gap: 24px; width: 100%; max-width: 420px; margin: 0 auto; }
+
+/* Logo at the top, centred */
+.auth-story { display: flex !important; justify-content: center; padding: 0 !important; margin: 0 !important; min-height: 0 !important; background: none !important; border: 0 !important; }
+.auth-story > :not(.auth-mark) { display: none !important; }
+.auth-mark { display: flex !important; justify-content: center; margin: 0 !important; }
+
+.auth-card.auth-card-v2 { width: 100%; margin: 0 !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+.auth-hero { text-align: center; }
+.auth-form-kicker { display: none; }
+
+/* Text on the left, icon on the right */
+.auth-field { position: relative; display: block; }
+.auth-field .auth-input { width: 100%; box-sizing: border-box; height: 52px; padding: 0 52px 0 16px !important; text-align: left; }
+.auth-field-icon { position: absolute !important; left: auto !important; right: 16px !important; top: 26px !important; transform: translateY(-50%) !important; display: flex; pointer-events: none; }
+.auth-eye { position: absolute !important; left: auto !important; right: 4px !important; top: 4px !important; transform: none !important; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; color: inherit; }
+.auth-eye svg { width: 20px; height: 20px; }
+/* The password field shows only the eye */
+.auth-field:has(.auth-eye) .auth-field-icon { display: none !important; }
