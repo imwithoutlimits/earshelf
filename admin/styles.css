@@ -98,3 +98,7 @@ a.btn{text-decoration:none}.filters{grid-template-columns:repeat(auto-fit,minmax
 .dd-list::backdrop{background:rgba(10,15,30,.45)}
 .dd-list button{display:block;width:100%;padding:12px 14px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left}
 .dd-list button[aria-pressed=true]{background:#eef1fa;font-weight:700}
+
+/* dark fields */
+.dd-btn, dialog, dialog button:not([style*="background:var(--acc"]) { background-color: var(--panel2) !important; color: inherit !important; }
+.dd-btn { width: 100%; min-height: 44px; text-align: left; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(128,128,128,.35); font: inherit; }

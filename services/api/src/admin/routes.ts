@@ -24,7 +24,7 @@ export interface AdminDeps {
 
 const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 const CODE_RE = /^[A-Za-z0-9_-]{3,32}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i; // only to keep anything else out of a database query
+const UUID = /^[A-Za-z0-9_-]{8,64}$/; // only to keep anything else out of a database query
 export const LIMIT_KEYS = ['limit_ai_requests', 'limit_tts_minutes', 'limit_db_mb', 'limit_storage_mb'] as const;
 const DEFAULT_LIMITS: Record<string, number | null> = { limit_ai_requests: null, limit_tts_minutes: null, limit_db_mb: 500, limit_storage_mb: 1024 };
 const mb = (bytes: number) => Math.round((bytes / 1048576) * 10) / 10;

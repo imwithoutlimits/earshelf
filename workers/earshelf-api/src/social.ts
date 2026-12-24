@@ -73,7 +73,7 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
   }
   if (path === "/v1/social/notices" && request.method === "POST") {
     if (!admin) return fail("Admins only.", 403);
-    const title = String(body.title ?? "").trim().slice(0, 120), text = String(body.body ?? "").trim().slice(0, 5000);
+    const title = String(body.title ?? "").trim().slice(0, 120), text = String(body.body ?? "").trim().slice(0, 20000);
     if (!title || !text) return fail("A title and a message are needed.");
     await db.prepare(`INSERT INTO notices (id, title, body, created_at, app) VALUES (?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), title, text, Date.now(), body.app === "tapestry" ? "tapestry" : "earshelf").run();
     return reply({ ok: true });
