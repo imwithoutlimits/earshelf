@@ -66,34 +66,59 @@ export function NotificationBell() {
   );
 }
 
-export function AccountSettings() {
+/** The Edit profile form. Uses each app's own field and button classes, so fonts and colours match. */
+export function AccountSettings({ onSaved }: { onSaved?: (name: string) => void }) {
   const data = useMe();
-  const [f, setF] = useState({ name: '', username: '', birthYear: '', birthMonth: '', current: '', next: '', code: '' }); const [msg, setMsg] = useState('');
+  const [f, setF] = useState({ name: '', username: '', birthYear: '', birthMonth: '', current: '', next: '' });
+  const [code, setCode] = useState('');
+  const [asking, setAsking] = useState<'profile' | 'password' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
   useEffect(() => { if (data) setF((x) => ({ ...x, name: data.name, username: data.username ?? '', birthYear: String(data.birthYear ?? ''), birthMonth: String(data.birthMonth ?? '') })); }, [data?.name, data?.username, data?.birthYear, data?.birthMonth]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const run = (job: () => Promise<unknown>, done = 'Saved') => { setMsg(''); void job().then(async () => { setMsg(done); await refresh(); }).catch((e: Error) => setMsg(e.message)); };
-  if (!data) return <p role="status">Account settings are unavailable right now. Check that you are signed in and online.</p>;
-  const field = { width: '100%', boxSizing: 'border-box' as const, padding: 12, borderRadius: 12, border: '1px solid rgba(128,128,128,.35)', background: 'transparent', color: 'inherit', font: 'inherit', marginBottom: 8 };
-  const input = (k: keyof typeof f, label: string, extra: object = {}) => <label style={{ display: 'block' }}>{label}<input style={field} value={f[k]} onChange={set(k)} {...extra} /></label>;
+  if (!data) return <p role="status">Your account details couldn’t load. Check your connection.</p>;
+
+  /** First tap emails a code when one is needed; the second tap saves. */
+  const submit = async (kind: 'profile' | 'password') => {
+    setBusy(true); setMsg('');
+    const needsCode = kind === 'password' || f.username.trim().replace(/^@/, '').toLowerCase() !== (data.username ?? '');
+    try {
+      if (needsCode && (asking !== kind || code.length < 6)) {
+        await api!.post('/v1/social/code', {}).catch((e: Error) => { if (!/just sent/i.test(e.message)) throw e; });
+        setAsking(kind); setMsg(`Enter the code sent to ${data.email}.`);
+      } else {
+        if (kind === 'profile') { await api!.put({ ...f, code }); onSaved?.(f.name.trim()); }
+        else { await api!.post('/v1/social/password', { current: f.current, next: f.next, code }); setF((x) => ({ ...x, current: '', next: '' })); }
+        setAsking(null); setCode(''); setMsg(kind === 'profile' ? 'Profile saved.' : 'Password updated.');
+        await refresh();
+      }
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'Something went wrong.'); setCode(''); setAsking(null); }
+    finally { setBusy(false); }
+  };
+
+  const gap = { display: 'flex', flexDirection: 'column' as const, gap: 16, width: '100%', textAlign: 'left' as const };
+  const full = { width: '100%', boxSizing: 'border-box' as const };
+  const input = (k: keyof typeof f, label: string, extra: object = {}) => <label className="field field-sm">{label}<input className="input text-input" style={full} value={f[k]} onChange={set(k)} {...extra} /></label>;
+  const codeBox = (kind: 'profile' | 'password') => asking === kind && <label className="field field-sm">Code<input className="input text-input" style={full} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus /></label>;
   return (
-    <section aria-label="Account" style={{ margin: '16px 0' }}>
-      <h3>Account</h3>
-      {input('name', 'Name')}
-      <label style={{ display: 'block' }}>Email<input style={{ ...field, opacity: 0.7 }} value={data.email} readOnly /></label>
-      {input('username', 'Username', { maxLength: 21, autoCapitalize: 'none', placeholder: '4 or more characters', disabled: Date.now() < data.nextChange })}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>Born
-        <Select aria-label="Birth month" value={f.birthMonth} onChange={set('birthMonth')}><option value="">Month</option>{Array.from({ length: 12 }, (_, i) => <option key={i} value={String(i + 1)}>{new Date(2000, i).toLocaleString(undefined, { month: 'long' })}</option>)}</Select>
-        <Select aria-label="Birth year" value={f.birthYear} onChange={set('birthYear')}><option value="">Year</option>{Array.from({ length: 100 }, (_, i) => String(new Date().getFullYear() - 13 - i)).map((y) => <option key={y} value={y}>{y}</option>)}</Select>
+    <div style={gap}>
+      {input('name', 'Full name', { autoComplete: 'name' })}
+      <label className="field field-sm">Email<input className="input text-input" style={{ ...full, opacity: 0.7 }} value={data.email} readOnly /></label>
+      {input('username', 'Username', { maxLength: 21, autoCapitalize: 'none', disabled: Date.now() < data.nextChange })}
+      <div className="field field-sm">DOB
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <Select aria-label="Birth month" value={f.birthMonth} onChange={set('birthMonth')}><option value="">Month</option>{Array.from({ length: 12 }, (_, i) => <option key={i} value={String(i + 1)}>{new Date(2000, i).toLocaleString(undefined, { month: 'long' })}</option>)}</Select>
+          <Select aria-label="Birth year" value={f.birthYear} onChange={set('birthYear')}><option value="">Year</option>{Array.from({ length: 100 }, (_, i) => String(new Date().getFullYear() - 13 - i)).map((y) => <option key={y} value={y}>{y}</option>)}</Select>
+        </div>
       </div>
-      <p className="sm">Changing your username or password needs a code from your email.</p>
-      <button type="button" className="btn" onClick={() => run(() => api!.post('/v1/social/code', {}), 'Code sent. Check your email.')}>Email me a code</button>
-      {input('code', 'Code', { inputMode: 'numeric', maxLength: 6 })}
-      <button type="button" className="btn primary" onClick={() => run(() => api!.put({ ...f }))}>Save profile</button>
-      <h3>Password</h3>
+      {codeBox('profile')}
+      <button type="button" className="btn primary wide" style={full} disabled={busy || !f.name.trim()} onClick={() => void submit('profile')}>{asking === 'profile' ? 'Confirm' : 'Save profile'}</button>
+      <strong style={{ marginTop: 8 }}>Password</strong>
       {input('current', 'Current password', { type: 'password', autoComplete: 'current-password', placeholder: 'Leave empty if you have none' })}
       {input('next', 'New password', { type: 'password', autoComplete: 'new-password', placeholder: '8 or more characters' })}
-      <button type="button" className="btn" disabled={f.next.length < 8} onClick={() => run(() => api!.post('/v1/social/password', { current: f.current, next: f.next, code: f.code }))}>Update password</button>
+      {codeBox('password')}
+      <button type="button" className="btn wide" style={full} disabled={busy || f.next.length < 8} onClick={() => void submit('password')}>{asking === 'password' ? 'Confirm' : 'Update password'}</button>
       {msg && <p role="status">{msg}</p>}
-    </section>
+    </div>
   );
 }
