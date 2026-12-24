@@ -1,3 +1,5 @@
+import { startSocial } from '@wells/ui';
+import { dataApiGet, dataApiPost, dataApiPut } from './dataApi';
 import '@fontsource-variable/inter';
 import '@wells/design-tokens/tokens.css';
 import './styles.css';
@@ -19,3 +21,9 @@ document.documentElement.dataset.app = 'earshelf';
 registerSW({ immediate: true });
 installGlobalHandlers();
 createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
+
+startSocial({
+  get: () => dataApiGet('/v1/social/me'),
+  put: (b) => dataApiPut('/v1/social/me', b),
+  post: (path, b) => dataApiPost(path, b),
+});
