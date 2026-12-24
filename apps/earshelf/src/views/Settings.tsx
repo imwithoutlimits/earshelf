@@ -259,7 +259,6 @@ export function Settings() {
 
   return (
     <section className="page settings-page wells-stagger">
-      <AccountSettings />
       {/* Tier 1: Profile & Sanctuary Header (no Sync now button) */}
       <div className="card stack settings-profile-card">
         <div className="settings-identity settings-identity-centered">
@@ -274,7 +273,7 @@ export function Settings() {
           </div>
           {user && <button type="button" className="settings-pill-btn wells-pressable" onClick={() => { setProfileName(displayName); setProfileEmail(user.user.email ?? ''); setEditingProfile((v) => !v); }}><Pencil size={15} /> {editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         </div>
-        {editingProfile && <div className="profile-edit-form"><label className="field">Full name<input className="text-input" value={profileName} onChange={(e) => setProfileName(e.target.value)} autoComplete="name" /></label><label className="field">Email address<input className="text-input" type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} autoComplete="email" /></label><label className="field">New password<input className="text-input" type="password" value={profilePassword} onChange={(e) => setProfilePassword(e.target.value)} placeholder="Leave blank to keep current password" autoComplete="new-password" /></label><button className="btn primary wide" type="button" disabled={profileBusy || !profileName.trim()} onClick={() => void saveProfile()}>{profileBusy ? 'Saving…' : 'Save profile'}</button></div>}
+        {editingProfile && <AccountSettings onSaved={(name) => void Promise.all([authClient.updateUser({ name }), dataApiPut('/v1/profile', { display_name: name })])} />}
 
         <div className="settings-profile-billing">
           <button type="button" className="settings-pill-btn wells-pressable" onClick={() => setSheet('plan')}>Plan &amp; billing</button>
