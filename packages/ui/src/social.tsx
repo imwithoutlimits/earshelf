@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Bell, X } from 'lucide-react';
 import { Select } from './Select.tsx';
 import { Sheet } from './Sheet.tsx';
+import { createPortal } from 'react-dom';
+import './notice.css';
 
 export interface Share { id: string; from: string; title: string; body: string; ref: string; status: 'pending' | 'accepted'; at: number }
 export interface Notice { id: string; title: string; body: string; at: number }
@@ -45,10 +47,11 @@ export function NotificationBell() {
   const waiting = data?.shares.some((s) => s.status === 'pending') || data?.notices.some((n) => !readIds().includes(n.id));
   return (
     <>
-      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={() => setOpen(true)} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
+      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
         <Bell size={19} />{waiting && <span aria-hidden style={{ position: 'absolute', top: 6, right: 6, width: 10, height: 10, borderRadius: 9, background: '#e5484d' }} />}
       </button>
-      {open && <Sheet label="Notifications" onClose={() => setOpen(false)}>
+      {open && createPortal(<Sheet className="notice-sheet notice-list" dismissible={false} label="Notifications" onClose={() => setOpen(false)}>
+        <button type="button" className="icon-btn plain" aria-label="Close" onClick={() => setOpen(false)}><X size={22} /></button>
         <h2>Notifications</h2>
         {!data?.shares.length && !data?.notices.length && <p>Nothing yet.</p>}
         {data?.notices.map((n) => <button key={n.id} type="button" onClick={() => { setOpen(false); openNotice(n); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)', fontWeight: readIds().includes(n.id) ? 400 : 700 }}>{n.title}</button>)}
@@ -56,12 +59,12 @@ export function NotificationBell() {
           <summary><strong>@{s.from}</strong> shared “{s.title}”</summary>
           {s.status === 'accepted' ? <p style={{ whiteSpace: 'pre-wrap' }}>{s.body}</p> : <div style={{ display: 'flex', gap: 8, marginTop: 10 }}><button type="button" className="btn primary" onClick={() => void answer(s, true)}>Accept</button><button type="button" className="btn" onClick={() => void answer(s, false)}>Decline</button></div>}
         </details>)}
-      </Sheet>}
-      {reading && <Sheet label={reading.title} onClose={() => openNotice(null)}>
+      </Sheet>, document.body)}
+      {reading && createPortal(<Sheet className="notice-sheet" dismissible={false} label={reading.title} onClose={() => openNotice(null)}>
         <button type="button" className="icon-btn plain" aria-label="Close" onClick={() => openNotice(null)} style={{ float: 'right' }}><X size={22} /></button>
         <h2>{reading.title}</h2>
         <p style={{ whiteSpace: 'pre-wrap' }}>{reading.body}</p>
-      </Sheet>}
+      </Sheet>, document.body)}
     </>
   );
 }
