@@ -1,3 +1,6 @@
+import { startSocial } from '@wells/ui';
+import { dataApiGet, dataApiPost, dataApiPut } from './dataApi';
+import { db } from './db';
 import '@wells/design-tokens/tokens.css';
 import '@wells/design-tokens/motion.css';
 import { StrictMode } from 'react';
@@ -22,3 +25,10 @@ installLockScreen();
 registerSW({ immediate: true, onRegisteredSW: (_url, reg) => { if (!reg) return; const check = () => void reg.update().catch(() => {}); setInterval(check, 30 * 60_000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); }); } });
 
 createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary appName="tapestry" onError={(e, w, x) => reportError(e, w, x)}><App /></ErrorBoundary></StrictMode>);
+
+startSocial({
+  get: () => dataApiGet('/v1/social/me'),
+  put: (b) => dataApiPut('/v1/social/me', b),
+  post: (path, b) => dataApiPost(path, b),
+  accept: async (s) => { const now = Date.now(); await db.notes.add({ id: crypto.randomUUID(), ref: s.ref || 'JHN.1.1', body: `From @${s.from}:\n${s.body}`, createdAt: now, updatedAt: now }); },
+});
