@@ -1,7 +1,7 @@
 name: Fix people, plans and fields
 on:
   push:
-    branches: [correcting-last-merge]
+    branches: [main, correcting-last-merge]
     paths: ['.github/workflows/fix-batch.yml']
 permissions:
   contents: write
@@ -23,16 +23,14 @@ jobs:
           # "Choose a person": sign-in IDs are not UUIDs
           sub('services/api/src/admin/routes.ts', r'(?m)^const UUID = .*$',
               lambda m: 'const UUID = /^[A-Za-z0-9_-]{8,64}$/; // only to keep anything else out of a database query', 1)
-          # Plans: each server was rejecting its own app
-          for path in ('workers/earshelf-api/src/routes/product.ts', 'workers/tapestry-api/src/routes/product.ts'):
-              def plan(m):
-                  b = m.group(0)
-                  b, a = re.subn(r'if \(requestedProduct !== "\w+"\)', 'if (requestedProduct !== "earshelf" && requestedProduct !== "tapestry")', b)
-                  b, c = re.subn(r"product = '\w+'\"(\s*\)\.bind\(uid)\)", r'product = ?"\1, requestedProduct)', b)
-                  if (a, c) != (1, 2):
-                      sys.exit(f'{path} plan section is not as expected. Nothing changed.')
-                  return b
-              sub(path, r'if \(path === "/v1/plan".*?(?=if \(path === "/v1/entitlements")', plan, 1, re.S)
+          # Each app's server file was uploaded into the other's folder: swap them back
+          e = 'workers/earshelf-api/src/routes/product.ts'
+          t = 'workers/tapestry-api/src/routes/product.ts'
+          es, ts = pathlib.Path(e).read_text(), pathlib.Path(t).read_text()
+          if 'routes for Tapestry.' in es and 'routes for Earshelf.' in ts:
+              out[e], out[t] = ts, es
+          elif not ('routes for Earshelf.' in es and 'routes for Tapestry.' in ts):
+              sys.exit('The product files are not as expected. Nothing changed.')
           # Longer notifications
           sub('workers/earshelf-api/src/social.ts', re.escape('String(body.body ?? "").trim().slice(0, 5000)'),
               lambda m: 'String(body.body ?? "").trim().slice(0, 20000)', 1)
@@ -45,5 +43,5 @@ jobs:
           PY
           git config user.name "batch-fix"
           git config user.email "batch-fix@users.noreply.github.com"
-          git commit -am "Fix person details, plan lookup, notification length and dark fields"
+          git commit -am "Fix person details, swapped product routes, notification length and dark fields"
           git push
