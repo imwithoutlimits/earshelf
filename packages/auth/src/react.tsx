@@ -103,9 +103,9 @@ export function SignIn({
         if (error) throw new Error(error.message ?? "Could not send link");
         setMsg({ kind: "ok", text: "Check your email for the sign-in link." });
       } else if (mode === "up") {
-        const { error } = await auth.signUp.email({ email, password, name: email.split("@")[0] ?? "User" });
+        const { error } = await auth.signUp.email({ email, password, name: email.split("@")[0] ?? "User", callbackURL: window.location.origin });
         if (error) throw new Error(error.message ?? "Could not create account");
-        setMsg({ kind: "ok", text: "Account created. You are signed in." });
+        setMsg({ kind: "ok", text: "Check your email to confirm your address, then sign in." });
       } else {
         const { error } = await auth.signIn.email({ email, password });
         if (error) throw new Error(error.message ?? "Could not sign in");

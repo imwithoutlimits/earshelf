@@ -136,7 +136,7 @@ export function Activity() {
     return [...unique.values()].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
   }, [remote, localTimeline]);
 
-  if (!s) return <div className="screen"><h1 className="h1">Activity</h1><div className="sec" role="status">Loading your activity…</div></div>;
+  if (!s) return <div className="screen"><h1 className="sr-only">Activity</h1><div className="sec" role="status">Loading your activity…</div></div>;
   const analyticsEvents = (usableSnapshot(remote) && Array.isArray(remote.activityEvents) ? remote.activityEvents : null) ?? events.map((e) => ({ day: e.day, kind: e.kind, amount: e.amount }));
   const by = new Map<string, number>(); (s.weekEvents ?? []).forEach((e) => by.set(e.kind, (by.get(e.kind) ?? 0) + e.amount));
   const nextId = s.badges.next?.id;
@@ -166,7 +166,7 @@ export function Activity() {
 
   return (
     <div className="screen">
-      <h1 className="h1">Activity</h1>
+      <h1 className="sr-only">Activity</h1>
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
         <span className="sm mut">{remote ? `Across your devices · synced ${syncedAt ? new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'just now'}` : 'Activity saved on this device'}</span>
         <button className="pill" style={{ minHeight: 44 }} onClick={() => { setRemoteLoading(true); void (async () => { try { await syncPrefs(); await flush(); const pending = await db.settings.get('pendingTargetDays'); if (pending && Number.isInteger(pending.value) && Number(pending.value) >= 1 && Number(pending.value) <= 7) { await api.apiPost('/v1/tapestry/target', { days: Number(pending.value) }); await db.settings.delete('pendingTargetDays'); } const r = await api.apiGet<ActivitySnapshot>('/v1/tapestry/activity'); setRemote(r); setSyncedAt(Date.now()); setRemoteError(''); } catch (e) { setRemoteError(e instanceof Error ? e.message : 'Could not sync activity.'); } finally { setRemoteLoading(false); } })(); }} disabled={remoteLoading}>{remoteLoading ? 'Syncing…' : 'Sync activity'}</button>

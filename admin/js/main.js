@@ -1,3 +1,4 @@
+import './notify.js';
 import { api, ApiError, demoMode } from './api.js';
 import { authRedirectError, consumeRedirect, getSession, googleSignIn, hasPasswordCredential, passwordSignIn, setAccountPassword, signOut } from './auth.js';
 import { clear, closeAllOverlays, h, icon, toast } from './ui.js';

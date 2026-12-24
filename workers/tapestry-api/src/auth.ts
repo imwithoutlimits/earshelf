@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { bearer, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
 import { schema } from "./schema";
+import { accountEmails } from "./emails";
 
 export type AuthEnv = {
   AUTH_DB: D1Database;
@@ -41,8 +42,10 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:4174",
       "http://127.0.0.1:5174",
     ],
+    ...accountEmails(env, "Tapestry", "https://tapestry.lehemnetwork.org"),
     emailAndPassword: {
       enabled: true,
+      autoSignIn: false,
       minPasswordLength: 8,
       requireEmailVerification: false,
     },

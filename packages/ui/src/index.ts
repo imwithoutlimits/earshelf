@@ -22,3 +22,4 @@ export {
 export { withViewTransition, sharedTransitionName } from './viewTransition.ts';
 export { TimeSelect } from './TimeSelect.tsx';
 export { askConfirm, askText } from './dialogs.ts';
+export { NotificationBell, AccountSettings, startSocial, sendShare, type SocialApi, type Share } from './social.tsx';

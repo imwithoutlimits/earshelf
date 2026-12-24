@@ -61,7 +61,7 @@ export function Review({ onClose, onOpen }: { onClose: () => void; onOpen: (docI
 
   return (
     <section className="page">
-      <header className="page-head"><button className="icon-btn" onClick={onClose} aria-label="Back"><ArrowLeft size={22} /></button><h1>Review</h1></header>
+      <header className="page-head"><button className="icon-btn" onClick={onClose} aria-label="Back"><ArrowLeft size={22} /></button><h1 className="sr-only">Review</h1></header>
 
       {!queue ? (
         <div className="stack">

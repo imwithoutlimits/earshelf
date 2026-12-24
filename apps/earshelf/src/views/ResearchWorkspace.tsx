@@ -363,7 +363,7 @@ export function ResearchWorkspace({ onBack, initialTab = 'web', initialProjectId
   }
 
   return <section className="page research-workspace">
-    <header className="page-head"><button className="icon-btn" onClick={onBack} aria-label="Back to Wells"><ArrowLeft size={22} /></button><h1>Wells</h1></header>
+    <header className="page-head"><button className="icon-btn" onClick={onBack} aria-label="Back to Wells"><ArrowLeft size={22} /></button><h1 className="sr-only">Wells</h1></header>
     <div className="research-workspace-intro"><span className="research-kicker">A QUIET PLACE TO INVESTIGATE</span><h2>Discover. Understand. Retain.</h2><p>Research new questions on the web, or find what your own library already knows.</p></div>
     <div className="research-tabs" role="tablist" aria-label="Wells capabilities"><button role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'active' : ''} onClick={() => setTab('web')}><Search size={17} /> Research the web</button><button role="tab" aria-selected={tab === 'library'} className={tab === 'library' ? 'active' : ''} onClick={() => setTab('library')}><BookOpen size={17} /> Ask your library</button><button role="tab" aria-selected={tab === 'explore'} className={tab === 'explore' ? 'active' : ''} onClick={() => setTab('explore')}><Compass size={17} /> Explore a topic</button><button role="tab" aria-selected={tab === 'projects'} className={tab === 'projects' ? 'active' : ''} onClick={() => setTab('projects')}><History size={17} /> My research</button></div>
     {tab === 'web' ? <>

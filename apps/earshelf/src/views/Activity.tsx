@@ -224,7 +224,7 @@ export function Activity({ onOpen, onReview }: { onOpen: (docId: string, blockId
 
   return (
     <section className="page">
-      <header className="page-head"><h1>Activity</h1></header>
+      <header className="page-head"><h1 className="sr-only">Activity</h1></header>
       <Stats />
       <section className="learning-overview" aria-labelledby="learning-overview-title">
         <div className="row-end activity-section-head"><h2 className="sub grow" id="learning-overview-title">Your learning, at a glance</h2><span className="hint">Beyond listening time</span></div>

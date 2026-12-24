@@ -1,3 +1,5 @@
+import { sendShare } from '@wells/ui';
+import { AtSign } from 'lucide-react';
 import { askConfirm, askText } from '@wells/ui';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -8,7 +10,8 @@ import { db, getSetting, setSetting } from '../db';
 import { useNav } from '../nav';
 import { removeNotes } from '../notesSync';
 import { FolderTags, allFolders, fileNote, saveFolders, useFolders } from '../folders';
-import { Swatches } from '../skins';
+import { Swatches, skinStyle } from '../skins';
+import { FolderInput, MoreVertical, NotebookPen } from 'lucide-react';
 import { FolderPlus, Palette, Pencil } from 'lucide-react';
 import { uid } from '@wells/offline';
 
@@ -38,7 +41,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
   const [open, setOpen] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [pin, setPin] = useState(''); const [setting, setSettingPin] = useState(false);
   const locked = !!lock && !open;
-  const folders = useFolders(); const [at, setAt] = useState('other'); const [painting, setPainting] = useState(false);
+  const folders = useFolders(); const [at, setAt] = useState('other'); const [painting, setPainting] = useState(false); const [menu, setMenu] = useState<string | null>(null); const [moving, setMoving] = useState(false);
   const here = allFolders(folders).find((x) => x.id === at);
   const inHere = notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === at);
   const newFolder = async () => { const name = (await askText('Folder name'))?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); setAt(id); };
@@ -68,7 +71,14 @@ function NotesVault({ onClose }: { onClose: () => void }) {
             : action('add', 'Add lock', 'Add a PIN lock', <Lock size={22} />, () => setSettingPin((v) => !v)),
         ]} />
         {setting && !lock && <>{input}<ActionIconRow label="Save PIN" align="start" actions={[action('set', 'Set PIN', 'Save this PIN', <KeyRound size={22} />, () => void save(), !valid)]} /></>}
-        <FolderTags value={at} onChange={setAt} />
+        <div role="group" aria-label="Folders" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, margin: '14px 0 6px' }}>
+          {allFolders(folders).map((f) => { const skin = skinStyle(f.skin); const bg = (skin.background as string) ?? 'var(--soft)'; return (
+            <button key={f.id} type="button" aria-pressed={at === f.id} onClick={() => { setAt(f.id); setPainting(false); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', textAlign: 'center' }}>
+              <span aria-hidden style={{ display: 'block', width: '45%', height: 10, borderRadius: '8px 10px 0 0', background: bg }} />
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 68, borderRadius: '0 12px 12px 12px', background: bg, color: skin.color ?? 'var(--ink)', fontWeight: 700, fontSize: 20, boxShadow: 'inset 0 6px 0 rgba(255,255,255,.18), 0 6px 14px rgba(0,0,0,.2)', outline: at === f.id ? '3px solid var(--acc)' : 'none' }}>{notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === f.id).length}</span>
+              <span className="sm" style={{ display: 'block', marginTop: 6, fontWeight: at === f.id ? 700 : 400 }}>{f.name}</span>
+            </button>); })}
+        </div>
         <ActionIconRow label="Folder actions" align="start" actions={[
           action('new', 'New folder', 'Create a folder', <FolderPlus size={22} />, newFolder),
           action('colour', 'Colour', 'Change folder colour', <Palette size={22} />, () => setPainting((v) => !v)),
@@ -76,20 +86,29 @@ function NotesVault({ onClose }: { onClose: () => void }) {
         ]} />
         {painting && <Swatches value={here?.skin} onPick={paint} />}
         {inHere.length === 0 && <p className="sm mut">No notes in this folder yet.</p>}
-        {inHere.map((n) => { const text = `${title(n.ref)}\n\n${n.body}`; return (
-          <div key={n.id} className="item" style={{ display: 'block' }}>
-            <button style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }} aria-expanded={shown === n.id} onClick={() => setShown(shown === n.id ? null : n.id)}>
-              <div className="well-name">{title(n.ref)}</div>
-              <div className="sm mut" style={shown === n.id ? { whiteSpace: 'pre-wrap' } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.body}</div>
-            </button>
-            {shown === n.id && <><span className="sm mut">Move to</span><FolderTags value={at} onChange={(id) => void fileNote(n.id, id)} /></>}
-            {shown === n.id && <ActionIconRow label="Note actions" align="start" actions={[
-              action('share', 'Share', 'Share note', <Share2 size={22} />, () => void share(text)),
-              action('copy', 'Copy', 'Copy note', <Copy size={22} />, () => void copy(text)),
-              action('passage', 'Passage', 'Open the passage', <BookOpen size={22} />, () => { onClose(); nav.go({ t: 'passage', key: n.ref }); }),
-              action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, async () => { if (await askConfirm('Delete this note?')) void removeNotes([n.id]); }),
-            ]} />}
-          </div>); })}
+        {inHere.map((n) => { const text = `${title(n.ref)}\n\n${n.body}`; const openNow = shown === n.id; return (
+          <article key={n.id} style={{ border: '1px solid var(--line)', background: 'var(--surf)', borderRadius: 20, padding: 14, marginTop: 10 }}>
+            <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+              <span aria-hidden style={{ width: 52, height: 64, flex: 'none', borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--soft)', ...skinStyle(here?.skin) }}><NotebookPen size={20} /></span>
+              <button type="button" aria-expanded={openNow} onClick={() => { setShown(openNow ? null : n.id); setMenu(null); }} style={{ all: 'unset', cursor: 'pointer', flex: 1, minWidth: 0 }}>
+                <span className="well-name" style={{ display: 'block' }}>{title(n.ref)}</span>
+                <span className="sm mut" style={{ display: 'block' }}>{new Date(n.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                <span style={{ display: 'block', marginTop: 4, whiteSpace: openNow ? 'pre-wrap' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.body}</span>
+              </button>
+              <button type="button" className="icon-btn plain" aria-label="Note options" aria-expanded={menu === n.id} onClick={() => { setMenu(menu === n.id ? null : n.id); setMoving(false); }}><MoreVertical size={20} /></button>
+            </div>
+            {menu === n.id && <>
+              <ActionIconRow label="Note actions" align="start" actions={[
+                action('share', 'Share', 'Share outside the app', <Share2 size={22} />, () => void share(text)),
+                action('send', 'To user', 'Share with a username', <AtSign size={22} />, async () => { const to = await askText('Their username'); if (!to?.trim()) return; try { await sendShare(to, title(n.ref), n.body, n.ref); nav.toast('Invitation sent'); } catch (e) { nav.toast((e as Error).message); } }),
+                action('copy', 'Copy', 'Copy note', <Copy size={22} />, () => void copy(text)),
+                action('move', 'Move', 'Move to a folder', <FolderInput size={22} />, () => setMoving((v) => !v)),
+                action('passage', 'Passage', 'Open the passage', <BookOpen size={22} />, () => { onClose(); nav.go({ t: 'passage', key: n.ref }); }),
+                action('delete', 'Delete', 'Delete note', <Trash2 size={22} />, async () => { if (await askConfirm('Delete this note?')) void removeNotes([n.id]); }),
+              ]} />
+              {moving && <FolderTags value={at} onChange={(id) => { void fileNote(n.id, id); setMenu(null); }} />}
+            </>}
+          </article>); })}
       </>}
     </Sheet>
   );

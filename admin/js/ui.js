@@ -118,7 +118,7 @@ function open(message, input, done) {
   const dlg = document.createElement('dialog');
   dlg.style.cssText = `border:1px solid ${line};border-radius:22px;padding:22px;width:min(88vw,360px);background:${v};color:${ink};font:inherit;box-shadow:0 24px 60px rgba(0,0,0,.4)`;
   const text = document.createElement('p'); text.textContent = message; text.style.cssText = 'margin:0 0 16px;line-height:1.45;font-weight:600';
-  const field = document.createElement('input'); field.value = input ?? ''; field.maxLength = 60; field.setAttribute('aria-label', message);
+  const field = document.createElement('input'); field.value = input ?? ''; field.maxLength = 5000; field.setAttribute('aria-label', message);
   field.style.cssText = `display:block;width:100%;box-sizing:border-box;margin:0 0 16px;padding:12px 14px;border-radius:14px;border:1px solid ${line};background:transparent;color:inherit;font:inherit`;
   const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:flex-end;gap:10px';
   const button = (label, main, act) => {

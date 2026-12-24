@@ -1,3 +1,4 @@
+import { AccountSettings } from '@wells/ui';
 import { askConfirm } from '@wells/ui';
 import { useEffect, useState } from 'react';
 import { Camera, Pencil } from 'lucide-react';
@@ -138,7 +139,8 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
 
   return (
     <div className="screen">
-      <h1 className="h1">Profile</h1>
+      <h1 className="sr-only">Profile</h1>
+      <AccountSettings />
 
       {/* Profile & Plan Card */}
       <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>

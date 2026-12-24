@@ -1,3 +1,4 @@
+import { NotificationBell } from '@wells/ui';
 import { useEffect, useState, useCallback } from 'react';
 import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -61,6 +62,7 @@ export function App() {
       <div className="app">
         <nav className="tabs" aria-label="Primary">{TABS.map(([id, label]) => <button key={id} aria-current={!top && tab === id ? 'page' : undefined} onClick={() => nav.tab(id)}><Icon n={label} />{label}</button>)}</nav>
         <div className="main" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' }}>
+          <header className="tapestry-topbar"><span>Tapestry</span><NotificationBell /></header>
           <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
           <AmbientHost />
           {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}

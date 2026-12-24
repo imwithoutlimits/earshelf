@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { bearer, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
 import { schema } from "./schema";
+import { accountEmails } from "./emails";
 
 /**
  * Keep Better Auth's admin-only diagnostic logs useful without dumping request
@@ -152,8 +153,10 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
       "http://localhost:4173",
       "http://127.0.0.1:5173",
     ],
+    ...(adminOnly ? {} : accountEmails(env, "Earshelf", "https://earshelf.lehemnetwork.org")),
     emailAndPassword: {
       enabled: true,
+      autoSignIn: false,
       minPasswordLength: 8,
       requireEmailVerification: false, // set true once Resend is verified
     },
