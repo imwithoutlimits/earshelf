@@ -1,0 +1,43 @@
+name: Fix profile screens
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix-profile.yml']
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Edit only the profile lines
+        run: |
+          python3 - <<'PY'
+          import re, sys, pathlib
+          if 'onSaved' not in pathlib.Path('packages/ui/src/social.tsx').read_text():
+              sys.exit('Upload the new social.tsx first, then run this again. Nothing changed.')
+          files = {
+              'apps/earshelf/src/views/Settings.tsx': ('profile-edit-form',
+                  "{editingProfile && <AccountSettings onSaved={(name) => void Promise.all([authClient.updateUser({ name }), dataApiPut('/v1/profile', { display_name: name })])} />}"),
+              'apps/tapestry/src/views/profile.tsx': ('stack tapestry-profile-form',
+                  "{editingProfile && <AccountSettings onSaved={(name) => void authClient?.updateUser({ name })} />}"),
+          }
+          results = {}
+          for path, (css, new) in files.items():
+              text = pathlib.Path(path).read_text()
+              text, a = re.subn(r'(?m)^[ \t]*<AccountSettings />[ \t]*\r?\n', '', text)
+              block = r'\{editingProfile && <div className="' + css + r'">.*?</div>\}'
+              text, b = re.subn(block, lambda m: new, text, flags=re.S)
+              if (a, b) != (1, 1):
+                  sys.exit(f'{path} is not as expected. Nothing changed.')
+              results[path] = text
+          for path, text in results.items():
+              pathlib.Path(path).write_text(text)
+          PY
+      - name: Commit
+        run: |
+          git config user.name "profile-fix"
+          git config user.email "profile-fix@users.noreply.github.com"
+          git commit -am "Move account settings under Edit profile"
+          git push
