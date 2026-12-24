@@ -148,6 +148,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
       "https://earshelf.pages.dev",
       "https://eartapadmin.pages.dev",
       "https://*.earshelf.pages.dev",
+      "https://*.eartapadmin.pages.dev",
       "https://earshelf.lehemnetwork.org",
       "http://localhost:5173",
       "http://localhost:4173",

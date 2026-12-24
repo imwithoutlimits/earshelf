@@ -30,7 +30,7 @@ function corsHeaders(origin: string | null): HeadersInit {
       isAllowed =
         parsed.protocol === "https:" &&
         parsed.port === "" &&
-        parsed.hostname.endsWith(".earshelf.pages.dev") &&
+        (parsed.hostname.endsWith(".earshelf.pages.dev") || parsed.hostname.endsWith(".eartapadmin.pages.dev")) &&
         parsed.origin === origin;
     } catch {
       isAllowed = false;
