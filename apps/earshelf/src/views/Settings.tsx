@@ -468,7 +468,7 @@ export function Settings() {
 
       {confirmSignOut && (
         <ConfirmSheet
-          title="Sign out of earshelf?"
+          title="Sign out of Finishora?"
           body={pending > 0 ? "Your synced library will remain in your account. Any changes still waiting to sync will be kept safely on this device and retried when you sign back into this same account." : "Your synced library will remain in your account. You can sign back in any time on this device or another."}
           action="Sign out"
           onClose={() => setConfirmSignOut(false)}

@@ -58,7 +58,7 @@ export function NaturalVoice({ docId, bookOnly = false }: { docId?: string; book
   useEffect(() => { if (dialogueVoice && voices.length && !voices.some((v) => v.id === dialogueVoice)) setDialogueVoice(''); }, [voices, dialogueVoice, setDialogueVoice]);
   useEffect(() => { if (docId) void downloadStats(docId).then(setStats); }, [docId, busy]);
 
-  if (!user) return <p className="hint">Sign in to use natural voices. They need your account and a connection to the earshelf server.</p>;
+  if (!user) return <p className="hint">Sign in to use natural voices. They need your account and a connection to the Finishora server.</p>;
   if (capabilityState.loading) return <p className="hint" role="status">Checking for natural voices…</p>;
   if (capabilityState.error) return <p className="error-text" role="alert">Natural voices could not load: {capabilityState.error}</p>;
   if (!caps) return <p className="hint" role="status">Natural voice information is not available yet. Please try again.</p>;

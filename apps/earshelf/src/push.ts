@@ -56,12 +56,12 @@ export type PushResult = { ok: true } | { ok: false; message: string };
 
 export async function enablePush(prefs: NotifyPrefs): Promise<PushResult> {
   try {
-    if (!pushSupported()) return { ok: false, message: 'This browser cannot show reminders. On an iPhone, add earshelf to your Home Screen first, then open it from there.' };
+    if (!pushSupported()) return { ok: false, message: 'This browser cannot show reminders. On an iPhone, add Finishora to your Home Screen first, then open it from there.' };
     if (!(await currentSession())?.user?.id) return { ok: false, message: 'Sign in first, so reminders can follow you across your devices.' };
     const cfg = await apiGet<{ enabled: boolean; publicKey: string }>('/v1/earshelf/push/config');
     if (!cfg.enabled) return { ok: false, message: 'Reminders are not switched on for this server yet.' };
     const permission = await Notification.requestPermission();
-    if (permission !== 'granted') return { ok: false, message: 'Notifications are blocked for earshelf. Allow them in your browser or phone settings, then try again.' };
+    if (permission !== 'granted') return { ok: false, message: 'Notifications are blocked for Finishora. Allow them in your browser or phone settings, then try again.' };
     const reg = await navigator.serviceWorker.ready;
     const key = keyBytes(cfg.publicKey);
     let sub = await reg.pushManager.getSubscription();

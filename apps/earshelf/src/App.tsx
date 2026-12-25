@@ -354,7 +354,7 @@ export default function App() {
     return voiceChat(command, history);
   };
 
-  if (!ready) return <div className="splash wells-splash" role="status"><img className="splash-mark" src="/icons/icon-512.png" alt="" aria-hidden="true" /><strong>earshelf</strong><span>A private reading room that listens.</span></div>;
+  if (!ready) return <div className="splash wells-splash" role="status"><img className="splash-mark" src="/icons/icon-512.png" alt="" aria-hidden="true" /><strong>Finishora</strong><span>A private reading room that listens.</span></div>;
   if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
 
   return (
@@ -362,7 +362,7 @@ export default function App() {
     <div className={reader ? 'shell reading' : 'shell'}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>Skip to content</a>
       <nav className="sidenav" aria-label="Primary">
-        <div className="brand">earshelf</div>
+        <div className="brand">Finishora</div>
         {NAV.map(({ id, label, Icon }) => (
           <button key={id} className={view === id && !reader && (!researchWorkspace || id === 'wells') ? 'nav-item active' : 'nav-item'} aria-current={view === id && !reader && (!researchWorkspace || id === 'wells') ? 'page' : undefined} onClick={() => goTo(id)}>
             <Icon size={22} /><span>{label}</span>
@@ -372,12 +372,12 @@ export default function App() {
 
       <main className="content" id="main" tabIndex={-1} ref={mainRef}>
         <header className="app-topbar">
-          <span className="app-wordmark">earshelf</span>
+          <span className="app-wordmark">Finishora</span>
           <div className="app-topbar-actions">
             <NotificationBell />
             {view === 'home' && !reader && !researchWorkspace && !reviewing && !searching && <>
               <button className="icon-btn app-topbar-action" onClick={() => setSearching(true)} aria-label="Search your library"><SearchIcon size={23} /></button>
-              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to EarShelf"><MicIcon size={23} /></button>
+              <button className="icon-btn app-topbar-action" onClick={() => setVoiceOpen(true)} aria-label="Talk to Finishora"><MicIcon size={23} /></button>
               <button className="icon-btn app-topbar-action" onClick={() => { setImportMode('file'); setImporting(true); }} aria-label="Add a document"><Plus size={27} /></button>
             </>}
             {view !== 'settings' && !reader && <button className="account-shortcut" onClick={() => goTo('settings')} aria-label="Open your profile">{avatarUrl ? <img src={avatarUrl} alt="" /> : <span>{accountName.trim().charAt(0).toUpperCase()}</span>}</button>}

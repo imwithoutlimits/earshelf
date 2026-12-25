@@ -27,7 +27,7 @@ export function Reminders() {
   return (
     <div className="stack">
       <p className="hint">At most three a day, and none once you have listened: a morning daily read, a nudge to pick up where you left off, and an evening reminder when a streak is at risk. Nothing is sent at night, and fewer if you have been away.</p>
-      {!supported && <p className="hint">This browser cannot show reminders. On an iPhone or iPad, add earshelf to your Home Screen and open it from there.</p>}
+      {!supported && <p className="hint">This browser cannot show reminders. On an iPhone or iPad, add Finishora to your Home Screen and open it from there.</p>}
       {supported && !user && <p className="hint">Sign in to turn on reminders, so they follow you across your devices.</p>}
       {supported && user && (
         <>

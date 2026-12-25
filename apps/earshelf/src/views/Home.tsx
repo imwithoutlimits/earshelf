@@ -95,7 +95,7 @@ function ShareBox({ title, sourceUrl }: { title: string; sourceUrl?: string }) {
     const link = makeShareLink(location.origin, sourceUrl);
     if (!link) { setNote('That address cannot be shared.'); return; }
     try {
-      if (navigator.share) { await navigator.share({ title, text: `${title}: listen to it in earshelf`, url: link }); return; }
+      if (navigator.share) { await navigator.share({ title, text: `${title}: listen to it in Finishora`, url: link }); return; }
       await navigator.clipboard.writeText(link);
       setNote('Link copied. Paste it into a message.');
     } catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) setNote('Could not share. Copy the address from your browser instead.'); }
@@ -307,7 +307,7 @@ export function Home({ onOpen, onResume, startingId, onImport, onReview, onResea
   const readyFirstDoc = firstImportReady ? lib.find((x) => x.doc.id === firstImportReady) : undefined;
   return (
     <section className="page home">
-      {!selecting && welcomeKind && <section className={`welcome-copy${welcomeVisible ? '' : ' is-hidden'}`} aria-live="polite" aria-hidden={!welcomeVisible}><p className="eyebrow">YOUR LISTENING ROOM</p><h2>{welcomeKind === 'first' ? 'Welcome to earshelf,' : 'Welcome back,'} {welcomeName}.</h2><p>{welcomeKind === 'first' ? 'Your reading and listening room is ready.' : 'Pick up where you left off, discover something new, or keep learning.'}</p></section>}
+      {!selecting && welcomeKind && <section className={`welcome-copy${welcomeVisible ? '' : ' is-hidden'}`} aria-live="polite" aria-hidden={!welcomeVisible}><p className="eyebrow">YOUR LISTENING ROOM</p><h2>{welcomeKind === 'first' ? 'Welcome to Finishora,' : 'Welcome back,'} {welcomeName}.</h2><p>{welcomeKind === 'first' ? 'Your reading and listening room is ready.' : 'Pick up where you left off, discover something new, or keep learning.'}</p></section>}
       {selecting ? (
         <header className="home-head select-head" role="toolbar" aria-label="Selected books">
           <button className="icon-btn" onClick={() => setSelected(null)} aria-label="Cancel selection"><X size={22} /></button>

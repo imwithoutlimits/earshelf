@@ -121,7 +121,7 @@ export function Search({ onOpen, onBack }: { onOpen: (docId: string, blockId?: s
           )}
         </div>
       ) : q.trim().length < 2 ? (
-        <div className="empty"><p>{byMeaning ? 'Describe an idea and earshelf finds the passages about it, even when the words differ.' : 'Search finds exact words and phrases in every document on this device.'}</p></div>
+        <div className="empty"><p>{byMeaning ? 'Describe an idea and Finishora finds the passages about it, even when the words differ.' : 'Search finds exact words and phrases in every document on this device.'}</p></div>
       ) : byMeaning ? (
         <>
           {busy && <p className="hint" role="status">Searching…</p>}

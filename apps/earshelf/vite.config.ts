@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
-        name: 'earshelf',
-        short_name: 'earshelf',
+        name: 'Finishora',
+        short_name: 'Finishora',
         description: 'Import anything you need to read, and listen to it.',
         ...shareTarget,
         theme_color: '#0E0E10',
