@@ -27,10 +27,10 @@ import { addComment, addItem, createVault, deleteVault, displayNameFor, joinVaul
 import { jobStatus, startExport } from './exportJob.ts';
 import { report } from './monitor.ts';
 import { logStartupReport, probeKokoro, setupReport, testKokoroVoice } from './diagnostics.ts';
-import { tapestryRoutes } from './tapestry/routes.ts';
+import { wellsgemRoutes } from './tapestry/routes.ts';
 import { earshelfActivityRoutes } from './earshelf/activity.ts';
 import { earshelfPushRoutes, startPushScheduler } from './earshelf/push.ts';
-import { adminRoutes, isVerifiedTapestryAdmin, startAdminTracking, trackRequest } from './admin/wire.ts';
+import { adminRoutes, isVerifiedWellsGemAdmin, startAdminTracking, trackRequest } from './admin/wire.ts';
 
 type Json = Record<string, unknown>;
 interface Ctx { user: { id: string; email?: string; token: string }; body: Json; query: URLSearchParams; origin: string; base: string; allowGemini: boolean; plan: () => Promise<Plan> }
@@ -468,7 +468,7 @@ const routes: Record<string, Route> = {
   } },
 };
 
-Object.assign(routes, tapestryRoutes({ limit, bad, isAdmin: isVerifiedTapestryAdmin }));
+Object.assign(routes, wellsgemRoutes({ limit, bad, isAdmin: isVerifiedWellsGemAdmin }));
 Object.assign(routes, earshelfActivityRoutes({ limit, bad }));
 Object.assign(routes, earshelfPushRoutes({ limit, bad }));
 Object.assign(routes, adminRoutes({ limit }));
@@ -575,7 +575,7 @@ createServer(async (req, res) => {
     report(e, `${req.method} ${url.pathname}`);
     res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'server_error', message: 'Something went wrong on our side. Try again in a moment.' }));
   }
-}).listen(config.port, () => console.log(`wells api (earshelf + tapestry) listening on ${config.port}`));
+}).listen(config.port, () => console.log(`wells api (earshelf + wellsgem) listening on ${config.port}`));
 logStartupReport();
 startPodcastSweeper();
 startPushScheduler();

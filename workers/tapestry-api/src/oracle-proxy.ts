@@ -5,7 +5,7 @@ export async function forwardOracleRequest(
   fetcher: typeof fetch = fetch,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const origin = (configuredOrigin || 'https://earshelf-api-tapestry.duckdns.org').replace(/\/$/, '');
+  const origin = (configuredOrigin || 'https://earshelf-api-wellsgem.duckdns.org').replace(/\/$/, '');
   const upstreamRequest = new Request(origin + url.pathname + url.search, request);
   upstreamRequest.headers.set('X-App-Source', 'tapestry');
   const geminiConsent = request.headers.get('X-AI-Gemini-Consent');

@@ -10,12 +10,12 @@ This is the transferable playbook: architecture, the failure catalogue that
 taught it, runbooks, and a checklist for duplicating the engine in a new
 product. It describes the Research Workstation (`services/api/src/ai/`),
 which shares the provider pool with summaries, ask-your-library, flashcards
-and Tapestry AI features.
+and WellsGem AI features.
 
 ## 1. Architecture at a glance
 
 ```
-Browser (EarShelf/Tapestry PWA, Cloudflare Pages)
+Browser (EarShelf/WellsGem PWA, Cloudflare Pages)
   -> product Worker (Better Auth, D1/R2 gateway, research proxy, consent header)
     -> Oracle/Coolify API (services/api, in-process research worker)
       -> provider pool (Groq, Gemini*, Cloudflare Workers AI, OpenRouter)

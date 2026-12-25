@@ -89,7 +89,7 @@ export const PITCH: Record<ProductName, Record<Plan, PlanPitch>> = {
 /**
  * Which paid plans can be bought today, per app. A plan stays off sale until real features back it up; a Pro made only of
  * "Soon" items should not be sold. The plans screen shows it as "Coming soon" and the server refuses to start a checkout for it.
- * Tapestry Pro went on sale once it had real features of its own (study guide, spaced recall, streak insights).
+ * WellsGem Pro went on sale once it had real features of its own (study guide, spaced recall, streak insights).
  */
 export const SELLABLE: Record<ProductName, ReadonlyArray<'plus' | 'pro'>> = {
   earshelf: ['plus', 'pro'],

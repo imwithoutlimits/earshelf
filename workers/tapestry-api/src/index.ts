@@ -15,6 +15,7 @@ export interface Env extends AuthEnv {
 
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
+    "https://wellgems.app",
     "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
     "http://localhost:5174",
@@ -114,7 +115,7 @@ export default {
       } catch (error) {
         // Preserve CORS on unexpected failures so the browser can show the
         // actual auth error instead of the opaque "Failed to fetch" message.
-        console.error('[tapestry-auth] request failed:', error);
+        console.error('[wellsgem-auth] request failed:', error);
         return Response.json(
           { error: 'auth_unavailable', message: 'Authentication could not complete. Check the Worker logs for the underlying error.' },
           { status: 500, headers: cors }

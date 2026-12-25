@@ -30,7 +30,7 @@ const TABS: Array<[Tab, string]> = [['home', 'Home'], ['wells', 'Wells'], ['acti
 function Onboarding({ onDone }: { onDone: () => void }) {
   const [topic, setTopic] = useState<string>('Courage'); const [mins, setMins] = useState<'3' | '5' | '10'>('5'); const [reflect, setReflect] = useState<'scripture' | 'reflect'>('reflect');
   return (
-    <Sheet label="Welcome to Tapestry" className="tapestry-onboarding" onClose={() => void setSetting('onboarded', true)}>
+    <Sheet label="Welcome to WellsGem" className="wellsgem-onboarding" onClose={() => void setSetting('onboarded', true)}>
       <p className="label">A QUIET PLACE TO RETURN TO SCRIPTURE</p>
       <h2>Return to the text.</h2>
       <p className="mut">Choose a theme and a little time. We’ll prepare a place to begin; you can change everything later.</p>
@@ -56,13 +56,13 @@ export function App() {
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
   useBackLayer(tab !== 'home', () => withViewTransition(() => setTab('home')));
-  if (onboarded === undefined) return <div className="tapestry-splash" role="status"><svg className="tapestry-splash-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5C16 19 9 29 9 39c0 9 8 15 23 25 15-10 23-16 23-25C55 29 48 19 32 5z" fill="none" stroke="#6C536C" strokeWidth="3"/><path d="M32 11v46M18 26c9 4 19 4 28 0M14 39c11 5 25 5 36 0" fill="none" stroke="#C39562" strokeWidth="3" strokeLinecap="round"/></svg><strong>tapestry</strong><span>A quiet place to return to scripture.</span></div>;
+  if (onboarded === undefined) return <div className="wellsgem-splash" role="status"><img className="wellsgem-splash-mark" src="/icons/wellsgem-icon-512.png" alt="" aria-hidden="true" /><strong>WellsGem</strong><span>A quiet place to return to scripture.</span></div>;
   return (
     <AuthContext.Provider value={session}><NavCtx.Provider value={nav}>
       <div className="app">
         <nav className="tabs" aria-label="Primary">{TABS.map(([id, label]) => <button key={id} aria-current={!top && tab === id ? 'page' : undefined} onClick={() => nav.tab(id)}><Icon n={label} />{label}</button>)}</nav>
         <div className="main" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' }}>
-          <header className="tapestry-topbar"><span>Tapestry</span><NotificationBell /></header>
+          <header className="wellsgem-topbar"><span>WellsGem</span><NotificationBell /></header>
           <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
           <AmbientHost />
           {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}

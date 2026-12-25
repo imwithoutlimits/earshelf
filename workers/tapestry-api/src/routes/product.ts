@@ -1,6 +1,6 @@
 import { handleSocial } from "../social";
 /**
- * Product data routes for Tapestry.
+ * Product data routes for WellsGem.
  */
 import type { AuthInstance } from "../auth";
 import type { ProductEnv } from "../db/client";
@@ -31,8 +31,8 @@ export async function handleProductRoutes(
   const db = env.TAPESTRY_DB;
   const sharedDb = (env as any).SHARED_DB || db;
 
-  // Legacy Tapestry Scripture API compatibility. Bible passage reads use the
-  // imported D1 WEB text; personal entries are stored as Tapestry highlights.
+  // Legacy WellsGem Scripture API compatibility. Bible passage reads use the
+  // imported D1 WEB text; personal entries are stored as WellsGem highlights.
   const scriptureTranslation = (value: string | null) => {
     const requested = (value || "WEB").trim();
     return /^(web|world english bible|engwebp)$/i.test(requested) ? "engwebp" : requested;

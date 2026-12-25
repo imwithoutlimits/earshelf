@@ -4,10 +4,10 @@ import { NAV, VIEWS } from './views.js';
 import { askConfirm, h, toast } from './ui.js';
 
 const API = window.ADMIN_CONFIG?.authUrl || 'https://earshelf-api.buildingsaasapps.workers.dev';
-const draft = { earshelf: { title: '', body: '' }, tapestry: { title: '', body: '' } };
+const draft = { earshelf: { title: '', body: '' }, wellsgem: { title: '', body: '' } };
 
 async function notifications({ app }) {
-  const d = draft[app], name = app === 'tapestry' ? 'Tapestry' : 'Earshelf';
+  const d = draft[app], name = app === 'tapestry' ? 'WellsGem' : 'Earshelf';
   const title = h('input', { type: 'text', maxlength: 120, value: d.title, oninput: (e) => { d.title = e.target.value; } });
   const body = h('textarea', { maxlength: 20000, rows: 18, style: { width: '100%', 'box-sizing': 'border-box', 'min-height': '50vh', resize: 'vertical', 'line-height': '1.6' }, oninput: (e) => { d.body = e.target.value; } });
   body.value = d.body;

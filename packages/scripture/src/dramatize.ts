@@ -1,5 +1,5 @@
 /**
- * Dramatized reading (Tapestry Pro): the narration is read by one voice, the words of God and Jesus by a second, and everyone else who
+ * Dramatized reading (WellsGem Pro): the narration is read by one voice, the words of God and Jesus by a second, and everyone else who
  * speaks by a third. It only decides WHICH VOICE reads each stretch. It never adds, removes or changes a word of the text.
  * The voices are chosen by simple rules from the quotation marks and a speaker who is named next to the quote, so now and then a
  * line may be read by the wrong voice. Anything the rules are not sure about is read by the ordinary "speaker" voice, never the divine one.

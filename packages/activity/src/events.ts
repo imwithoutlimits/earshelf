@@ -1,6 +1,6 @@
 import { isDay, validTimeZone } from './days.ts';
 
-/** A deliberately small, metadata-only vocabulary shared by Earshelf and Tapestry. */
+/** A deliberately small, metadata-only vocabulary shared by Earshelf and WellsGem. */
 export const ACTIVITY_EVENT_NAMES = [
   'listening_day', 'listening_session', 'document_completed', 'annotation_saved',
   'learning_resource_created', 'flashcard_created', 'flashcard_reviewed',

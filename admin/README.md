@@ -1,6 +1,6 @@
 # Admin dashboard
 
-One dashboard for both apps. Pick Earshelf or Tapestry from the menu at the top left. It shows people, plans, revenue, what features get used, where people are and what devices they use, who is renewing soon (with reminders and discount offers), how close you are to your limits, and who is on the team.
+One dashboard for both apps. Pick Earshelf or WellsGem from the menu at the top left. It shows people, plans, revenue, what features get used, where people are and what devices they use, who is renewing soon (with reminders and discount offers), how close you are to your limits, and who is on the team.
 
 It is a plain website (HTML, CSS and JavaScript). There is nothing to install and nothing to build.
 

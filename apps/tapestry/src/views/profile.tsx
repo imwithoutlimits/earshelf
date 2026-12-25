@@ -17,7 +17,7 @@ import { ListeningSettings } from './listening';
 import { RemindersCard } from './remindersCard';
 import { AiPrivacyConsent } from '../components/ai-privacy-consent';
 
-type TapestrySheet =
+type WellsGemSheet =
   | null
   | 'plan'
   | 'together'
@@ -33,7 +33,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const tr = useTranslation();
   const planInfo = usePlanDetails();
 
-  const [sheet, setSheet] = useState<TapestrySheet>(null);
+  const [sheet, setSheet] = useState<WellsGemSheet>(null);
   const [billNote, setBillNote] = useState('');
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -142,12 +142,12 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
       <h1 className="sr-only">Profile</h1>
 
       {/* Profile & Plan Card */}
-      <div className="sec stack tapestry-profile-card" style={{ marginTop: 18 }}>
+      <div className="sec stack wellsgem-profile-card" style={{ marginTop: 18 }}>
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div className="row" style={{ alignItems: 'center', minWidth: 0 }}>
-            <label className="tapestry-profile-avatar" title={user ? 'Change profile photo' : undefined}>
+            <label className="wellsgem-profile-avatar" title={user ? 'Change profile photo' : undefined}>
               {avatarUrl ? <img src={avatarUrl} alt="Profile" /> : <span>{monogram}</span>}
-              {authClient && user && <><span className="tapestry-avatar-camera"><Camera size={11} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
+              {authClient && user && <><span className="wellsgem-avatar-camera"><Camera size={11} /></span><input type="file" accept="image/*" aria-label="Upload profile picture" disabled={profileBusy} onChange={(e) => void uploadAvatar(e.target.files?.[0])} /></>}
             </label>
             <div style={{ minWidth: 0 }}>
               <div className="row" style={{ gap: 8 }}>
@@ -169,13 +169,13 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
               <p className="sm mut">
                 {user
                   ? `${email} · Activity follows you across devices`
-                  : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
+                  : 'You can use WellsGem without an account. Sign in to keep your activity across devices.'}
               </p>
             </div>
           </div>
         </div>
 
-        {authClient && user && <button type="button" className="btn tapestry-profile-edit" onClick={() => { setProfileName(displayName); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
+        {authClient && user && <button type="button" className="btn wellsgem-profile-edit" onClick={() => { setProfileName(displayName); setEditingProfile((v) => !v); }}><Pencil size={13} />{editingProfile ? 'Close editor' : 'Edit profile'}</button>}
         {editingProfile && <AccountSettings onSaved={(name) => void authClient?.updateUser({ name })} />}
         <div className="row" style={{ flexWrap: 'wrap', marginTop: 4, justifyContent: 'center' }}>
           {!user && authClient && (
@@ -625,7 +625,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <Sheet label="Sign in" onClose={() => setSignIn(false)}>
           <SignIn
             auth={authClient}
-            brand="tapestry"
+            brand="WellsGem"
             blurb="Find the passages you need, gather them into wells, and come back to them. New accounts get 7 days of Pro, free."
             onSkip={() => setSignIn(false)}
             google={import.meta.env.VITE_GOOGLE_SIGNIN !== 'off'}

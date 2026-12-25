@@ -2,9 +2,9 @@ import { localDay } from '../../../../packages/activity/src/days.ts';
 import { makeActivityEvent, type ProductActivityEvent } from '../../../../packages/activity/src/events.ts';
 export { buildSummary, listenedDays, type SummaryInput } from '../../../../packages/activity/src/index.ts';
 
-export interface TapestryXpEvent { id: string; kind: string; ref: string | null; amount: number; day: string; created_at?: string }
-export interface TapestryListeningSession { id: string; started_at: string; seconds: number }
-export interface TapestryBadgeAward { badge_id: string; earned_at: string }
+export interface WellsGemXpEvent { id: string; kind: string; ref: string | null; amount: number; day: string; created_at?: string }
+export interface WellsGemListeningSession { id: string; started_at: string; seconds: number }
+export interface WellsGemBadgeAward { badge_id: string; earned_at: string }
 interface JourneyEnrolment { id: string; journeyId: string; startDate: string; startedAt: number; status: string; completedAt?: number; completedDays?: number[]; completedAtByDay?: Record<number, number>; attempt?: number; updatedAt?: number }
 
 
@@ -21,10 +21,10 @@ export function journeyActivityDays(value: unknown, timezone: string): string[] 
   return [...days];
 }
 
-/** Build a private, metadata-only timeline from existing Tapestry records. No new table or content copy is needed. */
-export function buildTapestryTimeline(input: {
-  userId: string; timezone: string; xpEvents: TapestryXpEvent[]; listeningSessions: TapestryListeningSession[];
-  badgeAwards: TapestryBadgeAward[]; journeys?: unknown; now?: number;
+/** Build a private, metadata-only timeline from existing WellsGem records. No new table or content copy is needed. */
+export function buildWellsGemTimeline(input: {
+  userId: string; timezone: string; xpEvents: WellsGemXpEvent[]; listeningSessions: WellsGemListeningSession[];
+  badgeAwards: WellsGemBadgeAward[]; journeys?: unknown; now?: number;
 }): ProductActivityEvent[] {
   const out: ProductActivityEvent[] = [];
   const xpNames: Record<string, 'passage_saved' | 'passage_added_to_well' | 'well_created' | 'well_ordered' | 'note_created' | 'listening_day'> = {

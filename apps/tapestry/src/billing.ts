@@ -3,7 +3,7 @@ import { usePlanInfo } from '@wells/billing/src/react.tsx';
 import type { Plan } from '@wells/billing/src/plans.ts';
 import { api, authClient } from './api';
 
-/** The person's Tapestry plan and free trial. Plans are only ever unlocked by Creem's confirmed payment message to the server, never by this app. */
+/** The person's WellsGem plan and free trial. Plans are only ever unlocked by Creem's confirmed payment message to the server, never by this app. */
 export const planStore = makePlanStore({ product: 'tapestry', getSession: () => authClient.getSession(), getPlan: () => api.apiGet('/v1/plan?product=tapestry') });
 export const usePlan = (): Plan => usePlanInfo(planStore).plan;
 export const usePlanDetails = () => usePlanInfo(planStore);

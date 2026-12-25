@@ -46,6 +46,7 @@ export const config = {
   allowedOrigins: [...new Set([
     'https://earshelf.pages.dev',
     'https://eartapadmin.pages.dev',
+    'https://wellgems.app',
     'https://tapestry-29h.pages.dev',
     'https://earshelf.lehemnetwork.org',
     'https://tapestry.lehemnetwork.org',

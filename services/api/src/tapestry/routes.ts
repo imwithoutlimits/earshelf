@@ -6,7 +6,7 @@ import { findStrongOccurrenceRefs } from './wordOccurrences.ts';
 import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
 import { rest } from '../persistence.ts';
-import { draftWell, phraseInsight, recommend, reflect, TAPESTRY_PROMPT_VERSION, type Candidate } from './ai.ts';
+import { draftWell, phraseInsight, recommend, reflect, WELLSGEM_PROMPT_VERSION, type Candidate } from './ai.ts';
 import { buildSummary, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
@@ -23,7 +23,7 @@ interface Deps { limit: (key: string, max: number, windowMs: number) => void; ba
 const P = 'tapestry';
 const has = (plan: Plan, f: Feature) => { try { requireFeature(plan, f); return true; } catch { return false; } };
 
-export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Route> {
+export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Route> {
   /** The verse text for each chosen passage, from this server's own copy of the Bible. */
   const loadPassages = (refs: string[]) => Promise.all(refs.map(async (key) => {
     const ref = parseRefKey(key)!; const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
@@ -31,7 +31,7 @@ export function tapestryRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
     return { key, label: formatReference(ref), text: rows.map((r) => r.text).join(' ') };
   }));
   const log = (c: Ctx, kind: string, input: unknown, output: unknown, ai: ReturnType<typeof getAiProvider>) => {
-    if (!ai) return; void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: P, kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: TAPESTRY_PROMPT_VERSION, input_ref: input, output } }).catch(() => {});
+    if (!ai) return; void rest('ai_generations', { method: 'POST', prefer: 'return=minimal', body: { user_id: c.user.id, product: P, kind, provider: ai.lastProvider ?? ai.id, model: ai.lastModel ?? ai.model, prompt_version: WELLSGEM_PROMPT_VERSION, input_ref: input, output } }).catch(() => {});
   };
   const textHits = async (q: string): Promise<Candidate[]> => {
     try {

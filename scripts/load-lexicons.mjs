@@ -1,4 +1,4 @@
-// Loads Strong's lexicon entries into Tapestry D1.
+// Loads Strong's lexicon entries into WellsGem D1.
 // Run from GitHub Actions: "Load Lexicons". Dry-run first; no writes unless DRY_RUN is false.
 // Mirrors scripts/load-original-languages.mjs: same bridge, batch 100, MAX_NEW_ROWS, resume-from-missing.
 // Sources are downloaded directly from OpenScriptures and are not copied into this repo.
@@ -16,7 +16,7 @@ async function bridge(path, init = {}) {
     ...init,
     headers: { ...(init.headers || {}), 'X-Internal-Token': token, Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`Tapestry D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+  if (!response.ok) throw new Error(`WellsGem D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
   return response.status === 204 ? null : response.json().catch(() => null);
 }
 
@@ -55,7 +55,7 @@ const SOURCES = {
 for (const lang of wanted) {
   const label = lang === 'he' ? 'Hebrew lexicon' : 'Greek lexicon';
   console.log(`${label}: downloading ${SOURCES[lang]} ...`);
-  const res = await fetch(SOURCES[lang], { headers: { 'User-Agent': 'EarShelf-Tapestry-Scripture-Loader' } });
+  const res = await fetch(SOURCES[lang], { headers: { 'User-Agent': 'EarShelf-WellsGem-Scripture-Loader' } });
   if (!res.ok) { console.error(`${label}: download failed HTTP ${res.status}`); failedAny = true; continue; }
   const source = await res.text();
   const entries = parseLexiconJson(source, lang);

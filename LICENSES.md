@@ -34,9 +34,9 @@ Status of every entry is **not yet reviewed**. Licenses below are what each proj
 | Piper | Code license changed across versions, and each voice model has its own license. Check both. |
 | VoiceStudio | AGPL-3.0, and its default model may be non-commercial. Keep it as a separate internal tool. |
 
-## Scripture translations (Tapestry)
+## Scripture translations (WellsGem)
 
-All four English translations below are distributed as public-domain text by eBible.org. Tapestry imports the verse-per-line (VPL) archives, validates the complete 66-book canon before writing, preserves the source wording, and records the source/license metadata in D1.
+All four English translations below are distributed as public-domain text by eBible.org. WellsGem imports the verse-per-line (VPL) archives, validates the complete 66-book canon before writing, preserves the source wording, and records the source/license metadata in D1.
 
 | Translation | D1 ID | Source archive | Rights and notes |
 |---|---|---|---|
@@ -47,7 +47,7 @@ All four English translations below are distributed as public-domain text by eBi
 
 The translations are available in the reader, offline download, side-by-side comparison and (where enabled) narration. Each translation retains its own source and copyright notice in the app. Starter-well passage lists are our own editorial selection and contain references, not copied Bible text.
 
-## Fonts and libraries added with Tapestry
+## Fonts and libraries added with WellsGem
 
 | Item | License | Notes |
 |---|---|---|
@@ -74,8 +74,8 @@ The sample verses inside the preview page (`apps/tapestry/preview/preview.tsx`) 
 |---|---|---|
 | Creem (creem.io) | Payments as Merchant of Record: checkout, subscriptions, tax, refunds | Replaces Lemon Squeezy (wound down). Their terms and fees apply. The server only talks to their documented API and webhook. |
 | Google Sign-In (OAuth via Supabase) | "Continue with Google" | Governed by Google's API terms. Only the person's email and basic profile are requested. The Google "G" logo follows Google's branding guidelines. |
-| OpenBible.info cross-references | Related passages in Tapestry Pro | Creative Commons Attribution 4.0 (CC BY 4.0). Mostly from the public domain Treasury of Scripture Knowledge. The app shows this credit next to the list: "Cross-references from OpenBible.info, used under CC BY 4.0." Data is loaded by scripts/load-cross-references.mjs. |
-| STEPBible-Data (TAHOT, TAGNT) | Hebrew and Greek word study in Tapestry Pro | Creative Commons Attribution 4.0 (CC BY 4.0), by STEPBible.org, from Tyndale House Cambridge. May be included in software without asking. The app shows this credit next to the words: "Hebrew and Greek word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Reformatted from the original files: some columns were left out and separator marks removed; no wording was changed." The files are downloaded from STEPBible's own repository by scripts/load-original-languages.mjs and are not copied into this repo. Do NOT add STEPBible's TTESV text: it is CC BY-NC (non-commercial). |
+| OpenBible.info cross-references | Related passages in WellsGem Pro | Creative Commons Attribution 4.0 (CC BY 4.0). Mostly from the public domain Treasury of Scripture Knowledge. The app shows this credit next to the list: "Cross-references from OpenBible.info, used under CC BY 4.0." Data is loaded by scripts/load-cross-references.mjs. |
+| STEPBible-Data (TAHOT, TAGNT) | Hebrew and Greek word study in WellsGem Pro | Creative Commons Attribution 4.0 (CC BY 4.0), by STEPBible.org, from Tyndale House Cambridge. May be included in software without asking. The app shows this credit next to the words: "Hebrew and Greek word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Reformatted from the original files: some columns were left out and separator marks removed; no wording was changed." The files are downloaded from STEPBible's own repository by scripts/load-original-languages.mjs and are not copied into this repo. Do NOT add STEPBible's TTESV text: it is CC BY-NC (non-commercial). |
 
 ## Open-source voices considered for the voice pool (checked December 2026)
 
@@ -91,9 +91,9 @@ These are for the optional extra voices (TTS_POOL_*). Nothing here is bundled: y
 | Chatterbox (Resemble AI) | MIT | Its maker has retired it (Nov 2026), so no updates. Not recommended for new work. |
 | Breeze TTS 2, F5-TTS weights, Fish Speech S2-Pro, XTTS v2, IndexTTS | Non-commercial or custom licenses | Not used: this app is a paid product, so non-commercial voices are not allowed. |
 
-## Bible Translations (Tapestry)
+## Bible Translations (WellsGem)
 
-All translation texts are downloaded at load time from eBible.org and are not copied into this repository. Loader: `scripts/load-tapestry-content.mjs` (manual workflow: `Load Tapestry content`). Parser/guard: `packages/scripture/src/vpl.ts` (`parseVpl`, `looksComplete`).
+All translation texts are downloaded at load time from eBible.org and are not copied into this repository. Loader: `scripts/load-tapestry-content.mjs` (manual workflow: `Load WellsGem content`). Parser/guard: `packages/scripture/src/vpl.ts` (`parseVpl`, `looksComplete`).
 
 ### World English Bible (WEB) — `engwebp`
 - Status: Public Domain.
@@ -148,7 +148,7 @@ All translation texts are downloaded at load time from eBible.org and are not co
 
 ---
 
-## Hebrew and Greek Word Data (Tapestry Pro)
+## Hebrew and Greek Word Data (WellsGem Pro)
 
 - Source: STEPBible-Data (TAHOT + TAGNT), by STEPBible.org / Tyndale House, Cambridge.
 - Licence: CC BY 4.0.
@@ -156,7 +156,7 @@ All translation texts are downloaded at load time from eBible.org and are not co
 - Loader: `scripts/load-original-languages.mjs`. Files are downloaded straight from STEPBible's own repository and are not copied into this repo.
 - Source: https://github.com/STEPBible/STEPBible-Data
 
-## Strong's Lexicon (Tapestry Pro word-study tap)
+## Strong's Lexicon (WellsGem Pro word-study tap)
 
 - Source: unfoldingWord Strong's Hebrew/Greek dictionaries + STEPBible TBESG/TBESH glosses.
 - Strong's Hebrew/Greek Dictionaries (1890) — public domain. Digital JSON edition by Open Scriptures, CC BY-SA.Credit (as used in code, `LEXICON_CREDIT` in `packages/scripture/src/lexicon.ts`): Strong's lexicon data from unfoldingWord (CC BY-SA 4.0) and STEPBible (CC BY 4.0). Reformatted: columns dropped, no wording changed.

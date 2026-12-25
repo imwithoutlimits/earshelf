@@ -15,12 +15,12 @@ const allowProduction = args.includes('--allow-production');
 const topicArg = args.find((arg) => arg.startsWith('--topic='))?.slice('--topic='.length) ?? args.find((arg) => !arg.startsWith('--'));
 const selected = runAll ? topics : topics.filter((topic) => topic.id === (topicArg ?? 'history-01'));
 
-// Exact production hosts used by the deployed EarShelf/Tapestry API routes.
+// Exact production hosts used by the deployed EarShelf/WellsGem API routes.
 // Keep this list explicit: unknown hosts are not silently assumed to be previews.
 const PRODUCTION_HOSTS = new Set([
   'earshelf-api.buildingsaasapps.workers.dev',
   'tapestry-api.buildingsaasapps.workers.dev',
-  'earshelf-api-tapestry.duckdns.org',
+  'earshelf-api-wellsgem.duckdns.org',
 ]);
 
 function isProductionHost(value) {

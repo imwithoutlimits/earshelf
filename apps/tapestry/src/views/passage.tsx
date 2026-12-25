@@ -86,8 +86,8 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
         const active = selectedVerses.includes(v.n);
         const highlight = chapterHighlights.find((item) => item.ref === verseKey);
         const lastSelected = selectedVerses.length > 0 && v.n === Math.max(...selectedVerses);
-        return <div key={v.n} className={`tapestry-verse-unit${active ? ' is-selected' : ''}`}>
-          <button type="button" className="tapestry-verse-text" aria-label={`Select verse ${v.n}`} aria-pressed={active}
+        return <div key={v.n} className={`wellsgem-verse-unit${active ? ' is-selected' : ''}`}>
+          <button type="button" className="wellsgem-verse-text" aria-label={`Select verse ${v.n}`} aria-pressed={active}
             data-hl={highlight ? '' : undefined} style={highlight ? { backgroundColor: highlight.color, color: textOn(highlight.color), borderRadius: 4, padding: '1px 3px' } : undefined}
             onClick={() => {
               setHighlightPicker(false);
@@ -103,7 +103,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
                 return Array.from({ length: high - low + 1 }, (_, i) => low + i);
               });
             }}>{p.verses.length > 1 && <sup>{v.n}</sup>}{v.text}</button>
-          {lastSelected && <div className="tapestry-selection-tools">
+          {lastSelected && <div className="wellsgem-selection-tools">
             <ActionIconRow label={selectedKeys.length > 1 ? `${selectedKeys.length} selected verse actions` : `Verse ${v.n} actions`} actions={[
               { key: 'bookmark', label: selectedMarked === selectedKeys.length ? 'Remove bookmarks' : 'Bookmark selected', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={selectedMarked === selectedKeys.length} />, pressed: selectedMarked === selectedKeys.length, active: selectedMarked === selectedKeys.length, onClick: async () => {
                 if (selectedMarked === selectedKeys.length) await db.bookmarks.where('ref').anyOf(selectedKeys).delete();
@@ -117,8 +117,8 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
               { key: 'related', label: 'Related passages', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => { setStudyKey(selectionKey); setRelated(true); } },
               { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => { setStudyKey(selectionKey); setOrig(true); } },
             ] as ActionIcon[]} />
-            {highlightPicker && <div className="tapestry-highlight-palette" role="group" aria-label="Highlight colour">
-              <button type="button" className="tapestry-highlight-swatch" aria-label="Any colour" aria-expanded={pickingHl} onClick={() => setPickingHl((v) => !v)}>⋮</button>
+            {highlightPicker && <div className="wellsgem-highlight-palette" role="group" aria-label="Highlight colour">
+              <button type="button" className="wellsgem-highlight-swatch" aria-label="Any colour" aria-expanded={pickingHl} onClick={() => setPickingHl((v) => !v)}>⋮</button>
               {pickingHl && <span style={{ flex: '0 0 240px' }}><Palette value={customHl} onPick={(hex) => { setCustomHl(hex); setPickingHl(false); }} /></span>}
               <span className="sm mut">Highlight colour</span>
               {[
@@ -129,7 +129,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
                 ...(customHl ? [{ label: 'Your colour', color: customHl }] : []),
               ].map((choice) => {
                 const applied = selectedKeys.length > 0 && selectedKeys.every((key) => chapterHighlights.some((item) => item.ref === key && item.color === choice.color));
-                return <button key={choice.label} type="button" className="tapestry-highlight-swatch" aria-label={applied ? `Remove ${choice.label.toLowerCase()} highlight from selected verses` : `Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={applied ? `Remove ${choice.label} highlight` : choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
+                return <button key={choice.label} type="button" className="wellsgem-highlight-swatch" aria-label={applied ? `Remove ${choice.label.toLowerCase()} highlight from selected verses` : `Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={applied ? `Remove ${choice.label} highlight` : choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
                   if (applied) await db.highlights.where('ref').anyOf(selectedKeys).delete();
                   else await db.transaction('rw', db.highlights, async () => {
                     for (const key of selectedKeys) {
@@ -139,7 +139,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
                     }
                   });
                   setHighlightPicker(false);
-                }}>{applied && <span className="tapestry-highlight-cancel" aria-hidden="true">×</span>}</button>;
+                }}>{applied && <span className="wellsgem-highlight-cancel" aria-hidden="true">×</span>}</button>;
               })}
             </div>}
           </div>}
@@ -158,7 +158,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
       <VoiceLine />
       {ctx && <div className="sec"><div className="label">Whole chapter · {ctx.title}</div><p className="read" style={{ fontSize: 18, marginTop: 6 }}>{ctx.verses.map((v) => <span key={v.n}><sup>{v.n}</sup>{v.text} </span>)}</p></div>}
       <div className="sec"><div className="row between"><span className="b">Reflect</span><span className="sm tx">{prompts?.label ?? 'Editorial prompt'}</span></div>{(prompts?.list ?? list).map((x) => <p key={x} className="serif" style={{ fontSize: 19, margin: '8px 0' }}>{x}</p>)}{api.apiUrl && <button className="btn" onClick={() => void ai()}>Suggest prompts with AI</button>}</div>
-      <div className={`sec tapestry-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setWritingReflection(true)}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><FolderTags value={folder} onChange={setFolder} /><div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}><button className="btn primary" disabled={!note.trim()} onClick={async () => { const now = Date.now(); const noteId = uid(); await db.notes.add({ id: noteId, ref: k, body: note.trim(), createdAt: now, updatedAt: now }); await fileNote(noteId, folder); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save note</button><button className="btn" disabled={!note.trim() || cloudBusy || !ref || !p} onClick={() => void saveCloudEntry()}>{cloudBusy ? 'Saving…' : 'Save to my Scripture entries'}</button></div><p className="sm mut">Your notes go with you: sign in on any of your devices to find them. They are stored encrypted and work offline. Scripture entries are saved to your signed-in account and sync across devices.</p></>}{cloudReady && cloudEntries.length > 0 && <div style={{ marginTop: 16 }}><div className="b">Your saved Scripture entries</div>{cloudEntries.map((entry) => <div key={entry.id} className="sec"><p className="sm mut">Verses {entry.verse_start}{entry.verse_end !== entry.verse_start ? `–${entry.verse_end}` : ''}</p><p className="read">{entry.verse_text}</p>{entry.note && <p className="serif">{entry.note}</p>}<button className="link-btn" onClick={() => void removeCloudEntry(entry.id)}>Delete saved entry</button></div>)}</div>}</div>
+      <div className={`sec wellsgem-reflection${writingReflection ? ' is-writing' : ''}`}><div className="row between"><div className="b">Reflect</div><span className="sm tx">Private to you</span></div>{notes.map((n) => <p key={n.id} className="serif" style={{ fontSize: 18, margin: '8px 0' }}>{n.body}</p>)}{!writingReflection ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setWritingReflection(true)}>Write a reflection</button> : <><textarea ref={noteRef} className="ta wells-rise-in" aria-label="Write a reflection" placeholder="What would you like to carry from this passage?" value={note} onChange={(e) => setNote(e.target.value)} /><FolderTags value={folder} onChange={setFolder} /><div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}><button className="btn primary" disabled={!note.trim()} onClick={async () => { const now = Date.now(); const noteId = uid(); await db.notes.add({ id: noteId, ref: k, body: note.trim(), createdAt: now, updatedAt: now }); await fileNote(noteId, folder); setNote(''); setWritingReflection(false); await award('write_note', k); }}>Save note</button><button className="btn" disabled={!note.trim() || cloudBusy || !ref || !p} onClick={() => void saveCloudEntry()}>{cloudBusy ? 'Saving…' : 'Save to my Scripture entries'}</button></div><p className="sm mut">Your notes go with you: sign in on any of your devices to find them. They are stored encrypted and work offline. Scripture entries are saved to your signed-in account and sync across devices.</p></>}{cloudReady && cloudEntries.length > 0 && <div style={{ marginTop: 16 }}><div className="b">Your saved Scripture entries</div>{cloudEntries.map((entry) => <div key={entry.id} className="sec"><p className="sm mut">Verses {entry.verse_start}{entry.verse_end !== entry.verse_start ? `–${entry.verse_end}` : ''}</p><p className="read">{entry.verse_text}</p>{entry.note && <p className="serif">{entry.note}</p>}<button className="link-btn" onClick={() => void removeCloudEntry(entry.id)}>Delete saved entry</button></div>)}</div>}</div>
       <p className="sm mut" style={{ marginTop: 16 }}>{tr.notice}</p>
       {cmp && <CompareSheet items={cmp} onClose={() => setCmp(null)} />}
       {orig && <OriginalSheet k={studyKey} locked={!hasFeature(plan, 'interlinear')} onClose={() => setOrig(false)} />}
