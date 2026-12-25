@@ -1,8 +1,8 @@
-# EarShelf & WellGems
+# Finishora & WellGems
 
 **Two thoughtful reading companions. One shared platform.**
 
-EarShelf helps people read, understand, remember, connect and
+Finishora helps people read, understand, remember, connect and
 investigate the material in their personal library. WellGems helps
 people discover, listen to, study and reflect on Scripture. Together,
 they turn reading from a passive activity into a more connected and
@@ -16,7 +16,7 @@ packages and Cloudflare Workers that support them.
 ## Contents
 
 -   [The products](#the-products)
--   [EarShelf](#earshelf)
+-   [Finishora](#finishora)
 -   [WellGems](#wellsgem)
 -   [Shared platform](#shared-platform)
 -   [Technology and architecture](#technology-and-architecture)
@@ -30,11 +30,11 @@ packages and Cloudflare Workers that support them.
 
 ## The products
 
-### EarShelf --- a personal reading and research library
+### Finishora --- a personal reading and research library
 
-Live at [finishora.app](https://finishora.app); marketing at [web.finishora.app](https://web.finishora.app).
+Live at [finishora.app](https://finishora.app); marketing at [web.finishora.app](https://web.finishora.app). Shared API at [api.finishora.app](https://api.finishora.app); admin at [admin.finishora.app](https://admin.finishora.app) (alias admin.wellgems.app).
 
-EarShelf is designed for people who read books, articles, reports,
+Finishora is designed for people who read books, articles, reports,
 papers and other documents and want to do more with them than simply
 open and finish them.
 
@@ -63,11 +63,11 @@ boundaries.
 
 ------------------------------------------------------------------------
 
-## EarShelf
+## Finishora
 
 ### Reading and document library
 
-EarShelf provides a personal library for supported reading material.
+Finishora provides a personal library for supported reading material.
 Documents can be imported, processed into a readable structure and
 opened in the reader.
 
@@ -88,7 +88,7 @@ The application includes:
 
 ### Natural narration and audio
 
-EarShelf can turn supported documents into spoken audio. The audio
+Finishora can turn supported documents into spoken audio. The audio
 system supports voice selection, narration preferences and server-side
 voice generation. Available engines depend on deployment configuration
 and provider availability.
@@ -142,7 +142,7 @@ subsequent reviews.
 ### Semantic search and library questions
 
 When an embedding provider is configured and indexing is available,
-EarShelf can index document passages as vectors. The index records
+Finishora can index document passages as vectors. The index records
 document, section and block references so results can be connected back
 to the reader.
 
@@ -159,7 +159,7 @@ text search.
 
 ### Research Workstation
 
-The Research Workstation is EarShelf's multi-stage web research and
+The Research Workstation is Finishora's multi-stage web research and
 writing environment. It is designed to produce inspectable research
 rather than an unsupported answer generated from model memory.
 
@@ -192,7 +192,7 @@ article, audit claims against retrieved evidence and preserve caveats.
 Projects and revisions are stored so that users can return to work,
 request updates and ask follow-up questions.
 
-Completed research can be added to the EarShelf library and used with
+Completed research can be added to the Finishora library and used with
 the ordinary reader and listening experience.
 
 Research quality still depends on the quality, freshness, independence
@@ -202,7 +202,7 @@ evidence.
 
 ### Other library capabilities
 
-Depending on plan and configuration, EarShelf also includes features
+Depending on plan and configuration, Finishora also includes features
 such as tags and search, sharing, private group vaults, audio export,
 podcast feeds for finished audio, activity and reading statistics, and
 push notifications.
@@ -318,7 +318,7 @@ capabilities such as:
 ### Accounts and authentication
 
 The applications use **Better Auth**, hosted through separate Cloudflare
-Worker entry points for EarShelf and WellGems, with a shared
+Worker entry points for Finishora and WellGems, with a shared
 authentication database binding. Product APIs receive authenticated
 requests and enforce user ownership on protected resources.
 
@@ -377,9 +377,9 @@ The applications do not connect directly to D1 or R2 from the browser.
 
 The production architecture has three main layers:
 
-1.  **Frontend applications:** EarShelf and WellGems are built as web
+1.  **Frontend applications:** Finishora and WellGems are built as web
     applications and deployed through Cloudflare Pages.
-2.  **Product Workers:** separate EarShelf and WellGems Cloudflare
+2.  **Product Workers:** separate Finishora and WellGems Cloudflare
     Workers handle authentication, product APIs, D1/R2 access and
     routing.
 3.  **Oracle/Coolify API service:** a server-hosted API owns AI
@@ -421,7 +421,7 @@ The repository is a JavaScript/TypeScript monorepo using npm workspaces.
 ``` text
 .
 ├── apps/
-│   ├── earshelf/          # EarShelf React application
+│   ├── earshelf/          # Finishora React application
 │   └── wellsgem/          # WellGems React application
 ├── packages/
 │   ├── activity/          # Shared activity and insight logic
@@ -436,7 +436,7 @@ The repository is a JavaScript/TypeScript monorepo using npm workspaces.
 ├── services/
 │   └── api/               # Server API, AI, research, TTS and persistence adapter
 ├── workers/
-│   ├── earshelf-api/      # EarShelf Cloudflare Worker
+│   ├── earshelf-api/      # Finishora Cloudflare Worker
 │   └── tapestry-api/      # WellGems Cloudflare Worker
 ├── scripts/               # Build, import and operational scripts
 └── package.json           # Root workspace and project scripts
@@ -462,7 +462,7 @@ Install dependencies from the repository root:
 npm install
 ```
 
-Start EarShelf:
+Start Finishora:
 
 ``` bash
 npm run dev
@@ -514,7 +514,7 @@ environment variables.
 Each application needs to use its own product Worker as its application
 API base:
 
--   EarShelf: `https://earshelf-api.buildingsaasapps.workers.dev`
+-   Finishora: `https://earshelf-api.buildingsaasapps.workers.dev`
 -   WellGems: `https://tapestry-api.buildingsaasapps.workers.dev`
 
 For WellGems, `VITE_API_URL` must point to the WellGems Worker. The
@@ -570,8 +570,8 @@ Changing one does not mean the other should be changed.
 
 Production deployments are split by responsibility:
 
--   Cloudflare Pages deploys the EarShelf and WellGems frontends.
--   Cloudflare Workers deploy the EarShelf and WellGems API/auth/data
+-   Cloudflare Pages deploys the Finishora and WellGems frontends.
+-   Cloudflare Workers deploy the Finishora and WellGems API/auth/data
     gateways.
 -   Coolify deploys the Oracle/API service from the production branch.
 -   Cloudflare D1 databases hold structured product/auth data.
@@ -614,7 +614,7 @@ troubleshooting step.
 
 ## Project status
 
-EarShelf and WellGems are active products sharing a common platform. The
+Finishora and WellGems are active products sharing a common platform. The
 current production architecture uses Better Auth, Cloudflare Workers, D1
 and R2, with the server-side API hosted through Coolify.
 
