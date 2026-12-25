@@ -108,13 +108,13 @@ export function VoiceAssistant({ onCommand, onClose }: { onCommand: (text: strin
     <section className="voice-assistant" role="dialog" aria-modal="true" aria-labelledby="voice-assistant-title">
       <header className="voice-assistant-head"><div><span className="voice-assistant-kicker"><AudioLines size={14} /> EARSHELF VOICE</span><h2 id="voice-assistant-title">Talk to your library</h2></div><button className="icon-btn" onClick={onClose} aria-label="Close voice assistant"><X size={21} /></button></header>
       <div className="voice-assistant-messages" aria-live="polite">
-        {messages.map((message, index) => <div key={index} className={`voice-message ${message.role}`}><span>{message.role === 'user' ? 'You' : 'EarShelf'}</span><p>{message.text}</p>{message.role === 'assistant' && <button className="voice-replay" onClick={() => speak(message.text)} aria-label="Read answer aloud"><Volume2 size={15} /></button>}</div>)}
+        {messages.map((message, index) => <div key={index} className={`voice-message ${message.role}`}><span>{message.role === 'user' ? 'You' : 'Finishora'}</span><p>{message.text}</p>{message.role === 'assistant' && <button className="voice-replay" onClick={() => speak(message.text)} aria-label="Read answer aloud"><Volume2 size={15} /></button>}</div>)}
         {busy && <p className="voice-assistant-thinking">Thinking…</p>}
         <div ref={endRef} />
       </div>
       {error && <p className="voice-assistant-error" role="alert">{error}</p>}
       <div className="voice-assistant-controls">
-        <button type="button" className={listening ? 'voice-mic listening' : 'voice-mic'} onClick={toggleMic} aria-label={listening ? 'Stop listening' : 'Speak to EarShelf'} aria-pressed={listening}>{listening ? <MicOff size={23} /> : <Mic size={23} />}<span>{listening ? 'Listening…' : 'Tap and speak'}</span></button>
+        <button type="button" className={listening ? 'voice-mic listening' : 'voice-mic'} onClick={toggleMic} aria-label={listening ? 'Stop listening' : 'Speak to Finishora'} aria-pressed={listening}>{listening ? <MicOff size={23} /> : <Mic size={23} />}<span>{listening ? 'Listening…' : 'Tap and speak'}</span></button>
         <form className="voice-assistant-input" onSubmit={(event) => { event.preventDefault(); void submit(); }}><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Or type a request…" aria-label="Type a request" /><button className="icon-btn primary" disabled={busy || !draft.trim()} aria-label="Send request"><Send size={18} /></button></form>
       </div>
       {speaking && <p className="voice-assistant-speaking">Speaking your answer… <button className="link-btn inline" onClick={() => { speechSynthesis.cancel(); audioRef.current?.pause(); setSpeaking(false); }}>Stop</button></p>}

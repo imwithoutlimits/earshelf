@@ -16,7 +16,7 @@ export function buildResearchMarkdown(article: ResearchArticle, meta: ResearchEx
   const date = (meta.exportedAt ?? new Date()).toISOString().slice(0, 10);
   const lines: string[] = [`# ${article.title}`, ''];
   lines.push(`> ${article.summary}`, '');
-  lines.push(`_EarShelf research${meta.depth ? ` · ${meta.depth}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${article.researchedAt.slice(0, 10)} · Exported ${date}_`, '');
+  lines.push(`_Finishora research${meta.depth ? ` · ${meta.depth}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${article.researchedAt.slice(0, 10)} · Exported ${date}_`, '');
   if (article.brief) {
     lines.push('## Research brief', '');
     if (article.brief.thesis) lines.push(`**Thesis:** ${article.brief.thesis}`, '');
@@ -67,7 +67,7 @@ export function buildResearchPrintHtml(article: ResearchArticle, meta: ResearchE
   const caveats = article.caveats.length ? `<h2>Scope &amp; evidence notes</h2><ul>${article.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
   const claims = article.claims.length ? `<h2>Claim verification</h2><ul>${article.claims.map((c) => `<li><strong>[${esc(c.verificationStatus)}]</strong> ${esc(c.text)}${c.sourceIds.length ? ` (${esc(c.sourceIds.join(', '))})` : ''}${c.verificationNote ? ` — ${esc(c.verificationNote)}` : ''}</li>`).join('')}</ul>` : '';
   const sources = `<h2>Sources</h2><ol>${article.sources.map((s) => { const href = safeHttpUrl(s.url); return `<li>[${esc(s.id)}] ${esc(s.title)}${s.publishedDate ? ` (${esc(s.publishedDate.slice(0, 10))})` : ''}<br>${href ? `<a href="${esc(href)}">${esc(s.url)}</a>` : esc(s.url)}</li>`; }).join('')}</ol>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(article.title)}</title><style>@page{size:A4;margin:18mm 16mm}*{box-sizing:border-box}body{font-family:Georgia,serif;width:100%;max-width:none;margin:0;padding:24px;line-height:1.65;color:#111;font-size:11pt}h1{line-height:1.18;font-size:24pt;margin:0 0 12px}h2{font-size:15pt;margin:24px 0 8px}h3{font-size:12.5pt;margin:18px 0 6px}p{margin:0 0 10px}li{margin:0 0 6px}a{color:#0b34b5;overflow-wrap:anywhere}.meta{color:#555;font-size:9.5pt;border-bottom:1px solid #ddd;padding-bottom:12px}.summary{font-style:italic;color:#333}@media print{body{padding:0}}</style></head><body><h1>${esc(article.title)}</h1><p class="summary">${esc(article.summary)}</p><p class="meta">EarShelf research${meta.depth ? ` · ${esc(meta.depth)}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${esc(article.researchedAt.slice(0, 10))} · Exported ${date}</p>${brief}${body}${caveats}${claims}${sources}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),50))</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(article.title)}</title><style>@page{size:A4;margin:18mm 16mm}*{box-sizing:border-box}body{font-family:Georgia,serif;width:100%;max-width:none;margin:0;padding:24px;line-height:1.65;color:#111;font-size:11pt}h1{line-height:1.18;font-size:24pt;margin:0 0 12px}h2{font-size:15pt;margin:24px 0 8px}h3{font-size:12.5pt;margin:18px 0 6px}p{margin:0 0 10px}li{margin:0 0 6px}a{color:#0b34b5;overflow-wrap:anywhere}.meta{color:#555;font-size:9.5pt;border-bottom:1px solid #ddd;padding-bottom:12px}.summary{font-style:italic;color:#333}@media print{body{padding:0}}</style></head><body><h1>${esc(article.title)}</h1><p class="summary">${esc(article.summary)}</p><p class="meta">Finishora research${meta.depth ? ` · ${esc(meta.depth)}` : ''}${meta.revision ? ` · Revision ${meta.revision}` : ''} · Researched ${esc(article.researchedAt.slice(0, 10))} · Exported ${date}</p>${brief}${body}${caveats}${claims}${sources}<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),50))</script></body></html>`;
 }
 
 export function downloadBlob(filename: string, blob: Blob): void {
@@ -202,7 +202,7 @@ function pdfLinesFor(article: ResearchArticle, meta: ResearchExportMeta): PdfLin
   const date = (meta.exportedAt ?? new Date()).toISOString().slice(0, 10);
   add(article.title, 'F2', 23, 0);
   add(article.summary, 'F3', 11.5, 10, 0, '0.22 0.22 0.22');
-  add(`EarShelf research${meta.depth ? ` - ${meta.depth}` : ''}${meta.revision ? ` - Revision ${meta.revision}` : ''} - Researched ${article.researchedAt.slice(0, 10)} - Exported ${date}`, 'F1', 9, 12, 0, '0.35 0.35 0.35');
+  add(`Finishora research${meta.depth ? ` - ${meta.depth}` : ''}${meta.revision ? ` - Revision ${meta.revision}` : ''} - Researched ${article.researchedAt.slice(0, 10)} - Exported ${date}`, 'F1', 9, 12, 0, '0.35 0.35 0.35');
   if (article.brief) {
     add('Research brief', 'F2', 15, 20);
     if (article.brief.thesis) add(`Thesis: ${article.brief.thesis}`, 'F1', 10.5, 6);
@@ -277,7 +277,7 @@ export function buildResearchPdf(article: ResearchArticle, meta: ResearchExportM
   objects[fontIds.F3 - 1] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>';
   const pageIds: number[] = [];
   pages.forEach((page, index) => {
-    const footer = `BT /F1 8 Tf 0.45 0.45 0.45 rg ${margin} 30 Td (EarShelf research - page ${index + 1} of ${pages.length}) Tj ET\n`;
+    const footer = `BT /F1 8 Tf 0.45 0.45 0.45 rg ${margin} 30 Td (Finishora research - page ${index + 1} of ${pages.length}) Tj ET\n`;
     const content = page.stream + footer;
     const contentId = addObject(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
     const annots = page.links.length ? ` /Annots [${page.links.map((link) => `${addObject(link)} 0 R`).join(' ')}]` : '';

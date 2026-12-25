@@ -63,7 +63,7 @@ export function PodcastCard() {
               <button className="btn danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={16} aria-hidden /> Delete this feed</button>
             ) : (
               <div className="error-box">
-                <p>Delete your private feed? Every episode and its audio file is removed, and the feed address stops working in your podcast app. The audiobook files you made in earshelf are not touched, and you can create a new feed any time.</p>
+                <p>Delete your private feed? Every episode and its audio file is removed, and the feed address stops working in your podcast app. The audiobook files you made in Finishora are not touched, and you can create a new feed any time.</p>
                 <div className="row-end">
                   <button className="btn" onClick={() => setConfirmDelete(false)}>Keep it</button>
                   <button className="btn danger" disabled={busy} onClick={() => { setConfirmDelete(false); void run(() => apiPost<PodcastState>('/v1/podcast/delete', {})).then(() => setNote('Your feed was deleted.')); }}>Delete feed</button>

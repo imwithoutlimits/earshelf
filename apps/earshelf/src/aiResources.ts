@@ -116,7 +116,7 @@ export function downloadAiResources(resources: AiResourceRecord[], docs: Array<{
   }).join('\n\n---\n\n');
   const blob = new Blob([body], { type: format === 'json' ? 'application/json' : 'text/markdown' });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = `earshelf-ai-resources.${format}`; a.click();
+  const a = document.createElement('a'); a.href = url; a.download = `finishora-ai-resources.${format}`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 

@@ -55,7 +55,7 @@ const GoogleG = () => (
 
 function BrandMark({ brand }: { brand: string }) {
   const isWellsGem = /wellsgem/i.test(brand);
-  return <div className="auth-mark"><img className="auth-brand-icon" src={isWellsGem ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellsGem ? "WellsGem" : "EarShelf"} width="88" height="88" /></div>;
+  return <div className="auth-mark"><img className="auth-brand-icon" src={isWellsGem ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellsGem ? "WellsGem" : "Finishora"} width="88" height="88" /></div>;
 }
 
 type Mode = "in" | "up" | "link";
@@ -138,7 +138,7 @@ export function SignIn({
   return (
     <div className={`auth-screen ${isWellsGem ? 'auth-screen--wellsgem' : 'auth-screen--earshelf'}`} role={isWellsGem ? undefined : 'main'}>
       <div className="auth-layout">
-        <section className="auth-story" aria-label={isWellsGem ? 'About WellsGem' : 'About EarShelf'}>
+        <section className="auth-story" aria-label={isWellsGem ? 'About WellsGem' : 'About Finishora'}>
           <BrandMark brand={brand} />
           <p className="auth-eyebrow">{isWellsGem ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
           <h2 className="auth-story-title">{isWellsGem ? 'A place to return to the text.' : 'Make room for listening.'}</h2>

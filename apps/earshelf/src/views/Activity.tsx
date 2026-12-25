@@ -22,7 +22,7 @@ async function exportAnnotations(format: 'md' | 'csv' | 'readwise') {
     const d = byId.get(a.docId);
     return { kind: a.kind, docTitle: d?.title ?? 'Deleted document', docAuthor: d?.author, section: d?.parsed.sections.find((s) => s.blockIds.includes(a.blockId))?.title, text: a.text, body: a.body, createdAt: a.createdAt };
   });
-  const [name, type, body] = format === 'md' ? ['earshelf-notes.md', 'text/markdown', toMarkdown(items)] : format === 'csv' ? ['earshelf-notes.csv', 'text/csv', '\ufeff' + toCsv(items)] : ['earshelf-readwise.csv', 'text/csv', '\ufeff' + toReadwiseCsv(items)];
+  const [name, type, body] = format === 'md' ? ['finishora-notes.md', 'text/markdown', toMarkdown(items)] : format === 'csv' ? ['finishora-notes.csv', 'text/csv', '\ufeff' + toCsv(items)] : ['finishora-readwise.csv', 'text/csv', '\ufeff' + toReadwiseCsv(items)];
   const url = URL.createObjectURL(new Blob([body], { type: `${type};charset=utf-8` }));
   const a = document.createElement('a');
   a.href = url; a.download = name; a.click();

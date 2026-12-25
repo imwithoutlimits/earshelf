@@ -8,7 +8,7 @@ export function SignIn({ onSkip }: { onSkip?: () => void }) {
   return (
     <SharedSignIn
       auth={authClient}
-      brand="earshelf"
+      brand="finishora"
       blurb="Your documents, read aloud. Sign in so your library follows you to every device. New accounts get 7 days of Pro, free."
       onSkip={onSkip}
       google={import.meta.env.VITE_GOOGLE_SIGNIN !== "off"}
