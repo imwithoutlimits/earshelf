@@ -5,5 +5,9 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Cache-Control: no-cache
+/config.js
+  Cache-Control: no-store
+/js/*
+  Cache-Control: no-store
 /demo/*
   Cache-Control: no-cache
