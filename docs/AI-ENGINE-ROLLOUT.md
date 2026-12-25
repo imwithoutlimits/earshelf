@@ -1,4 +1,4 @@
-# Earshelf + Tapestry AI engine rollout
+# Earshelf + WellsGem AI engine rollout
 
 ## What this change does
 
@@ -8,7 +8,7 @@
 - Keeps the legacy `AI_PROVIDER` / `AI_API_KEY` / `AI_BASE_URL` provider working as the first configured member.
 - Keeps Ollama available for embeddings. Its chat model is not used for generation unless `AI_OLLAMA_FALLBACK=true`.
 - Adds per-provider request caps, conservative estimated spend limits, input/output size caps, request timeouts, and provider diagnostics.
-- Adds Gemini consent to Earshelf Settings and Tapestry Profile. Consent is per signed-in account and per device, defaults to no, and can be changed later. The API only includes Gemini when the request explicitly carries consent.
+- Adds Gemini consent to Earshelf Settings and WellsGem Profile. Consent is per signed-in account and per device, defaults to no, and can be changed later. The API only includes Gemini when the request explicitly carries consent.
 - Adds Tavily search, with Brave Search as an optional fallback, plus a research → outline → article → evidence-audit pipeline.
 
 ## Coolify API environment
@@ -54,7 +54,7 @@ Request and estimated-spend counters are in-memory per API process and reset on 
 - Simple summaries, quizzes and flashcards: Groq → Cloudflare → Gemini (only with consent) → OpenRouter.
 - Document questions and ordinary synthesis: Groq → Gemini (only with consent) → Cloudflare → OpenRouter.
 - Complex questions, library synthesis and research verification: Gemini (only with consent) → Groq → Cloudflare → OpenRouter.
-- Tapestry tasks: Groq → Cloudflare → Gemini (only with consent) → OpenRouter.
+- WellsGem tasks: Groq → Cloudflare → Gemini (only with consent) → OpenRouter.
 
 The actual sequence is filtered to configured providers. Missing keys do not prevent API startup. Ollama is appended only when explicitly enabled.
 
@@ -88,7 +88,7 @@ Do not delete the Ollama service or volume in this release. If no dedicated embe
 2. Deploy the API service through Coolify so the updated Compose environment reaches the container.
 3. Deploy both frontends through Cloudflare Pages so the consent controls and per-account consent header are available.
 4. Check the API `/status` response. `aiProviders` should show configured providers, active models, successes/failures, cooldowns, average/last latency, estimated token usage/cost and today's request counts. It never returns keys.
-5. Test one Earshelf summary, one Earshelf document question, one Tapestry AI task with Gemini declined, and (after enabling consent) one task with Gemini allowed.
+5. Test one Earshelf summary, one Earshelf document question, one WellsGem AI task with Gemini declined, and (after enabling consent) one task with Gemini allowed.
 6. Test the research endpoint only after Tavily is configured. Add Brave later and verify it can take over if Tavily is unavailable.
 
 No Supabase migration is included. No TTS engine or Deepgram configuration is changed. No frontend environment secrets are required.

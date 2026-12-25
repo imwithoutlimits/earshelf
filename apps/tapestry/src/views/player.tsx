@@ -124,7 +124,7 @@ export function PlayerView() {
       <div className="row between sm mut wells-tabular" style={{ marginTop: -6 }}><span>{fmt(p.elapsed)}</span><span>{slow ? 'Getting the voice ready…' : p.waiting ? 'Silence…' : `−${fmt(Math.max(0, p.total - p.elapsed))}`}</span></div>
       <p className={`read${reflecting ? ' wells-passage-done' : ''}`} style={{ margin: '4px 0 0' }} aria-live="off"><span className="said">{before}</span>{word && <mark ref={mark}>{word}</mark>}<span className="mut">{rest}</span></p>
       {reflecting && (
-        <section className="tapestry-beat wells-rise-in" aria-labelledby="beat-label">
+        <section className="wellsgem-beat wells-rise-in" aria-labelledby="beat-label">
           <label id="beat-label" className="label" htmlFor="beat-field">Your reflection</label>
           <textarea id="beat-field" ref={field} className="ta" rows={4} placeholder="What would you like to carry from this passage?" value={draft} onChange={(e) => setDraft(e.target.value)} />
           <FolderTags value={folder} onChange={setFolder} />

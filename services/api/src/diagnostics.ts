@@ -20,7 +20,7 @@ export function setupReport(c: Cfg = config): SetupReport {
   const poolSize = c.ai.pool?.length ?? 0;
   const aiOn = (c.ai.provider === 'anthropic' ? !!c.ai.key : !!(c.ai.key || c.ai.base)) || poolSize > 0;
   const embedOn = !!(c.embed.key || c.embed.base);
-  if (!aiOn) warnings.push('AI is switched off: set AI_API_KEY (Anthropic or OpenAI), or run the bundled Ollama service and set OLLAMA_BASE_URL=http://ollama:11434/v1. Summaries, quizzes, Ask your library, Tapestry recommendations and study guide questions will not work.');
+  if (!aiOn) warnings.push('AI is switched off: set AI_API_KEY (Anthropic or OpenAI), or run the bundled Ollama service and set OLLAMA_BASE_URL=http://ollama:11434/v1. Summaries, quizzes, Ask your library, WellsGem recommendations and study guide questions will not work.');
   if (!embedOn) warnings.push('Search by meaning is switched off: set EMBED_API_KEY, or run the bundled Ollama service and set OLLAMA_BASE_URL. Meaning search and Ask your library will not work.');
   if (!c.creem.apiKey) warnings.push('CREEM_API_KEY is empty: the Upgrade buttons cannot open a payment page.');
   if (!c.creem.webhookSecret) warnings.push('CREEM_WEBHOOK_SECRET is empty: payments cannot unlock plans (the webhook will be refused).');
@@ -30,7 +30,7 @@ export function setupReport(c: Cfg = config): SetupReport {
     settings: {
       cloudflareBridgeToken: !!c.cloudflare.internalToken,
       earshelfWorker: !!c.cloudflare.workers.earshelf,
-      tapestryWorker: !!c.cloudflare.workers.tapestry,
+      wellsgemWorker: !!c.cloudflare.workers.tapestry,
       allowedOrigins: c.allowedOrigins.length,
       kokoroConfigured: !!c.tts.kokoroHostPort,
       creemApiKey: !!c.creem.apiKey,

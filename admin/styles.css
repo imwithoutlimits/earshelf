@@ -1,7 +1,7 @@
-/* Admin dashboard. Dark by default, light when the device prefers it. The accent follows the app being viewed: Earshelf blue, Tapestry gold. */
+/* Admin dashboard. Dark by default, light when the device prefers it. The accent follows the app being viewed: Earshelf blue, WellsGem gold. */
 :root{--bg:#0c0f15;--panel:#141922;--panel2:#1a2130;--line:#252d3c;--ink:#e9edf5;--mut:#92a0b9;--acc:#5b86ff;--acc-ink:#fff;--acc-soft:rgba(91,134,255,.16);--ok:#34c78a;--warn:#f1b240;--bad:#f0605d;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.25);--r:14px;--side:236px}
-[data-app=tapestry]{--acc:#e8ae3e;--acc-ink:#1b1207;--acc-soft:rgba(232,174,62,.16)}
-@media (prefers-color-scheme:light){:root{--bg:#f3f5fa;--panel:#fff;--panel2:#eef1f7;--line:#dbe1ed;--ink:#131a27;--mut:#58667f;--acc:#1240c4;--acc-ink:#fff;--acc-soft:rgba(18,64,196,.1);--ok:#12875a;--warn:#a96a00;--bad:#c4302d;--shadow:0 1px 2px rgba(20,30,60,.06),0 6px 20px rgba(20,30,60,.06)}[data-app=tapestry]{--acc:#a8680f;--acc-ink:#fff;--acc-soft:rgba(168,104,15,.12)}}
+[data-app=wellsgem]{--acc:#e8ae3e;--acc-ink:#1b1207;--acc-soft:rgba(232,174,62,.16)}
+@media (prefers-color-scheme:light){:root{--bg:#f3f5fa;--panel:#fff;--panel2:#eef1f7;--line:#dbe1ed;--ink:#131a27;--mut:#58667f;--acc:#1240c4;--acc-ink:#fff;--acc-soft:rgba(18,64,196,.1);--ok:#12875a;--warn:#a96a00;--bad:#c4302d;--shadow:0 1px 2px rgba(20,30,60,.06),0 6px 20px rgba(20,30,60,.06)}[data-app=wellsgem]{--acc:#a8680f;--acc-ink:#fff;--acc-soft:rgba(168,104,15,.12)}}
 *{box-sizing:border-box}html,body{margin:0;height:100%}body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}a{color:var(--acc)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -26,7 +26,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}a{
 .switch{position:relative}
 .switch>button{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px 6px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:700}
 .dot{width:26px;height:26px;border-radius:8px;flex:none;display:grid;place-items:center;font-weight:800;font-size:13px;color:#fff}
-.dot.earshelf{background:#0b34b5}.dot.tapestry{background:#6b1e3f;color:#e8ae3e}
+.dot.earshelf{background:#0b34b5}.dot.wellsgem{background:#6b1e3f;color:#e8ae3e}
 .menu{position:absolute;z-index:50;top:calc(100% + 6px);left:0;min-width:230px;padding:6px;border-radius:12px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow)}
 .menu button,.menu a{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:0;background:none;border-radius:8px;text-align:left;text-decoration:none;color:inherit;font-weight:600}
 .menu button:hover,.menu a:hover,.menu [aria-selected=true]{background:var(--panel2)}

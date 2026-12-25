@@ -4,7 +4,7 @@ import { NAV, VIEWS } from './views.js';
 import { askConfirm, h, toast } from './ui.js';
 
 const API = window.ADMIN_CONFIG?.authUrl || 'https://earshelf-api.buildingsaasapps.workers.dev';
-const draft = { earshelf: { title: '', body: '' }, tapestry: { title: '', body: '' } };
+const draft = { earshelf: { title: '', body: '' }, wellsgem: { title: '', body: '' } };
 
 async function notifications({ app }) {
   const d = draft[app], name = app === 'tapestry' ? 'WellsGem' : 'Earshelf';

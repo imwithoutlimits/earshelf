@@ -6,7 +6,7 @@ import type { ProductName } from '@wells/billing/src/planStore.ts';
 import { shouldShowTrialEnded, trialBannerText, type PlanInfo } from '@wells/billing/src/trial.ts';
 
 /**
- * The upgrade screens, shared by earshelf and Tapestry. Structure and words live here; colour, type and spacing come from
+ * The upgrade screens, shared by earshelf and WellsGem. Structure and words live here; colour, type and spacing come from
  * each app's own stylesheet through the `up-*` classes, so each app keeps its own look.
  */
 export type Choose = (plan: 'plus' | 'pro', interval: Interval) => void;

@@ -39,9 +39,9 @@ const themes: Array<[string, Record<string, string>, boolean]> = [
   ['earshelf dark', { ...root, ...blocks(`${E}[data-theme="dark"]`)[0] }, true],
   ['earshelf system, dark device', { ...root, ...blocks(`${E}:not([data-theme])`)[0] }, true],
   ['earshelf system, light device', { ...root, ...blocks(`${E}:not([data-theme])`)[1] }, true],
-  ['tapestry light', { ...root, ...blocks(`${T}[data-theme="light"]`)[0] }, false],
-  ['tapestry dark', { ...root, ...blocks(`${T}[data-theme="dark"]`)[0] }, false],
-  ['tapestry field', { ...root, ...blocks(`${T}[data-theme="field"]`)[0] }, false],
+  ['wellsgem light', { ...root, ...blocks(`${T}[data-theme="light"]`)[0] }, false],
+  ['wellsgem dark', { ...root, ...blocks(`${T}[data-theme="dark"]`)[0] }, false],
+  ['wellsgem field', { ...root, ...blocks(`${T}[data-theme="field"]`)[0] }, false],
 ];
 
 for (const [name, t, earshelf] of themes) {
@@ -50,7 +50,7 @@ for (const [name, t, earshelf] of themes) {
       const at = (fg: string) => `${fg} on ${surface}: ${ratio(t[fg], t[surface]).toFixed(2)}`;
       assert.ok(ratio(t['--ink'], t[surface]) >= 4.5, at('--ink'));
       assert.ok(ratio(t['--ink-2'], t[surface]) >= 4.5, at('--ink-2'));
-      // Tapestry's palette is unchanged here, so its tertiary text is held to 3:1 on the page and cards only (as before).
+      // WellsGem's palette is unchanged here, so its tertiary text is held to 3:1 on the page and cards only (as before).
       if (earshelf || surface !== '--raised-2') assert.ok(ratio(t['--ink-3'], t[surface]) >= 3, at('--ink-3'));
     }
     if (earshelf) {

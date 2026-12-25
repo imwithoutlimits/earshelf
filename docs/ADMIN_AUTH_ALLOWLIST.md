@@ -20,7 +20,7 @@ Add this exact URI to the existing Google OAuth Web client under **Authorized re
 
 `https://earshelf-api.buildingsaasapps.workers.dev/api/admin-auth/callback/google`
 
-Keep the existing `/api/auth/callback/google` URI; EarShelf and Tapestry continue using it. Do not replace it.
+Keep the existing `/api/auth/callback/google` URI; EarShelf and WellsGem continue using it. Do not replace it.
 
 ## Why there are two auth paths
 
@@ -28,4 +28,4 @@ The ordinary product auth path must continue to allow normal app onboarding. The
 1. Before creating a new Better Auth user identity.
 2. Before issuing any admin-path session, including for identities that already exist from product sign-in.
 
-Only the admin namespace is restricted. This prevents non-admins from creating an identity through the admin login route without breaking EarShelf/Tapestry Google sign-in.
+Only the admin namespace is restricted. This prevents non-admins from creating an identity through the admin login route without breaking EarShelf/WellsGem Google sign-in.

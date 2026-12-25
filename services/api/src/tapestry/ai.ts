@@ -2,7 +2,7 @@ import { STARTER_WELLS, GENERIC_PROMPTS, wellsForText, keepValidRefs, cleanPromp
 import { insightText, cleanInsight, insightPrompt, type InsightFacts } from '../../../../packages/activity/src/index.ts';
 import { parseJson, type AiProvider } from '../ai/provider.ts';
 
-export const TAPESTRY_PROMPT_VERSION = 'tapestry-2-deep-wells';
+export const WELLSGEM_PROMPT_VERSION = 'tapestry-2-deep-wells';
 const MIN_WELL_SECONDS = 30 * 60;
 const secondsForRefs = (refs: string[]): number => refs.reduce((sum, key) => { const ref = parseRefKey(key); return sum + (ref ? verseCount(ref) * 10 + 4 : 0); }, 0);
 function minimumDepthRefs(candidates: Candidate[]): string[] {

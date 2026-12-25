@@ -7,7 +7,7 @@ export interface LoopStep { kind: 'speak' | 'recite'; level: number; ms: number;
 export interface LoopOptions { rate?: number; startLevel?: number; endLevel?: number }
 
 const wordsIn = (t: string) => Math.max(1, t.trim().split(/\s+/).length);
-/** Same pace the Tapestry player uses: 2.5 words a second at normal speed. */
+/** Same pace the WellsGem player uses: 2.5 words a second at normal speed. */
 export const speakMs = (text: string, rate = 0.9): number => Math.round((wordsIn(text) / (2.5 * Math.max(0.5, rate))) * 1000);
 /** Reciting from memory is slower than reading aloud, and people need a moment to begin. */
 export const reciteMs = (text: string, rate = 0.9): number => Math.max(4000, Math.round((wordsIn(text) / (1.6 * Math.max(0.5, rate))) * 1000) + 2000);

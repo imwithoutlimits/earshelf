@@ -5,7 +5,7 @@ import { db, settingsChanged } from './db';
 import { syncNotes } from './notesSync';
 
 /**
- * Settings that follow a person between their devices: the journeys they are on, the wells they pinned, their note folders, well colours and playlist choices. Tapestry keeps everything
+ * Settings that follow a person between their devices: the journeys they are on, the wells they pinned, their note folders, well colours and playlist choices. WellsGem keeps everything
  * else on the device. They travel in the person's own row of `user_preferences` (the same table, and the same newest-change-wins
  * rules, that Earshelf uses), so no new table is needed and "delete my content" already clears it.
  * Everything is best effort: offline, nothing is lost, it is simply tried again the next time the app opens, comes back online or is brought to the front.

@@ -14,7 +14,7 @@ export const authClient = createAppAuthClient(
 );
 
 
-/** Return the live Better Auth session in the same shape used by Tapestry.
+/** Return the live Better Auth session in the same shape used by WellsGem.
  * Kept as a compatibility export for activity sync and other legacy callers.
  */
 export async function currentSession(): Promise<any> {

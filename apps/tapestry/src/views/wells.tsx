@@ -135,13 +135,13 @@ export function WellDetail({ id }: { id: string }) {
             wellId: w.id, wellName: w.name, index: i,
           }], first.key);
         } catch (error) {
-          console.error('[Tapestry] Could not prepare the next Well passage', {
+          console.error('[WellsGem] Could not prepare the next Well passage', {
             wellId: w.id, passage: w.items[i].key, error,
           });
         }
       }
     } catch (error) {
-      console.error('[Tapestry] Could not start Well playback', {
+      console.error('[WellsGem] Could not start Well playback', {
         wellId: w.id, passage: w.items[0]?.key, error,
       });
       nav.toast('Could not load the passages. Check your connection and try again.');
@@ -159,7 +159,7 @@ export function WellDetail({ id }: { id: string }) {
           Tiny captions keep meaning visible on touch; tooltip + aria-label carry the
           full wording. Handlers and visibility rules unchanged from the pill row. */}
       <ActionIconRow label="Well actions" actions={[
-        ...(w.items.length > 0 ? [{ key: 'queue', label: 'Add to listening queue', caption: 'Queue', icon: <Icon n="list-plus" s={22} />, onClick: async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; if (w.starter) { const listed = await getSetting<string[]>('playlistStarters', []); if (!listed.includes(w.id)) await setSetting('playlistStarters', [...listed, w.id]); } nav.toast('In your playlists. Adding to the listening queue…'); try { const added = await enqueueWell(w); if (!added) { nav.toast('In your playlists. Nothing new was queued: it may already be there, or its Scripture is not available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[Tapestry] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } } }] : []),
+        ...(w.items.length > 0 ? [{ key: 'queue', label: 'Add to listening queue', caption: 'Queue', icon: <Icon n="list-plus" s={22} />, onClick: async () => { unlockAudio(); const hadQueue = player.get().queue.length > 0; if (w.starter) { const listed = await getSetting<string[]>('playlistStarters', []); if (!listed.includes(w.id)) await setSetting('playlistStarters', [...listed, w.id]); } nav.toast('In your playlists. Adding to the listening queue…'); try { const added = await enqueueWell(w); if (!added) { nav.toast('In your playlists. Nothing new was queued: it may already be there, or its Scripture is not available yet.'); return; } if (!hadQueue) nav.go({ t: 'player' }); else nav.toast(`${w.name} added to your listening queue`); } catch (error) { console.error('[WellsGem] Could not add Well to listening queue', { wellId: w.id, error }); nav.toast('Could not add this Well to the listening queue. Check your connection and try again.'); } } }] : []),
         ...(w.items.length > 0 ? [{ key: 'share', label: 'Share to a vault', caption: 'Share', icon: <Icon n="share" s={22} />, onClick: () => setShare(true) }] : []),
         ...(!w.starter && !pick ? [{ key: 'add', label: 'Add a passage', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => setAdd(true) }] : []),
         ...(w.items.length > 0 ? [{ key: 'study', label: 'Study guide', caption: 'Study', icon: <Icon n="book" s={22} />, onClick: () => setGuide(true) }] : []),

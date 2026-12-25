@@ -1,5 +1,5 @@
 /**
- * Per-request Better Auth instance for Cloudflare Workers (Tapestry).
+ * Per-request Better Auth instance for Cloudflare Workers (WellsGem).
  * Must be created inside the request handler (not at module top level).
  */
 import { betterAuth } from "better-auth";
@@ -58,7 +58,7 @@ export function createAuth(env: AuthEnv) {
       },
     },
     plugins: [
-      // Enables the Coolify API to validate Tapestry Better Auth sessions using bearer tokens.
+      // Enables the Coolify API to validate WellsGem Better Auth sessions using bearer tokens.
       bearer(),
       magicLink({
         sendMagicLink: async ({ email, url }) => {

@@ -12,7 +12,7 @@ export interface MemoRow { ref: string; level: number; confidence: number; revie
 export interface EventRow { id: string; kind: string; ref: string; day: string; amount: number; at: number; synced: 0 | 1 }
 export interface ListenRow { id: string; day: string; at: number; seconds: number; wellName?: string; synced: 0 | 1 }
 
-class TapestryDb extends Dexie {
+class WellsGemDb extends Dexie {
   wells!: Table<WellRow, string>; items!: Table<ItemRow, string>; verses!: Table<VerseRow, string>; notes!: Table<NoteRow, string>;
   bookmarks!: Table<BookmarkRow, string>; highlights!: Table<HighlightRow, string>; progress!: Table<ProgressRow, string>; memo!: Table<MemoRow, string>;
   events!: Table<EventRow, string>; listens!: Table<ListenRow, string>; settings!: Table<{ key: string; value: unknown; updatedAt?: number }, string>;
@@ -23,7 +23,7 @@ class TapestryDb extends Dexie {
     this.version(2).stores({ wells: 'id,updatedAt', items: 'id,wellId', verses: 'key,[tr+book+chapter]', notes: 'id,ref', bookmarks: 'id,ref', highlights: 'id,ref,color', progress: 'wellId', memo: 'ref,reviewAt', events: 'id,day,synced', listens: 'id,day,synced', settings: 'key', outbox: '++id' });
   }
 }
-export const db = new TapestryDb();
+export const db = new WellsGemDb();
 export const { getSetting } = settingsOf(db.settings);
 /** Called after a setting changes, so settings that follow the person between devices can be sent (set by sync.ts). */
 export const settingsChanged: { run: (key: string) => void } = { run: () => {} };

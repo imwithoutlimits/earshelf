@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import the reviewed public-domain World English Bible into the Tapestry D1 database.
+ * Import the reviewed public-domain World English Bible into the WellsGem D1 database.
  *
  * Safe by default: downloads and validates the complete source, prints the import
  * summary, and does not write until --apply is supplied.
@@ -100,7 +100,7 @@ for (const part of batches(parsed.verses, 180)) {
     'translation_id,book,chapter,verse'));
 }
 
-const dir = mkdtempSync(join(tmpdir(), 'tapestry-web-d1-'));
+const dir = mkdtempSync(join(tmpdir(), 'wellsgem-web-d1-'));
 try {
   for (let i = 0; i < statements.length; i++) {
     const file = join(dir, `batch-${String(i).padStart(3,'0')}.sql`);

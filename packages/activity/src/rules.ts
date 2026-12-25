@@ -23,6 +23,6 @@ export const BADGES = [
   { id: 'first-strand', name: 'First strand', days: 3, strands: 1 },
   { id: 'threefold-cord', name: 'Threefold cord', days: 7, strands: 3 },
   { id: 'steady-weave', name: 'Steady weave', days: 30, strands: 5 },
-  { id: 'full-tapestry', name: 'Full tapestry', days: 100, strands: 7 },
+  { id: 'full-wellsgem', name: 'Full wellsgem', days: 100, strands: 7 },
 ] as const;
 export type Badge = (typeof BADGES)[number];

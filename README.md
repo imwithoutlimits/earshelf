@@ -420,7 +420,7 @@ The repository is a JavaScript/TypeScript monorepo using npm workspaces.
 .
 ├── apps/
 │   ├── earshelf/          # EarShelf React application
-│   └── tapestry/          # WellsGem React application
+│   └── wellsgem/          # WellsGem React application
 ├── packages/
 │   ├── activity/          # Shared activity and insight logic
 │   ├── audio-player/      # Shared audio-player functionality

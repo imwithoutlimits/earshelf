@@ -10,9 +10,9 @@ export type Feature =
   | 'audio_export' | 'multi_speaker' | 'batch_processing' | 'table_figure_explain'
   // earshelf, added with the Plus/Pro price change
   | 'smart_cleanup' | 'tags_search' | 'link_sharing' | 'priority_queue' | 'podcast_feed' | 'library_chat' | 'shared_vaults'
-  // tapestry
+  // wellsgem
   | 'ai_search' | 'recommendations' | 'ai_well' | 'audio_downloads' | 'reflection_ai' | 'memorize_paths' | 'scheduled_listening' | 'custom_playlists' | 'group_wells' | 'guided_paths_adv' | 'more_translations'
-  // tapestry, added with the Plus/Pro price change
+  // wellsgem, added with the Plus/Pro price change
   | 'translation_compare' | 'soundscapes' | 'memorize_loops' | 'partner_sharing'
   | 'cross_ref_graph' | 'interlinear' | 'dramatized_audio' | 'recall_scheduling' | 'family_vaults' | 'sermon_generator';
 

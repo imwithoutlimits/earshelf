@@ -49,7 +49,7 @@ export function createAdminRoutes(d: AdminDeps): { routes: Record<string, Route>
 
   const audit = (actor: string, action: string, detail: Json = {}) => d.rest('admin_audit', { method: 'POST', prefer: 'return=minimal', body: { actor, action, detail } }).catch(() => {});
   const bad = (m: string) => d.fail(400, 'bad_request', m);
-  const product = (q: URLSearchParams | Json): Product => { const p = q instanceof URLSearchParams ? q.get('product') : q.product; if (p !== 'earshelf' && p !== 'tapestry') throw bad('Choose an app: earshelf or tapestry.'); return p; };
+  const product = (q: URLSearchParams | Json): Product => { const p = q instanceof URLSearchParams ? q.get('product') : q.product; if (p !== 'earshelf' && p !== 'tapestry') throw bad('Choose an app: earshelf or wellsgem.'); return p; };
   const daysOf = (q: URLSearchParams) => { const n = Number(q.get('days') ?? 30); return [7, 30, 90, 365].includes(n) ? n : 30; };
 
   /** Wraps a handler: signed in, on the team, within the rate limit, and (when asked) a super admin. */

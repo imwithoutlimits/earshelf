@@ -8,7 +8,7 @@ export const NAV = [
   { id: 'features', label: 'Features', icon: 'bolt' }, { id: 'audience', label: 'Audience', icon: 'globe' }, { id: 'renewals', label: 'Renewals', icon: 'bell' },
   { id: 'usage', label: 'Usage & limits', icon: 'gauge' }, { id: 'team', label: 'Team', icon: 'team' },
 ];
-const APP_NAME = { earshelf: 'Earshelf', tapestry: 'WellsGem' };
+const APP_NAME = { earshelf: 'Earshelf', wellsgem: 'WellsGem' };
 let RANGE = Number(sessionStorage.getItem('wells-admin-range')) || 30;
 const setRange = (n) => { RANGE = n; sessionStorage.setItem('wells-admin-range', String(n)); };
 

@@ -7,7 +7,7 @@ import { VIEWS, NAV } from './views.js';
 const root = document.getElementById('app');
 const state = { app: localStorage.getItem('wells-admin-app') === 'tapestry' ? 'tapestry' : 'earshelf', me: null, badge: 0 };
 window.ADMIN_APP = state.app;
-const APPS = { earshelf: { name: 'Earshelf', note: 'Read it. Hear it.' }, tapestry: { name: 'WellsGem', note: 'Wells of Scripture' } };
+const APPS = { earshelf: { name: 'Earshelf', note: 'Read it. Hear it.' }, wellsgem: { name: 'WellsGem', note: 'Wells of Scripture' } };
 const setApp = (a) => { state.app = a; window.ADMIN_APP = a; localStorage.setItem('wells-admin-app', a); document.documentElement.dataset.app = a; };
 
 function screen(title, text, ...extra) {
@@ -52,14 +52,14 @@ function passwordSetupScreen() {
 }
 
 function switcher(onChange) {
-  const btn = h('button', { 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': `Viewing ${APPS[state.app].name}. Switch app` }, h('span', { class: `dot ${state.app}` }, state.app === 'earshelf' ? 'e' : 't'), h('span', {}, APPS[state.app].name), icon('chev', 16));
+  const btn = h('button', { 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': `Viewing ${APPS[state.app].name}. Switch app` }, h('span', { class: `dot ${state.app}` }, state.app === 'earshelf' ? 'e' : 'w'), h('span', {}, APPS[state.app].name), icon('chev', 16));
   const wrap = h('div', { class: 'switch' }, btn);
   let menu = null;
   const close = () => { menu?.remove(); menu = null; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', away); };
   const away = (e) => { if (!wrap.contains(e.target)) close(); };
   btn.addEventListener('click', () => {
     if (menu) return close();
-    menu = h('div', { class: 'menu', role: 'listbox', 'aria-label': 'Choose an app' }, Object.entries(APPS).map(([k, v]) => h('button', { role: 'option', 'aria-selected': k === state.app, onclick: () => { close(); if (k !== state.app) { setApp(k); onChange(); } } }, h('span', { class: `dot ${k}` }, k === 'earshelf' ? 'e' : 't'), h('span', {}, v.name, h('small', {}, v.note)))));
+    menu = h('div', { class: 'menu', role: 'listbox', 'aria-label': 'Choose an app' }, Object.entries(APPS).map(([k, v]) => h('button', { role: 'option', 'aria-selected': k === state.app, onclick: () => { close(); if (k !== state.app) { setApp(k); onChange(); } } }, h('span', { class: `dot ${k}` }, k === 'earshelf' ? 'e' : 'w'), h('span', {}, v.name, h('small', {}, v.note)))));
     wrap.append(menu); btn.setAttribute('aria-expanded', 'true'); setTimeout(() => document.addEventListener('click', away));
   });
   wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });

@@ -4,14 +4,14 @@ import { player } from './audio';
 /**
  * The lock screen / notification card for the reading, so listening carries on with the phone in a pocket. A very quiet hum plays under
  * the voice (see packages/audio-player/src/lockscreen.ts): phones drop the card, and may freeze the page, when sound stops for a few seconds,
- * and Tapestry has such moments by design (the silence between passages, the next part of a natural voice being made).
+ * and WellsGem has such moments by design (the silence between passages, the next part of a natural voice being made).
  */
 const base = import.meta.env.BASE_URL ?? '/';
 export const lock = new LockScreen({
   artist: 'WellsGem', album: 'WellsGem',
   artwork: [
-    { src: `${base}icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
-    { src: `${base}icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
+    { src: `${base}icons/wellsgem-icon-192.png`, sizes: '192x192', type: 'image/png' },
+    { src: `${base}icons/wellsgem-icon-512.png`, sizes: '512x512', type: 'image/png' },
   ],
 });
 

@@ -7,7 +7,7 @@ import { rest } from './persistence.ts';
 
 /**
  * Shared vaults (owner-approved design). A vault is a small private group: a couple, a family or a study group.
- * Tapestry shares WELLS only (passage lists with a name and short comments). Private notes stay private.
+ * WellsGem shares WELLS only (passage lists with a name and short comments). Private notes stay private.
  * earshelf shares web-article LINKS and short NOTES, never files. Joining needs an 8 character invite code.
  * The owner needs the paid plan; people who join do not. The API server is the only thing that reads or writes these tables,
  * so every rule below is enforced here, not in the app.
@@ -21,7 +21,7 @@ export const KINDS_BY_PRODUCT: Record<VaultProduct, VaultKind[]> = { earshelf: [
 export const ITEM_KINDS: Record<VaultProduct, ItemKind[]> = { earshelf: ['link', 'note'], tapestry: ['well'] };
 export const MAX_OWNED = 5, MAX_ITEMS = 200, MAX_COMMENTS = 50, MAX_COMMENT_CHARS = 280;
 
-/** Who may start a vault. A partner vault is a Plus feature in Tapestry; family and group vaults are Pro; earshelf vaults are Pro. */
+/** Who may start a vault. A partner vault is a Plus feature in WellsGem; family and group vaults are Pro; earshelf vaults are Pro. */
 export function featureFor(product: VaultProduct, kind: VaultKind): Feature {
   if (product === 'earshelf') return 'shared_vaults';
   return kind === 'partner' ? 'partner_sharing' : 'family_vaults';

@@ -1,4 +1,4 @@
-/** The Wells icon, drawn exactly as in Tapestry (a drop of water), so both apps use the same mark. */
+/** The Wells icon, drawn exactly as in WellsGem (a drop of water), so both apps use the same mark. */
 export function WellsIcon({ size = 24, strokeWidth = 1.75, className }: { size?: number | string; strokeWidth?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>

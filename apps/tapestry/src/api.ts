@@ -1,16 +1,16 @@
 import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
 
-const DEFAULT_TAPESTRY_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
-const DEFAULT_TAPESTRY_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
+const DEFAULT_WELLSGEM_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
+const DEFAULT_WELLSGEM_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL: string = resolveApiBaseUrl(
   (import.meta as any).env?.VITE_API_URL,
-  DEFAULT_TAPESTRY_WORKER_URL
+  DEFAULT_WELLSGEM_WORKER_URL
 );
 
 export const authClient = createAppAuthClient(
-  resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_TAPESTRY_AUTH_URL)
+  resolveAuthBaseUrl((import.meta as any).env?.VITE_AUTH_URL, DEFAULT_WELLSGEM_AUTH_URL)
 );
 
 
@@ -243,7 +243,7 @@ export async function signOutUser() {
   await forceSignOut(authClient, "tapestry");
 }
 
-export const tapestryApi = {
+export const wellsgemApi = {
   API_BASE_URL,
   apiUrl: API_BASE_URL,
   apiGet,
@@ -320,7 +320,7 @@ export const tapestryApi = {
     apiDelete<any>(`/api/bookmarks/${encodeURIComponent(id)}`),
 
   /**
-   * Compatibility preview helper. Long-form Tapestry playback uses
+   * Compatibility preview helper. Long-form WellsGem playback uses
    * /v1/tapestry/narrate; short previews share the Oracle voice registry.
    */
   narrateText: (params: { text: string; provider?: string; voice?: string }) =>
@@ -331,4 +331,4 @@ export const tapestryApi = {
     }),
 };
 
-export const api = tapestryApi;
+export const api = wellsgemApi;

@@ -54,8 +54,8 @@ const GoogleG = () => (
 );
 
 function BrandMark({ brand }: { brand: string }) {
-  const isTapestry = /(tapestry|wellsgem)/i.test(brand);
-  return <div className="auth-mark"><img className="auth-brand-icon" src="/icons/icon-512.png" alt={isTapestry ? "WellsGem" : "EarShelf"} width="88" height="88" /></div>;
+  const isWellsGem = /wellsgem/i.test(brand);
+  return <div className="auth-mark"><img className="auth-brand-icon" src={isWellsGem ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellsGem ? "WellsGem" : "EarShelf"} width="88" height="88" /></div>;
 }
 
 type Mode = "in" | "up" | "link";
@@ -74,7 +74,7 @@ export function SignIn({
   google?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("in");
-  const isTapestry = /(tapestry|wellsgem)/i.test(brand);
+  const isWellsGem = /wellsgem/i.test(brand);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -136,16 +136,16 @@ export function SignIn({
   }
 
   return (
-    <div className={`auth-screen ${isTapestry ? 'auth-screen--tapestry' : 'auth-screen--earshelf'}`} role={isTapestry ? undefined : 'main'}>
+    <div className={`auth-screen ${isWellsGem ? 'auth-screen--wellsgem' : 'auth-screen--earshelf'}`} role={isWellsGem ? undefined : 'main'}>
       <div className="auth-layout">
-        <section className="auth-story" aria-label={isTapestry ? 'About WellsGem' : 'About EarShelf'}>
+        <section className="auth-story" aria-label={isWellsGem ? 'About WellsGem' : 'About EarShelf'}>
           <BrandMark brand={brand} />
-          <p className="auth-eyebrow">{isTapestry ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
-          <h2 className="auth-story-title">{isTapestry ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
+          <p className="auth-eyebrow">{isWellsGem ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
+          <h2 className="auth-story-title">{isWellsGem ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
           <p className="auth-story-copy">{blurb}</p>
           <div className="auth-story-notes">
-            <span>{isTapestry ? 'Gather passages into wells' : 'Bring your reading together'}</span>
-            <span>{isTapestry ? 'Keep reflections close' : 'Read or listen, your way'}</span>
+            <span>{isWellsGem ? 'Gather passages into wells' : 'Bring your reading together'}</span>
+            <span>{isWellsGem ? 'Keep reflections close' : 'Read or listen, your way'}</span>
             <span>Continue across your devices</span>
           </div>
         </section>
