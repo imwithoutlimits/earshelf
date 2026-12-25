@@ -35,9 +35,9 @@ export function createAuth(env: AuthEnv) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: authBaseUrl,
     trustedOrigins: [
-      "https://app.wellgems.app",
       "https://wellgems.app",
       "https://www.wellgems.app",
+      "https://web.wellgems.app",
       "https://tapestry-29h.pages.dev",
       "https://*.tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
@@ -45,7 +45,7 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:4174",
       "http://127.0.0.1:5174",
     ],
-    ...accountEmails(env, "WellsGem", "https://app.wellgems.app"),
+    ...accountEmails(env, "WellsGem", "https://wellgems.app"),
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,

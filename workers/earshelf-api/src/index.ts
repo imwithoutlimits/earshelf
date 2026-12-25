@@ -14,6 +14,9 @@ export interface Env extends AuthEnv {
 
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
+    "https://finishora.app",
+    "https://www.finishora.app",
+    "https://web.finishora.app",
     "https://earshelf.pages.dev",
     "https://eartapadmin.pages.dev",
     "https://earshelf.lehemnetwork.org",

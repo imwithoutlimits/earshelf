@@ -44,7 +44,7 @@ read, searched and listened to like other material.
 
 ### WellsGem --- a Scripture reading and reflection companion
 
-Marketing at [wellgems.app](https://wellgems.app); app live at [app.wellgems.app](https://app.wellgems.app).
+Live at [wellgems.app](https://wellgems.app); marketing at [web.wellgems.app](https://web.wellgems.app).
 
 WellsGem helps people engage with the Bible through reading, listening,
 Scripture discovery, personal wells, reflection, journeys, memorisation
