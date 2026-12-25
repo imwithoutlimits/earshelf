@@ -35,6 +35,7 @@ export function createAuth(env: AuthEnv) {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: authBaseUrl,
     trustedOrigins: [
+      "https://wellgems.app",
       "https://tapestry-29h.pages.dev",
       "https://*.tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
@@ -42,7 +43,7 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:4174",
       "http://127.0.0.1:5174",
     ],
-    ...accountEmails(env, "Tapestry", "https://tapestry.lehemnetwork.org"),
+    ...accountEmails(env, "WellsGem", "https://wellgems.app"),
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,
@@ -65,7 +66,7 @@ export function createAuth(env: AuthEnv) {
             console.warn("[auth] RESEND_API_KEY not set — magic link not sent:", url);
             return;
           }
-          const from = env.EMAIL_FROM ?? "Tapestry <noreply@lehemnetwork.org>";
+          const from = env.EMAIL_FROM ?? "WellsGem <noreply@lehemnetwork.org>";
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
@@ -75,10 +76,10 @@ export function createAuth(env: AuthEnv) {
             body: JSON.stringify({
               from,
               to: email,
-              subject: "Your Tapestry sign-in link",
+              subject: "Your WellsGem sign-in link",
               html: `
-                <p>Click the link below to sign in to Tapestry. It expires in a few minutes.</p>
-                <p><a href="${url}">Sign in to Tapestry</a></p>
+                <p>Click the link below to sign in to WellsGem. It expires in a few minutes.</p>
+                <p><a href="${url}">Sign in to WellsGem</a></p>
                 <p>If you did not request this, you can ignore this email.</p>
               `,
             }),

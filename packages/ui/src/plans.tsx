@@ -112,7 +112,7 @@ export function PlanSummary({ product, info, signedIn, onSeePlans, onManage, onS
   let line: string;
   if (!signedIn) line = `Sign in to start your free ${TRIAL_DAYS}-day ${name(product, TRIAL_PLAN)} trial. No card needed.`;
   else if (info.source === 'trial') line = `${name(product, info.trial.plan)} trial: ${info.trial.daysLeft} ${info.trial.daysLeft === 1 ? 'day' : 'days'} left. After that you move to Free unless you choose a plan.`;
-  else if (info.source === 'paid') line = `You are on ${label}. Thank you for supporting ${product === 'tapestry' ? 'Tapestry' : 'earshelf'}.`;
+  else if (info.source === 'paid') line = `You are on ${label}. Thank you for supporting ${product === 'tapestry' ? 'WellsGem' : 'earshelf'}.`;
   else if (info.trial.status === 'ended') line = `Your ${name(product, info.trial.plan)} trial has ended. You are on Free; you can upgrade any time.`;
   else line = 'You are on Free. Upgrade any time.';
   return (

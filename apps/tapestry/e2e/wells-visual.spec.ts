@@ -7,7 +7,7 @@ test('Tapestry mounts the primary navigation and welcome experience', async ({ p
   await expect(page.getByRole('button', { name: 'Wells' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Activity' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Profile' })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Welcome to Tapestry' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Welcome to WellsGem' })).toBeVisible();
 });
 
 test('Tapestry has no viewport-level horizontal overflow on phone, tablet or desktop widths', async ({ page }) => {
@@ -40,7 +40,7 @@ test('Tapestry touch controls meet the 44px minimum and reduced motion is respec
 
 test('Tapestry theme choices update the active theme without layout overflow', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('dialog', { name: 'Welcome to Tapestry' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Welcome to WellsGem' })).toBeVisible();
   await page.keyboard.press('Escape'); // dismiss first-run sheet without changing its saved choices
   await page.getByRole('button', { name: 'Profile' }).click();
   for (const [label, theme] of [['Light', 'light'], ['Dark', 'dark'], ['Colour', 'field']] as const) {
@@ -62,7 +62,7 @@ test('capture mobile and desktop first-run, home and profile review surfaces', a
       request.onblocked = () => reject(new Error('Tapestry database deletion was blocked'));
     }));
     await page.goto('/');
-    await expect(page.getByRole('dialog', { name: 'Welcome to Tapestry' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Welcome to WellsGem' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     await testInfo.attach(`tapestry-home-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     await page.keyboard.press('Escape');

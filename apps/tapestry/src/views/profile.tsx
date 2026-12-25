@@ -169,7 +169,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
               <p className="sm mut">
                 {user
                   ? `${email} · Activity follows you across devices`
-                  : 'You can use Tapestry without an account. Sign in to keep your activity across devices.'}
+                  : 'You can use WellsGem without an account. Sign in to keep your activity across devices.'}
               </p>
             </div>
           </div>
@@ -625,7 +625,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <Sheet label="Sign in" onClose={() => setSignIn(false)}>
           <SignIn
             auth={authClient}
-            brand="tapestry"
+            brand="WellsGem"
             blurb="Find the passages you need, gather them into wells, and come back to them. New accounts get 7 days of Pro, free."
             onSkip={() => setSignIn(false)}
             google={import.meta.env.VITE_GOOGLE_SIGNIN !== 'off'}

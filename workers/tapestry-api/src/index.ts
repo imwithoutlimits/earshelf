@@ -15,6 +15,7 @@ export interface Env extends AuthEnv {
 
 function corsHeaders(origin: string | null): HeadersInit {
   const allowed = new Set([
+    "https://wellgems.app",
     "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
     "http://localhost:5174",

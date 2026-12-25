@@ -7,7 +7,7 @@ import { VIEWS, NAV } from './views.js';
 const root = document.getElementById('app');
 const state = { app: localStorage.getItem('wells-admin-app') === 'tapestry' ? 'tapestry' : 'earshelf', me: null, badge: 0 };
 window.ADMIN_APP = state.app;
-const APPS = { earshelf: { name: 'Earshelf', note: 'Read it. Hear it.' }, tapestry: { name: 'Tapestry', note: 'Wells of Scripture' } };
+const APPS = { earshelf: { name: 'Earshelf', note: 'Read it. Hear it.' }, tapestry: { name: 'WellsGem', note: 'Wells of Scripture' } };
 const setApp = (a) => { state.app = a; window.ADMIN_APP = a; localStorage.setItem('wells-admin-app', a); document.documentElement.dataset.app = a; };
 
 function screen(title, text, ...extra) {

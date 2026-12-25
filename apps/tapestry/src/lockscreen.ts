@@ -8,7 +8,7 @@ import { player } from './audio';
  */
 const base = import.meta.env.BASE_URL ?? '/';
 export const lock = new LockScreen({
-  artist: 'Tapestry', album: 'Tapestry',
+  artist: 'WellsGem', album: 'WellsGem',
   artwork: [
     { src: `${base}icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
     { src: `${base}icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
@@ -23,7 +23,7 @@ export function installLockScreen() {
     const s = player.get();
     const it = s.queue[s.index];
     if (s.playing) {
-      lock.claim(OWNER, { title: it?.title ?? 'Scripture', artist: it?.wellName ?? 'Tapestry' }, {
+      lock.claim(OWNER, { title: it?.title ?? 'Scripture', artist: it?.wellName ?? 'WellsGem' }, {
         play: () => { if (!player.get().playing) player.toggle(); },
         pause: () => player.pause(),
         next: () => player.next(),

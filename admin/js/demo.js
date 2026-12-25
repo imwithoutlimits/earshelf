@@ -18,7 +18,7 @@ function usersPage(all, f) {
   const pageSize = 25, pages = Math.max(1, Math.ceil(rows.length / pageSize)), page = Math.min(pages, Math.max(1, Number(f.page) || 1));
   return { total: rows.length, page, pages, pageSize, rows: rows.slice((page - 1) * pageSize, page * pageSize) };
 }
-const fillText = (t, u, app) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => ({ name: (u?.name || 'there').split(' ')[0], app: app === 'tapestry' ? 'Tapestry' : 'Earshelf', plan: u?.plan === 'pro' ? 'Pro' : 'Plus', date: 'a date in the next days', amount: u?.amount ? `$${u.amount.toFixed(2)}` : '', code: '', percent: '', link: '' }[k] ?? ''));
+const fillText = (t, u, app) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => ({ name: (u?.name || 'there').split(' ')[0], app: app === 'tapestry' ? 'WellsGem' : 'Earshelf', plan: u?.plan === 'pro' ? 'Pro' : 'Plus', date: 'a date in the next days', amount: u?.amount ? `$${u.amount.toFixed(2)}` : '', code: '', percent: '', link: '' }[k] ?? ''));
 
 export async function demoRequest(path, { method = 'GET', params = {}, body } = {}) {
   const app = params.product ?? body?.product ?? 'earshelf';
