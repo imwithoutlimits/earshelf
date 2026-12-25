@@ -60,7 +60,7 @@ function eventLabel(e: TimelineItem): string {
     case 'journey_completed': return `Completed ${journeyById(e.entityId ?? '', JOURNEYS)?.title ?? 'a Scripture journey'}`;
     case 'memorisation_reviewed': return `Practised memorisation${e.entityId ? ` · ${e.entityId}` : ''}`;
     case 'milestone_earned': return `Reached ${BADGES.find((b) => b.id === e.entityId)?.name ?? 'a milestone'}`;
-    default: return 'Spent time in WellsGem';
+    default: return 'Spent time in WellGems';
   }
 }
 

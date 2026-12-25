@@ -3,7 +3,7 @@ import { rest } from '../persistence.ts';
 import type { HttpError } from '../entitlements.ts';
 
 // Listening time for earshelf, kept in the shared activity_days table under product 'earshelf' so it follows the person across devices.
-// WellsGem's own activity route is not touched. Writes go through the authenticated private Worker bridge and its record_activity RPC.
+// WellGems's own activity route is not touched. Writes go through the authenticated private Worker bridge and its record_activity RPC.
 type Json = Record<string, unknown>;
 interface Ctx { user: { id: string }; body: Json; query: URLSearchParams }
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }

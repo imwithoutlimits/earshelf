@@ -130,7 +130,7 @@
   color-scheme: dark;
 }
 
-/* Refined Light Theme: Warm Linen & Espresso Ink (inspired by WellsGem calm) */
+/* Refined Light Theme: Warm Linen & Espresso Ink (inspired by WellGems calm) */
 :root[data-app="earshelf"][data-theme="light"] {
   --ground: #F5F2EB;
   --raised: #FCFBF7;
@@ -254,7 +254,7 @@
   }
 }
 
-/* WellsGem: parchment is the default; the legacy Field palette remains available. */
+/* WellGems: parchment is the default; the legacy Field palette remains available. */
 :root[data-app="tapestry"],
 :root[data-app="tapestry"][data-theme="light"] {
   --ground: #F8F4EC; --raised: #FFFCF7; --raised-2: #F0EBE0;

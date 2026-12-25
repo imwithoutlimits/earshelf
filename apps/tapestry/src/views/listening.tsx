@@ -13,7 +13,7 @@ import { AmbientControls } from './ambient';
 interface VoiceInfo { id: string; name: string; lang?: string }
 
 /**
- * How WellsGem sounds, everywhere: in passages, in wells and in the player. The voice, the way it reads, its speed and the soundscape are set once here.
+ * How WellGems sounds, everywhere: in passages, in wells and in the player. The voice, the way it reads, its speed and the soundscape are set once here.
  * The natural voice is for everyone. Free accounts have a daily allowance; Plus and Pro have a much larger monthly one.
  */
 export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {

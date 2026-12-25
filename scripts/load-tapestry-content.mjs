@@ -1,5 +1,5 @@
-// Loads all four reviewed public-domain Bible translations and the 16 starter wells into WellsGem's Cloudflare D1 database.
-// Safe to run again. Run from GitHub Actions: "Load WellsGem content".
+// Loads all four reviewed public-domain Bible translations and the 16 starter wells into WellGems's Cloudflare D1 database.
+// Safe to run again. Run from GitHub Actions: "Load WellGems content".
 // Requires CLOUDFLARE_INTERNAL_TOKEN and TAPESTRY_DATA_WORKER_URL; no Supabase credentials are used.
 import { importTranslation, seedStarter } from '../services/api/src/tapestry/setup.ts';
 import { TRANSLATIONS } from '../packages/scripture/src/index.ts';
@@ -20,7 +20,7 @@ if (unknown.length) {
 }
 
 const exitCode = await runWithProduct('tapestry', async () => {
-  console.log('Destination: WellsGem Cloudflare D1 through its private Worker bridge.');
+  console.log('Destination: WellGems Cloudflare D1 through its private Worker bridge.');
   console.log('Starter wells loaded:', JSON.stringify(await seedStarter()));
   let failed = 0;
   for (const id of ids) {

@@ -1,7 +1,7 @@
-// Loads STEPBible's Hebrew (TAHOT) and Greek (TAGNT) word data (CC BY 4.0) into WellsGem's Cloudflare D1 database.
+// Loads STEPBible's Hebrew (TAHOT) and Greek (TAGNT) word data (CC BY 4.0) into WellGems's Cloudflare D1 database.
 // Run from GitHub Actions: "Load Hebrew and Greek". Dry-run first; no writes happen unless DRY_RUN is false.
 // The source files are downloaded directly from STEPBible-Data and are not copied into this repository.
-// Uses the private WellsGem Worker bridge, never Supabase or a public database endpoint.
+// Uses the private WellGems Worker bridge, never Supabase or a public database endpoint.
 import {
   STEP_CREDIT, STEP_DIR_API, approxBytes, groupByVerse, looksRightOriginal, parseStepFile,
 } from '../packages/scripture/src/index.ts';
@@ -18,7 +18,7 @@ async function bridge(path, init = {}) {
     ...init,
     headers: { ...(init.headers || {}), 'X-Internal-Token': token, Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`WellsGem D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+  if (!response.ok) throw new Error(`WellGems D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
   return response.status === 204 ? null : response.json().catch(() => null);
 }
 async function existingRefs(lang) {
@@ -44,7 +44,7 @@ async function saveVerses(verses, lang, existing, remainingBudget) {
 }
 
 const headers = {
-  'User-Agent': 'EarShelf-WellsGem-Scripture-Loader',
+  'User-Agent': 'EarShelf-WellGems-Scripture-Loader',
   Accept: 'application/vnd.github+json',
   ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
 };

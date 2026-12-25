@@ -1,13 +1,13 @@
 import { BOOKS } from './books.ts';
 
 /**
- * Cross-references (WellsGem Pro), from OpenBible.info: about 340,000 pairs, mostly from the public domain Treasury of Scripture Knowledge,
- * licensed CC BY 4.0. The app must credit it (CROSSREF_CREDIT). This file turns their text file into WellsGem's own passage keys.
+ * Cross-references (WellGems Pro), from OpenBible.info: about 340,000 pairs, mostly from the public domain Treasury of Scripture Knowledge,
+ * licensed CC BY 4.0. The app must credit it (CROSSREF_CREDIT). This file turns their text file into WellGems's own passage keys.
  */
 export const CROSSREF_CREDIT = 'Cross-references from OpenBible.info, used under CC BY 4.0.';
 export const CROSSREF_ZIP_URL = 'https://a.openbible.info/data/cross-references.zip';
 
-// OSIS book ids in canon order, so the position matches WellsGem's book number 1 to 66.
+// OSIS book ids in canon order, so the position matches WellGems's book number 1 to 66.
 const OSIS = ['Gen', 'Exod', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth', '1Sam', '2Sam', '1Kgs', '2Kgs', '1Chr', '2Chr', 'Ezra', 'Neh', 'Esth', 'Job', 'Ps', 'Prov', 'Eccl', 'Song', 'Isa', 'Jer', 'Lam', 'Ezek', 'Dan', 'Hos', 'Joel', 'Amos', 'Obad', 'Jonah', 'Mic', 'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal', 'Matt', 'Mark', 'Luke', 'John', 'Acts', 'Rom', '1Cor', '2Cor', 'Gal', 'Eph', 'Phil', 'Col', '1Thess', '2Thess', '1Tim', '2Tim', 'Titus', 'Phlm', 'Heb', 'Jas', '1Pet', '2Pet', '1John', '2John', '3John', 'Jude', 'Rev'];
 export const OSIS_TO_CODE: Readonly<Record<string, string>> = Object.fromEntries(OSIS.map((o, i) => [o.toLowerCase(), BOOKS[i].code]));
 

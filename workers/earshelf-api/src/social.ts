@@ -40,8 +40,8 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
   const body: any = request.method === "GET" ? {} : await request.json().catch(() => ({}));
 
   if (path === "/v1/social/me" && request.method === "GET") {
-    const shares = await db.prepare(`SELECT s.id, s.from_name AS "from", s.title, s.body, s.ref, s.status, s.created_at AS at, ns.state AS state FROM shares s LEFT JOIN notification_state ns ON ns.event_id = s.id AND ns.user_id = ? AND ns.app = ? WHERE s.to_id = ? AND s.app = ? AND s.status != 'declined' ORDER BY s.created_at DESC LIMIT 50`).bind(user.id, app, user.id, app).all();
-    const notices = await db.prepare(`SELECT n.id, n.title, n.body, n.created_at AS at, ns.state AS state FROM notices n LEFT JOIN notification_state ns ON ns.event_id = n.id AND ns.user_id = ? AND ns.app = ? WHERE n.app = ? ORDER BY n.created_at DESC LIMIT 30`).bind(user.id, app, app).all();
+    const shares = await db.prepare(`SELECT s.id, s.from_name AS "from", s.title, s.body, s.ref, s.status, s.created_at AS at, ns.state AS state FROM shares s LEFT JOIN notification_state ns ON ns.event_id = s.id AND ns.user_id = ? AND ns.app = ? WHERE s.to_id = ? AND s.app = ? AND s.status != 'declined' AND (ns.state IS NULL OR ns.state != 'dismissed') ORDER BY s.created_at DESC LIMIT 50`).bind(user.id, app, user.id, app).all();
+    const notices = await db.prepare(`SELECT n.id, n.title, n.body, n.created_at AS at, ns.state AS state FROM notices n LEFT JOIN notification_state ns ON ns.event_id = n.id AND ns.user_id = ? AND ns.app = ? WHERE n.app = ? AND (ns.state IS NULL OR ns.state != 'dismissed') ORDER BY n.created_at DESC LIMIT 30`).bind(user.id, app, app).all();
     return reply({ name: (user as any).name ?? "", email: user.email, admin, notices: notices.results, username: me?.username ?? null, birthYear: me?.birth_year ?? null, birthMonth: me?.birth_month ?? null, nextChange: me?.changed_at ? me.changed_at + MONTH : 0, shares: shares.results });
   }
   if (path === "/v1/social/me" && request.method === "PUT") {
@@ -88,6 +88,16 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
       else await auth.api.setPassword({ body: { newPassword: next }, headers: request.headers });
     } catch { return fail(body.current ? "Your current password is not right." : "You already have a password: enter your current one too."); }
     return reply({ ok: true });
+  }
+  if (path === "/v1/social/notifications/clear-all" && request.method === "POST") {
+    // Archive everything currently in the bell for this user/app: dismissed state
+    // is persisted server-side and filtered out of /me, so cleared items never return.
+    const now = Date.now();
+    const notices = await db.prepare(`SELECT id FROM notices WHERE app = ?`).bind(app).all();
+    const shares = await db.prepare(`SELECT id FROM shares WHERE to_id = ? AND app = ? AND status != 'declined'`).bind(user.id, app).all();
+    const rows = [...notices.results.map((r: any) => [r.id, "notice"]), ...shares.results.map((r: any) => [r.id, "share"])];
+    if (rows.length) await db.batch(rows.map(([id, kind]) => db.prepare(`INSERT INTO notification_state (user_id, app, event_id, kind, state, updated_at) VALUES (?, ?, ?, ?, 'dismissed', ?) ON CONFLICT(user_id, app, event_id) DO UPDATE SET state = 'dismissed', updated_at = excluded.updated_at`).bind(user.id, app, id, kind, now)));
+    return reply({ ok: true, cleared: rows.length });
   }
   const mark = /^\/v1\/social\/notifications\/([\w-]+)$/.exec(path);
   if (mark && request.method === "POST") {

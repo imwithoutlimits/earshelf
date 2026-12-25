@@ -4,7 +4,7 @@ import type { TtsEngine, Voice } from '../tts/types.ts';
 import type { Cast, Segment } from '../../../../packages/scripture/src/index.ts';
 
 /**
- * Natural voice narration of Scripture (WellsGem Plus). Owner-approved design: the audio is made on request and sent straight back,
+ * Natural voice narration of Scripture (WellGems Plus). Owner-approved design: the audio is made on request and sent straight back,
  * never saved (so it cannot fill up storage), and only for public domain translations. A chapter is read in short parts of a few verses.
  */
 export { NARRATION_TRANSLATIONS } from '../../../../packages/scripture/src/index.ts';

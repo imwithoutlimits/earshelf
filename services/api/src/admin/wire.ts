@@ -15,9 +15,9 @@ import { createTracker, featureOf, productOf } from './track.ts';
 async function listAuthUsers(): Promise<AuthUser[]> { return await cfListAuthUsers() as AuthUser[]; }
 async function authUser(id: string) { return cfAuthUser(id); }
 
-/** WellsGem setup is restricted to a confirmed, non-banned account whose verified
+/** WellGems setup is restricted to a confirmed, non-banned account whose verified
  * Better Auth email is explicitly configured as a super-admin email. */
-export async function isVerifiedWellsGemAdmin(id: string, claimedEmail?: string): Promise<boolean> {
+export async function isVerifiedWellGemsAdmin(id: string, claimedEmail?: string): Promise<boolean> {
   const account = await authUser(id).catch(() => null);
   if (!account || !account.confirmed || account.banned || !account.email) return false;
   const verifiedEmail = account.email.trim().toLowerCase();

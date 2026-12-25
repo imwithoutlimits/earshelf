@@ -60,7 +60,7 @@ const safeLink = (u: string) => (/^https?:\/\/[^\s<>"]+$/i.test(u) ? u : '');
 export function templateVars(p: { name: string; email: string; product: Product; plan: string; dateMs: number | null; amount: number; interval: string | null }, cfg: EmailConfig, offer?: Offer | null): TemplateVars {
   const first = (p.name || '').trim().split(/\s+/)[0] || 'there';
   return {
-    name: first, app: p.product === 'tapestry' ? 'WellsGem' : 'Earshelf', plan: p.plan === 'pro' ? 'Pro' : p.plan === 'plus' ? 'Plus' : '',
+    name: first, app: p.product === 'tapestry' ? 'WellGems' : 'Earshelf', plan: p.plan === 'pro' ? 'Pro' : p.plan === 'plus' ? 'Plus' : '',
     date: p.dateMs ? new Date(p.dateMs).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'soon',
     amount: p.amount ? `$${p.amount.toFixed(2)}${p.interval === 'year' ? ' for the year' : ''}` : '', interval: p.interval === 'year' ? 'year' : 'month',
     code: offer?.code ?? '', percent: offer?.percent ? String(offer.percent) : '', link: safeLink(cfg.appUrls[p.product]),

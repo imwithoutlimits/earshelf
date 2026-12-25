@@ -17,7 +17,7 @@ import { ListeningSettings } from './listening';
 import { RemindersCard } from './remindersCard';
 import { AiPrivacyConsent } from '../components/ai-privacy-consent';
 
-type WellsGemSheet =
+type WellGemsSheet =
   | null
   | 'plan'
   | 'together'
@@ -33,7 +33,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const tr = useTranslation();
   const planInfo = usePlanDetails();
 
-  const [sheet, setSheet] = useState<WellsGemSheet>(null);
+  const [sheet, setSheet] = useState<WellGemsSheet>(null);
   const [billNote, setBillNote] = useState('');
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
@@ -169,7 +169,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
               <p className="sm mut">
                 {user
                   ? `${email} · Activity follows you across devices`
-                  : 'You can use WellsGem without an account. Sign in to keep your activity across devices.'}
+                  : 'You can use WellGems without an account. Sign in to keep your activity across devices.'}
               </p>
             </div>
           </div>
@@ -650,7 +650,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <Sheet label="Sign in" onClose={() => setSignIn(false)}>
           <SignIn
             auth={authClient}
-            brand="WellsGem"
+            brand="WellGems"
             blurb="Find the passages you need, gather them into wells, and come back to them. New accounts get 7 days of Pro, free."
             onSkip={() => setSignIn(false)}
             google={import.meta.env.VITE_GOOGLE_SIGNIN !== 'off'}

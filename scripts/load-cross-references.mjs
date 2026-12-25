@@ -1,6 +1,6 @@
-// Loads the OpenBible.info cross-reference dataset (CC BY 4.0) into WellsGem's Cloudflare D1 database.
+// Loads the OpenBible.info cross-reference dataset (CC BY 4.0) into WellGems's Cloudflare D1 database.
 // Run from GitHub Actions: "Load cross-references". Dry-run first; no writes happen unless DRY_RUN is false.
-// Uses the private WellsGem Worker bridge, never Supabase or a public database endpoint.
+// Uses the private WellGems Worker bridge, never Supabase or a public database endpoint.
 import { unzipSync, strFromU8 } from 'fflate';
 import { CROSSREF_ZIP_URL, looksRight, parseCrossRefFile } from '../packages/scripture/src/index.ts';
 
@@ -16,7 +16,7 @@ async function request(path, init = {}) {
     ...init,
     headers: { ...(init.headers || {}), 'X-Internal-Token': token, Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`WellsGem D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+  if (!response.ok) throw new Error(`WellGems D1 bridge ${path}: HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
   return response.status === 204 ? null : response.json().catch(() => null);
 }
 async function upsert(rows) {
@@ -43,7 +43,7 @@ const parsed = parseCrossRefFile(strFromU8(files[name]), { minVotes });
 console.log(`Read ${parsed.dataLines.toLocaleString()} data lines; understood ${(parsed.dataLines - parsed.skipped).toLocaleString()}, skipped ${parsed.skipped.toLocaleString()}, retaining ${parsed.rows.length.toLocaleString()} pairs (minimum votes: ${minVotes}).`);
 if (!looksRight(parsed)) throw new Error('The archive did not pass the completeness/format guard. Nothing was written.');
 console.log('Sample:', JSON.stringify(parsed.rows.slice(0, 3)));
-console.log('Destination: Cloudflare D1 via the private WellsGem Worker bridge.');
+console.log('Destination: Cloudflare D1 via the private WellGems Worker bridge.');
 if (dry) {
   console.log('DRY RUN: validation passed. No database changes were made. Set DRY_RUN=false to import.');
   process.exit(0);

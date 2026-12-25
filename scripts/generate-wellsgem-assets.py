@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the WellsGem logo assets embedded in apps/tapestry/src/wellsgemAssets.ts.
+"""Regenerate the WellGems logo assets embedded in apps/tapestry/src/wellsgemAssets.ts.
 
 Usage: python3 scripts/generate-wellsgem-assets.py <wellsgem-logo-final.png> [192.png] [512.png]
 The logo PNGs cannot be pushed through this repo's text-only channel, so they are stored
@@ -38,7 +38,7 @@ ImageDraw.Draw(glow).ellipse((-260, -190, 620, 820), fill=(107, 30, 63))
 card = Image.blend(card, glow.filter(ImageFilter.GaussianBlur(90)), 0.85)
 d = ImageDraw.Draw(card)
 card.paste(logo.resize((430, 430), Image.LANCZOS), (85, 100))
-d.text((590, 150), 'WellsGem', font=font('/tmp/Newsreader.ttf', 104, [72, 600]), fill=(232, 174, 62))
+d.text((590, 150), 'WellGems', font=font('/tmp/Newsreader.ttf', 104, [72, 600]), fill=(232, 174, 62))
 d.text((594, 282), 'Return to the text.', font=font('/tmp/Newsreader.ttf', 54, [72, 400]), fill=(240, 230, 227))
 d.text((594, 362), 'Find, gather and listen to Scripture.', font=font('/tmp/InstrumentSans.ttf', 33, [100, 400]), fill=(176, 154, 165))
 d.line((594, 448, 760, 448), fill=(232, 174, 62), width=3)

@@ -4,11 +4,11 @@ import { player } from './audio';
 /**
  * The lock screen / notification card for the reading, so listening carries on with the phone in a pocket. A very quiet hum plays under
  * the voice (see packages/audio-player/src/lockscreen.ts): phones drop the card, and may freeze the page, when sound stops for a few seconds,
- * and WellsGem has such moments by design (the silence between passages, the next part of a natural voice being made).
+ * and WellGems has such moments by design (the silence between passages, the next part of a natural voice being made).
  */
 const base = import.meta.env.BASE_URL ?? '/';
 export const lock = new LockScreen({
-  artist: 'WellsGem', album: 'WellsGem',
+  artist: 'WellGems', album: 'WellGems',
   artwork: [
     { src: `${base}icons/wellsgem-icon-192.png`, sizes: '192x192', type: 'image/png' },
     { src: `${base}icons/wellsgem-icon-512.png`, sizes: '512x512', type: 'image/png' },
@@ -23,7 +23,7 @@ export function installLockScreen() {
     const s = player.get();
     const it = s.queue[s.index];
     if (s.playing) {
-      lock.claim(OWNER, { title: it?.title ?? 'Scripture', artist: it?.wellName ?? 'WellsGem' }, {
+      lock.claim(OWNER, { title: it?.title ?? 'Scripture', artist: it?.wellName ?? 'WellGems' }, {
         play: () => { if (!player.get().playing) player.toggle(); },
         pause: () => player.pause(),
         next: () => player.next(),

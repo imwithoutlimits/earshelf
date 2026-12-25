@@ -129,7 +129,7 @@ VITE_API_URL=https://earshelf-api.buildingsaasapps.workers.dev
 VITE_GOOGLE_SIGNIN=on
 ```
 
-**WellsGem**
+**WellGems**
 
 ```
 VITE_API_URL=https://tapestry-api.buildingsaasapps.workers.dev
@@ -160,15 +160,15 @@ Remove `VITE_SUPABASE_*` variables from Pages after the Better Auth build is gre
 | `/v1/files/sign` | GET | Object metadata |
 | `/v1/research/projects` | GET, POST | Research |
 | `/v1/vaults` | GET, POST | Vaults |
-| `/v1/verses` | GET | WellsGem scripture |
+| `/v1/verses` | GET | WellGems scripture |
 
 Private profile, sync, preference and file routes require a valid Better Auth session (cookie or Bearer). Scripture catalogue, verse and phrase-search routes are public read-only D1 endpoints.
 
 ---
 
-### WellsGem activity D1 migration
+### WellGems activity D1 migration
 
-Before deploying the WellsGem Worker changes in this patch to an existing D1 database, apply the additive migration once:
+Before deploying the WellGems Worker changes in this patch to an existing D1 database, apply the additive migration once:
 
 ```bash
 npx wrangler d1 execute tapestry-db --remote --file=d1/tapestry-activity-migration.sql
@@ -176,7 +176,7 @@ npx wrangler d1 execute tapestry-db --remote --file=d1/tapestry-activity-migrati
 
 The migration adds the profile timezone, listening session well name, weekly target days, and the server-owned `xp_events` table. The Worker then owns `/v1/tapestry/activity` and `/v1/tapestry/target`; those calls no longer need the legacy Supabase RPC path. New databases should be created from the updated `d1/tapestry-db.sql` snapshot instead of running the additive migration.
 
-WellsGem narration, reflection, passage drafting and phrase search now read Scripture from the public D1 Worker routes (`/v1/verses` and `/v1/search/verses`). Provider execution remains in Oracle/Coolify. Keep the Coolify `TAPESTRY_AUTH_URL` pointed at the WellsGem Worker so Oracle can read the same D1 Scripture source.
+WellGems narration, reflection, passage drafting and phrase search now read Scripture from the public D1 Worker routes (`/v1/verses` and `/v1/search/verses`). Provider execution remains in Oracle/Coolify. Keep the Coolify `TAPESTRY_AUTH_URL` pointed at the WellGems Worker so Oracle can read the same D1 Scripture source.
 
 ---
 
@@ -185,7 +185,7 @@ WellsGem narration, reflection, passage drafting and phrase search now read Scri
 The active browser apps no longer call Supabase directly. The following server-owned areas still use the legacy Supabase REST/RPC layer and must be migrated before the Supabase project or server credentials can be retired:
 
 - Billing, usage counters, entitlement reconciliation and Creem webhook persistence.
-- WellsGem vaults and some cross-reference/setup flows.
+- WellGems vaults and some cross-reference/setup flows.
 - AI-generation audit logging and weekly insight caching.
 - Older account deletion/export compatibility paths.
 - Historical activity/XP backfill from Supabase into D1 (new activity writes now go to D1).
@@ -200,7 +200,7 @@ Other Oracle/Coolify capabilities are intentionally not Cloudflare D1 features:
 Do not retire `services/api`: it remains the protected AI/TTS execution service. Retire Supabase only after every listed legacy data route has a tested D1 replacement and the required data has been backfilled.
 
 The immediate deployment sequence is:
-1. Apply `d1/tapestry-activity-migration.sql` once to the existing remote WellsGem D1 database.
+1. Apply `d1/tapestry-activity-migration.sql` once to the existing remote WellGems D1 database.
 2. Deploy both product Workers and confirm their `API_ORIGIN` points to the live Oracle/Coolify API.
 3. Set Pages `VITE_API_URL`, `VITE_AUTH_URL` and `VITE_DATA_API_URL` to the matching product Worker and rebuild both apps.
 4. Verify Better Auth, D1 sync, activity, `/v1/capabilities`, provider voice discovery and a real TTS playback.

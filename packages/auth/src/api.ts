@@ -31,7 +31,7 @@ export interface ApiConfig {
 /**
  * Read the per-user Gemini consent choice the Settings toggle writes
  * (`<appName>-gemini-consent:<userId|device>` = "yes"|"no"). Every API
- * client must attach this as X-AI-Gemini-Consent; the EarShelf/WellsGem
+ * client must attach this as X-AI-Gemini-Consent; the EarShelf/WellGems
  * app-local clients previously omitted it, so consent never reached the
  * server even with the toggle on.
  */

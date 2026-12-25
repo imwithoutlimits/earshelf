@@ -30,8 +30,8 @@ test('sends the bearer token and parses json', async () => {
 });
 
 test('explains each failure in plain words and names the app', async () => {
-  const none = makeApi({ auth: null, apiUrl: '', appName: 'WellsGem' });
-  await assert.rejects(() => none.apiGet('/x'), (e: ApiError) => e.code === 'no_api' && /WellsGem server/.test(e.message));
+  const none = makeApi({ auth: null, apiUrl: '', appName: 'WellGems' });
+  await assert.rejects(() => none.apiGet('/x'), (e: ApiError) => e.code === 'no_api' && /WellGems server/.test(e.message));
   const out = makeApi({ auth: session(null), apiUrl: 'https://a', appName: 'x' });
   await assert.rejects(() => out.apiGet('/x'), (e: ApiError) => e.status === 401);
   const down = makeApi({

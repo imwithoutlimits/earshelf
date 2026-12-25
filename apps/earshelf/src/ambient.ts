@@ -3,7 +3,7 @@ import { CHORD_SECONDS, chordHz, layersOf, type Soundscape } from '@wells/script
 /**
  * The soundscape, made on the device with the Web Audio API: filtered noise for rain, soft tones for the pad.
  * No audio files, so nothing is downloaded, stored or licensed. Fades in and out so it never starts or stops abruptly.
- * (The same sound engine as WellsGem's, kept as its own copy because the two apps never import from each other.)
+ * (The same sound engine as WellGems's, kept as its own copy because the two apps never import from each other.)
  */
 const LEVEL = 0.6; // the person's volume is a share of this, so even full volume stays gentle under the voice
 

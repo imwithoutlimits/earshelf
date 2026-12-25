@@ -53,7 +53,7 @@ export const CONTENT_FEATURES: Array<{ key: string; table: string; product: bool
 
 export const labelFor = (key: string): string => FEATURE_LABELS[key] ?? key.replace(/_/g, ' ');
 
-/** Which app a request belongs to. WellsGem routes say so in the address; shared routes (vaults, billing) say so in `product`. */
+/** Which app a request belongs to. WellGems routes say so in the address; shared routes (vaults, billing) say so in `product`. */
 export function productOf(path: string, query: URLSearchParams, body: Record<string, unknown>): Product {
   return path.startsWith('/v1/tapestry/') || query.get('product') === 'tapestry' || body.product === 'tapestry' ? 'tapestry' : 'earshelf';
 }

@@ -1,4 +1,4 @@
-/* WellsGem, modern layer. Loaded after styles.css. Rounded, calm surfaces; one clear action per block; a floating mini player.
+/* WellGems, modern layer. Loaded after styles.css. Rounded, calm surfaces; one clear action per block; a floating mini player.
    The three themes (dark, light, field) keep working because everything still reads the same colour variables. */
 :root { --r: 16px; --soft: color-mix(in srgb, var(--surf) 92%, var(--ink) 8%); --glass: color-mix(in srgb, var(--surf) 90%, transparent); --lift: 0 10px 30px rgba(0, 0, 0, .28); }
 .screen { padding: max(var(--space-4), env(safe-area-inset-top)) var(--page-pad-x) var(--space-6); }
@@ -86,7 +86,7 @@ body { font-size: var(--text-body); }
 .profile-disclosure-body { padding-top: 12px; }
 .profile-disclosure-body > .reminders-card-body { padding: 0; }
 
-/* Phase 0: bridge the shared Wells semantic palette into WellsGem's existing
+/* Phase 0: bridge the shared Wells semantic palette into WellGems's existing
    component variables. The legacy Field theme remains available. */
 :root[data-app="tapestry"] {
   --bg: var(--ground);
@@ -148,7 +148,7 @@ body { font-size: var(--text-body); }
 .wellsgem-beat { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 
 
-/* Compact WellsGem identity header; Home keeps its own original search control. */
+/* Compact WellGems identity header; Home keeps its own original search control. */
 .wellsgem-app-header{position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;min-height:42px;padding:5px var(--page-pad-x);background:var(--bg);}
 .wellsgem-wordmark{font:600 18px/1 var(--f);letter-spacing:-.04em;color:var(--ink);}
 .wellsgem-app-header-actions{display:flex;align-items:center;}
@@ -164,7 +164,7 @@ body { font-size: var(--text-body); }
 .wellsgem-profile-form .input{width:100%;min-height:42px;padding:0 12px;}
 
 
-/* Wells structural parity: retain WellsGem's own parchment, plum and Field palettes. */
+/* Wells structural parity: retain WellGems's own parchment, plum and Field palettes. */
 :root[data-app="tapestry"] { --r: var(--radius-md); }
 :root[data-app="tapestry"] :where(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid color-mix(in srgb, var(--acc) 82%, var(--ink));
@@ -182,7 +182,7 @@ body { font-size: var(--text-body); }
 
 .tabs { backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2); }
 
-/* WellsGem authentication: a quiet, book-like entry inside the existing sheet. */
+/* WellGems authentication: a quiet, book-like entry inside the existing sheet. */
 .auth-screen--wellsgem { min-height: 0; display: block; padding: 0; background: transparent; color: var(--ink); }
 .auth-screen--wellsgem .auth-layout { width: 100%; max-width: 460px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 16px; }
 .auth-screen--wellsgem .auth-story { max-width: none; padding: 4px 0 0; text-align: center; }
@@ -221,7 +221,7 @@ body { font-size: var(--text-body); }
 .sheet-handle { display: flex; justify-content: center; padding: 4px 0 2px; cursor: grab; touch-action: none; }
 .sheet-handle-bar { width: 36px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--mut) 55%, transparent); }
 
-/* WellsGem authentication refinement: real app icon and compact account controls. */
+/* WellGems authentication refinement: real app icon and compact account controls. */
 .auth-screen--wellsgem .auth-story .auth-mark-tile { display:none; }
 .auth-screen--wellsgem .auth-brand-icon { width:88px; height:88px; margin:0 auto; border-radius:22px; object-fit:contain; filter:drop-shadow(0 12px 24px rgba(0,0,0,.18)); }
 .auth-screen--wellsgem .auth-story .auth-mark { margin:0 auto 16px; }

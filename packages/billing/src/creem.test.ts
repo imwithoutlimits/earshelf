@@ -79,7 +79,7 @@ test('subscription.paid grants the plan from the PRODUCT, not from anything the 
   assert.ok(m.ents[0].e.expiresAt! > FUTURE, 'a short grace is added after the period end');
 });
 
-test('a WellsGem product is never read as an Earshelf plan', async () => {
+test('a WellGems product is never read as an Earshelf plan', async () => {
   const m = memoryStore();
   await run(subEvent('subscription.paid', { product: { id: P.tapPlusM }, metadata: { user_id: USER, product: 'earshelf' } }), m);
   assert.equal(m.ents[0].product, 'tapestry');

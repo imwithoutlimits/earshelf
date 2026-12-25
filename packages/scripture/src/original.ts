@@ -1,7 +1,7 @@
 import { BOOKS } from './books.ts';
 
 /**
- * Hebrew and Greek word study (WellsGem Pro), from STEPBible-Data (TAHOT and TAGNT), CC BY 4.0, by STEPBible.org / Tyndale House.
+ * Hebrew and Greek word study (WellGems Pro), from STEPBible-Data (TAHOT and TAGNT), CC BY 4.0, by STEPBible.org / Tyndale House.
  * The licence lets us include the data in software without asking, requires the credit below, and asks that changes be recorded:
  * we drop columns we do not show and remove the separator marks ("/" and "\") in the Hebrew. No wording is changed.
  * The files are downloaded straight from STEPBible's own repository (scripts/load-original-languages.mjs); they are not copied into this repo.

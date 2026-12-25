@@ -1,5 +1,5 @@
 /**
- * WellsGem reminders: which gentle reminders are due right now, from the person's own choices. Pure and tested.
+ * WellGems reminders: which gentle reminders are due right now, from the person's own choices. Pure and tested.
  * A reminder only ever appears because the person switched its category on, at a time they chose, on days they chose, outside their quiet
  * hours, within their daily cap, and only if the thing it reminds about is still there and not already done. Nothing here knows what the
  * person prayed or wrote: the wording is fixed and never mentions content, so it is safe to show on a lock screen too.

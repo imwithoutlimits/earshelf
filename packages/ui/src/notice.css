@@ -14,3 +14,29 @@
 }
 @keyframes notice-drop { from { opacity: 0; transform: translateY(-16px) scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sheet.notice-sheet:not(#_) { animation: none !important; } }
+
+/* Branded sheet: WellGems maroon/gold serif, Finishora blue/yellow.
+   Explicit per-app colours — the generic sheet surface resolved cream in dark mode. */
+.sheet.notice-sheet:not(#_) { --n-bg:#1b1b21; --n-ink:#f4f1ea; --n-mut:#a49e93; --n-line:rgba(244,241,234,.14); --n-acc:#f2c230; --n-soft:rgba(244,241,234,.06);
+  background:var(--n-bg) !important; color:var(--n-ink) !important; border:1px solid var(--n-line); box-shadow:0 24px 60px rgba(0,0,0,.5); }
+html[data-app="tapestry"] .sheet.notice-sheet:not(#_) { --n-bg:#1f131a; --n-ink:#f0e6e3; --n-mut:#b09aa5; --n-line:#3a2631; --n-acc:#e8ae3e; --n-soft:rgba(232,174,62,.07); }
+html[data-app="tapestry"][data-theme="light"] .sheet.notice-sheet:not(#_) { --n-bg:#f6ecef; --n-ink:#231218; --n-mut:#65505b; --n-line:#dcc4cd; --n-acc:#6b1e3f; --n-soft:rgba(107,30,63,.06); }
+html[data-app="earshelf"] .sheet.notice-sheet:not(#_) { --n-bg:#101623; --n-ink:#eef2fb; --n-mut:#93a3c0; --n-line:rgba(147,179,255,.18); --n-acc:#f2c230; --n-soft:rgba(80,130,255,.10); }
+.sheet.notice-sheet:not(#_) h2 { font-family:var(--font-reading, Georgia, serif); font-weight:600; letter-spacing:-.01em; margin:0; }
+.notice-head { display:flex; align-items:center; gap:10px; padding:18px 0 6px; }
+.notice-head h2 { flex:1; min-width:0; }
+.notice-clear { border:1px solid var(--n-line); background:var(--n-soft); color:var(--n-acc); border-radius:99px; min-height:36px; padding:0 14px; font:inherit; font-size:13.5px; font-weight:700; cursor:pointer; }
+.sheet.notice-sheet:not(#_) .notice-close { position:static !important; float:none !important; margin:0 !important; width:38px; height:38px; color:var(--n-mut); }
+.notice-item { display:flex; gap:12px; align-items:flex-start; width:100%; box-sizing:border-box; text-align:left; background:none; border:0; border-top:1px solid var(--n-line); padding:14px 2px; color:inherit; font:inherit; cursor:pointer; }
+div.notice-item { cursor:default; }
+.notice-dot { flex:none; width:8px; height:8px; border-radius:99px; background:var(--n-acc); margin-top:7px; }
+.notice-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.notice-main strong { font-family:var(--font-reading, Georgia, serif); font-size:16.5px; font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
+.notice-preview { color:var(--n-mut); font-size:13.5px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap; }
+.notice-item time, .notice-reading-when { flex:none; color:var(--n-mut); font-size:12px; padding-top:4px; white-space:nowrap; }
+.notice-actions { display:flex; gap:8px; margin-top:8px; }
+.notice-empty { display:flex; flex-direction:column; align-items:center; gap:6px; padding:34px 0 30px; color:var(--n-mut); text-align:center; }
+.notice-empty p { font-family:var(--font-reading, Georgia, serif); font-size:19px; color:var(--n-ink); }
+.notice-empty span { font-size:13.5px; }
+.notice-reading-when { display:block; padding:2px 0 10px; }
+.notice-reading-body { white-space:pre-wrap; font-size:16px; }
