@@ -168,14 +168,14 @@ export function Home() {
             wellId: well.id, wellName: well.name, index: i,
           }], first.key);
         } catch (error) {
-          console.error('[WellsGem] Could not prepare the next Well passage', {
+          console.error('[WellGems] Could not prepare the next Well passage', {
             wellId: well.id, passage: well.items[i].key, error,
           });
           // Keep the current passage playing; a later passage can still load.
         }
       }
     } catch (error) {
-      console.error('[WellsGem] Could not start Well playback', {
+      console.error('[WellGems] Could not start Well playback', {
         wellId: well.id, passage: well.items[idx]?.key, error,
       });
       nav.toast('Could not load the passages. Check your connection and try again.');

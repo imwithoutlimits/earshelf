@@ -3,7 +3,7 @@ import { resolvePlan, type EntitlementRow, type PlanInfo, type TrialRow } from '
 import { rest } from './persistence.ts';
 /**
  * Personal monthly server TTS allowance.
- * Applies to the configured Pro account across Earshelf and WellsGem.
+ * Applies to the configured Pro account across Earshelf and WellGems.
  */
 const PERSONAL_TTS_USER_ID =
   process.env.PERSONAL_TTS_USER_ID?.trim() ?? '';

@@ -320,7 +320,7 @@ export const wellsgemApi = {
     apiDelete<any>(`/api/bookmarks/${encodeURIComponent(id)}`),
 
   /**
-   * Compatibility preview helper. Long-form WellsGem playback uses
+   * Compatibility preview helper. Long-form WellGems playback uses
    * /v1/tapestry/narrate; short previews share the Oracle voice registry.
    */
   narrateText: (params: { text: string; provider?: string; voice?: string }) =>

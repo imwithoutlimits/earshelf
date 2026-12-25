@@ -1,6 +1,6 @@
 import { handleSocial } from "../social";
 /**
- * Product data routes for WellsGem.
+ * Product data routes for WellGems.
  */
 import type { AuthInstance } from "../auth";
 import type { ProductEnv } from "../db/client";
@@ -31,8 +31,8 @@ export async function handleProductRoutes(
   const db = env.TAPESTRY_DB;
   const sharedDb = (env as any).SHARED_DB || db;
 
-  // Legacy WellsGem Scripture API compatibility. Bible passage reads use the
-  // imported D1 WEB text; personal entries are stored as WellsGem highlights.
+  // Legacy WellGems Scripture API compatibility. Bible passage reads use the
+  // imported D1 WEB text; personal entries are stored as WellGems highlights.
   const scriptureTranslation = (value: string | null) => {
     const requested = (value || "WEB").trim();
     return /^(web|world english bible|engwebp)$/i.test(requested) ? "engwebp" : requested;

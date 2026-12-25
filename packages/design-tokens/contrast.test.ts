@@ -50,7 +50,7 @@ for (const [name, t, earshelf] of themes) {
       const at = (fg: string) => `${fg} on ${surface}: ${ratio(t[fg], t[surface]).toFixed(2)}`;
       assert.ok(ratio(t['--ink'], t[surface]) >= 4.5, at('--ink'));
       assert.ok(ratio(t['--ink-2'], t[surface]) >= 4.5, at('--ink-2'));
-      // WellsGem's palette is unchanged here, so its tertiary text is held to 3:1 on the page and cards only (as before).
+      // WellGems's palette is unchanged here, so its tertiary text is held to 3:1 on the page and cards only (as before).
       if (earshelf || surface !== '--raised-2') assert.ok(ratio(t['--ink-3'], t[surface]) >= 3, at('--ink-3'));
     }
     if (earshelf) {

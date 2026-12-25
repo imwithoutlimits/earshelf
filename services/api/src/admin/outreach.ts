@@ -59,7 +59,7 @@ export async function sendOutreach(d: OutreachDeps, req: OutreachRequest): Promi
       if (out.ok) note(u, 'sent', msg.subject); else note(u, out.configured ? 'failed' : 'not_configured', msg.subject, out.error);
     } else {
       if (!d.push) { note(u, 'not_configured', msg.subject, 'Push reminders are not set up on this server'); continue; }
-      if (req.product !== 'earshelf') { note(u, 'not_configured', msg.subject, 'WellsGem does not have push reminders yet'); continue; }
+      if (req.product !== 'earshelf') { note(u, 'not_configured', msg.subject, 'WellGems does not have push reminders yet'); continue; }
       const subs = await d.rest<Array<{ id: string; payload: { sub: PushSub } }>>(`notifications?select=id,payload&user_id=eq.${u.id}&product=eq.earshelf&kind=eq.push_subscription`);
       if (!subs.length) { note(u, 'skipped', msg.subject, 'Has not turned reminders on'); continue; }
       let ok = 0;

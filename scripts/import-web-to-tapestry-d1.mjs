@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import the reviewed public-domain World English Bible into the WellsGem D1 database.
+ * Import the reviewed public-domain World English Bible into the WellGems D1 database.
  *
  * Safe by default: downloads and validates the complete source, prints the import
  * summary, and does not write until --apply is supplied.

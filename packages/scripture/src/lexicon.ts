@@ -1,5 +1,5 @@
 /**
- * Strong's lexicon + word-study lookup for WellsGem Pro.
+ * Strong's lexicon + word-study lookup for WellGems Pro.
  * Lexicon source: Strong's Hebrew/Greek Dictionaries (1890, public domain).
  * Digital JSON edition by Open Scriptures, CC BY-SA.
  * Joined in UI via OrigWord[3] (e.g. "H7225", "G25") — original.ts is untouched.
@@ -100,7 +100,7 @@ export interface WordStudyResult {
 }
 
 /**
- * Tap a word in WellsGem Pro -> getWordStudy({ ref: "GEN.1.1", wordIndex: 0 })
+ * Tap a word in WellGems Pro -> getWordStudy({ ref: "GEN.1.1", wordIndex: 0 })
  * wordIndex is the position in OrigVerse.words (same order as parseStepFile / groupByVerse).
  * Returns null if verse or wordIndex does not exist — UI shows "Word study unavailable" and does not crash.
  */

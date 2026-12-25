@@ -39,12 +39,12 @@ test('the hum starts on a tap, stops on pause, and comes back when the phone pau
 });
 
 test('claiming the card starts the hum, shows the title, and wires the lock screen buttons', () => {
-  const f = fakeEnv(); const lock = new LockScreen({ artist: 'WellsGem' }, f.env);
+  const f = fakeEnv(); const lock = new LockScreen({ artist: 'WellGems' }, f.env);
   const calls: string[] = [];
   lock.claim('natural', info, { play: () => calls.push('play'), pause: () => calls.push('pause'), seekForward: (s) => calls.push(`fwd${s}`) });
   assert.equal(f.session.playbackState, 'playing');
   assert.equal((f.session.metadata as { init: { title: string; artist: string } }).init.title, 'John 3:16-18');
-  assert.equal((f.session.metadata as { init: { artist: string } }).init.artist, 'WellsGem');
+  assert.equal((f.session.metadata as { init: { artist: string } }).init.artist, 'WellGems');
   assert.equal(f.hum.paused, false);
   (f.handlers.get('play') as () => void)(); (f.handlers.get('pause') as () => void)();
   (f.handlers.get('seekforward') as (d: { seekOffset?: number }) => void)({}); (f.handlers.get('seekforward') as (d: { seekOffset?: number }) => void)({ seekOffset: 30 });

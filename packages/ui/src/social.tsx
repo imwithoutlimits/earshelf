@@ -89,29 +89,59 @@ export function startSocial(next: SocialApi) {
 export const sendShare = (to: string, title: string, body: string, ref: string) => api!.post('/v1/social/share', { to, title, body, ref });
 function useMe() { const [, set] = useState(0); useEffect(() => { const f = () => set((n) => n + 1); listeners.add(f); void refresh(); return () => { listeners.delete(f); }; }, []); return me; }
 
+const when = (at: number) => {
+  const mins = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+/** Archive everything in the bell: dismissed server-side, filtered out of /me forever. */
+const clearAll = async () => {
+  if (me) { for (const e of [...me.notices, ...me.shares]) cacheState(e.id, 'dismissed'); me = { ...me, notices: [], shares: [] }; listeners.forEach((f) => f()); }
+  try { await api?.post('/v1/social/notifications/clear-all', {}); } catch { /* cache still hides them here */ }
+  void refresh();
+};
+
 /** Bell for the top left of the Profile screen, with a red dot while something is waiting. */
 export function NotificationBell() {
   const data = useMe(); const [open, setOpen] = useState(false);
   const waiting = data?.shares.some((s) => s.status === 'pending' && !stateOf(s)) || data?.notices.some((n) => !stateOf(n));
+  const empty = !data?.shares.length && !data?.notices.length;
   return (
     <>
-      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); data?.notices.forEach((n) => { if (!stateOf(n)) markState(n.id, 'seen'); }); data?.shares.forEach((x) => { if (x.status === 'pending' && !stateOf(x)) markState(x.id, 'seen'); }); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
+      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); data?.notices.forEach((n) => { if (stateOf(n) !== 'read') markState(n.id, 'read'); }); data?.shares.forEach((x) => { if (x.status === 'pending' && stateOf(x) !== 'read') markState(x.id, 'read'); }); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
         <Bell size={19} />{waiting && <span aria-hidden style={{ position: 'absolute', top: 6, right: 6, width: 10, height: 10, borderRadius: 9, background: '#e5484d' }} />}
       </button>
       {open && createPortal(<Sheet className="notice-sheet notice-list" dismissible={false} label="Notifications" onClose={() => setOpen(false)}>
-        <button type="button" className="icon-btn plain" aria-label="Close" onClick={() => setOpen(false)}><X size={22} /></button>
-        <h2>Notifications</h2>
-        {!data?.shares.length && !data?.notices.length && <p>Nothing yet.</p>}
-        {data?.notices.map((n) => <button key={n.id} type="button" onClick={() => { setOpen(false); openNotice(n); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)', fontWeight: stateOf(n) === 'read' ? 400 : 700 }}>{n.title}</button>)}
-        {data?.shares.map((s) => <details key={s.id} style={{ padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)' }}>
-          <summary><strong>@{s.from}</strong> shared “{s.title}”</summary>
-          {s.status === 'accepted' ? <p style={{ whiteSpace: 'pre-wrap' }}>{s.body}</p> : <div style={{ display: 'flex', gap: 8, marginTop: 10 }}><button type="button" className="btn primary" onClick={() => void answer(s, true)}>Accept</button><button type="button" className="btn" onClick={() => void answer(s, false)}>Decline</button></div>}
-        </details>)}
+        <div className="notice-head">
+          <h2>Notifications</h2>
+          {!empty && <button type="button" className="notice-clear" onClick={() => void clearAll()}>Clear all</button>}
+          <button type="button" className="icon-btn plain notice-close" aria-label="Close" onClick={() => setOpen(false)}><X size={20} /></button>
+        </div>
+        {empty && <div className="notice-empty"><Bell size={26} aria-hidden /><p>All clear</p><span>Nothing waiting for you here.</span></div>}
+        {data?.notices.map((n) => <button key={n.id} type="button" className="notice-item" onClick={() => { setOpen(false); openNotice(n); }}>
+          <span className="notice-dot" aria-hidden />
+          <span className="notice-main"><strong>{n.title}</strong>{n.body && <span className="notice-preview">{n.body}</span>}</span>
+          <time>{when(n.at)}</time>
+        </button>)}
+        {data?.shares.map((s) => <div key={s.id} className="notice-item notice-share">
+          <span className="notice-dot" aria-hidden />
+          <span className="notice-main"><strong>@{s.from} shared “{s.title}”</strong>
+            {s.status === 'accepted' ? <span className="notice-preview">{s.body}</span> : <span className="notice-actions"><button type="button" className="btn primary" onClick={() => void answer(s, true)}>Accept</button><button type="button" className="btn" onClick={() => void answer(s, false)}>Decline</button></span>}
+          </span>
+          <time>{when(s.at)}</time>
+        </div>)}
       </Sheet>, document.body)}
       {reading && createPortal(<Sheet className="notice-sheet" dismissible={false} label={reading.title} onClose={() => openNotice(null)}>
-        <button type="button" className="icon-btn plain" aria-label="Close" onClick={() => openNotice(null)} style={{ float: 'right' }}><X size={22} /></button>
-        <h2>{reading.title}</h2>
-        <p style={{ whiteSpace: 'pre-wrap' }}>{reading.body}</p>
+        <div className="notice-head"><h2>{reading.title}</h2>
+          <button type="button" className="icon-btn plain notice-close" aria-label="Close" onClick={() => openNotice(null)}><X size={20} /></button>
+        </div>
+        <time className="notice-reading-when">{when(reading.at)}</time>
+        <p className="notice-reading-body">{reading.body}</p>
       </Sheet>, document.body)}
     </>
   );

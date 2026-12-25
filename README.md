@@ -1,9 +1,9 @@
-# EarShelf & WellsGem
+# EarShelf & WellGems
 
 **Two thoughtful reading companions. One shared platform.**
 
 EarShelf helps people read, understand, remember, connect and
-investigate the material in their personal library. WellsGem helps
+investigate the material in their personal library. WellGems helps
 people discover, listen to, study and reflect on Scripture. Together,
 they turn reading from a passive activity into a more connected and
 useful experience.
@@ -17,7 +17,7 @@ packages and Cloudflare Workers that support them.
 
 -   [The products](#the-products)
 -   [EarShelf](#earshelf)
--   [WellsGem](#wellsgem)
+-   [WellGems](#wellsgem)
 -   [Shared platform](#shared-platform)
 -   [Technology and architecture](#technology-and-architecture)
 -   [Repository structure](#repository-structure)
@@ -44,11 +44,11 @@ Research Workstation into one environment. Research produced in the
 Workstation can become a document in the user's library, where it can be
 read, searched and listened to like other material.
 
-### WellsGem --- a Scripture reading and reflection companion
+### WellGems --- a Scripture reading and reflection companion
 
 Live at [wellgems.app](https://wellgems.app); marketing at [web.wellgems.app](https://web.wellgems.app).
 
-WellsGem helps people engage with the Bible through reading, listening,
+WellGems helps people engage with the Bible through reading, listening,
 Scripture discovery, personal wells, reflection, journeys, memorisation
 and study tools.
 
@@ -209,21 +209,21 @@ push notifications.
 
 ------------------------------------------------------------------------
 
-## WellsGem
+## WellGems
 
 ### Scripture reading and listening
 
-WellsGem provides access to Scripture translations available in its data
+WellGems provides access to Scripture translations available in its data
 catalogue. Its reading experience supports passage navigation, listening
 and related study activities.
 
 The current production Scripture data includes the World English Bible
-(WEB) translation loaded into WellsGem's Cloudflare D1 database.
+(WEB) translation loaded into WellGems's Cloudflare D1 database.
 Translation availability is determined by the data actually installed
 and enabled in the deployment.
 
 Natural narration and listening use the shared audio service through the
-WellsGem API routing layer.
+WellGems API routing layer.
 
 ### Wells
 
@@ -241,14 +241,14 @@ Users can:
 -   Share supported wells with other people through the sharing features
     available to their plan.
 
-WellsGem can also help users discover passages relevant to a feeling or
+WellGems can also help users discover passages relevant to a feeling or
 topic and draft a well from that description. AI-generated suggestions
 are restricted to valid Scripture references supplied by the retrieval
 process; the application validates references before presenting them.
 
 ### Reflection and journals
 
-WellsGem supports personal reflection associated with Scripture. Users
+WellGems supports personal reflection associated with Scripture. Users
 can write and save notes or Scripture entries and return to them.
 
 AI can suggest open-ended reflection prompts grounded in the selected
@@ -262,7 +262,7 @@ not represented as complete capabilities.
 
 ### Study guides and message drafts
 
-For selected passages, WellsGem can help prepare structured study
+For selected passages, WellGems can help prepare structured study
 material, including grouped passages, headings and discussion questions.
 It can also generate a first-draft message or sermon outline using
 supported tones and lengths.
@@ -273,7 +273,7 @@ reviewed by the user.
 
 ### Journeys and memorisation
 
-WellsGem includes curated Scripture journeys and challenges with daily
+WellGems includes curated Scripture journeys and challenges with daily
 passages, introductions, reflection or prayer suggestions and progress
 tracking. Users can start, pause, resume, leave and repeat journeys
 where supported.
@@ -288,7 +288,7 @@ journal history.
 
 ### Activity and weekly insights
 
-WellsGem tracks activity such as listening sessions, active days,
+WellGems tracks activity such as listening sessions, active days,
 minutes, streaks and journey or well engagement. Weekly insights can
 turn supplied activity statistics into a concise natural-language
 summary.
@@ -318,7 +318,7 @@ capabilities such as:
 ### Accounts and authentication
 
 The applications use **Better Auth**, hosted through separate Cloudflare
-Worker entry points for EarShelf and WellsGem, with a shared
+Worker entry points for EarShelf and WellGems, with a shared
 authentication database binding. Product APIs receive authenticated
 requests and enforce user ownership on protected resources.
 
@@ -377,9 +377,9 @@ The applications do not connect directly to D1 or R2 from the browser.
 
 The production architecture has three main layers:
 
-1.  **Frontend applications:** EarShelf and WellsGem are built as web
+1.  **Frontend applications:** EarShelf and WellGems are built as web
     applications and deployed through Cloudflare Pages.
-2.  **Product Workers:** separate EarShelf and WellsGem Cloudflare
+2.  **Product Workers:** separate EarShelf and WellGems Cloudflare
     Workers handle authentication, product APIs, D1/R2 access and
     routing.
 3.  **Oracle/Coolify API service:** a server-hosted API owns AI
@@ -422,7 +422,7 @@ The repository is a JavaScript/TypeScript monorepo using npm workspaces.
 .
 ├── apps/
 │   ├── earshelf/          # EarShelf React application
-│   └── wellsgem/          # WellsGem React application
+│   └── wellsgem/          # WellGems React application
 ├── packages/
 │   ├── activity/          # Shared activity and insight logic
 │   ├── audio-player/      # Shared audio-player functionality
@@ -437,7 +437,7 @@ The repository is a JavaScript/TypeScript monorepo using npm workspaces.
 │   └── api/               # Server API, AI, research, TTS and persistence adapter
 ├── workers/
 │   ├── earshelf-api/      # EarShelf Cloudflare Worker
-│   └── tapestry-api/      # WellsGem Cloudflare Worker
+│   └── tapestry-api/      # WellGems Cloudflare Worker
 ├── scripts/               # Build, import and operational scripts
 └── package.json           # Root workspace and project scripts
 ```
@@ -468,7 +468,7 @@ Start EarShelf:
 npm run dev
 ```
 
-Start WellsGem in a separate terminal:
+Start WellGems in a separate terminal:
 
 ``` bash
 npm run dev:tapestry
@@ -515,11 +515,11 @@ Each application needs to use its own product Worker as its application
 API base:
 
 -   EarShelf: `https://earshelf-api.buildingsaasapps.workers.dev`
--   WellsGem: `https://tapestry-api.buildingsaasapps.workers.dev`
+-   WellGems: `https://tapestry-api.buildingsaasapps.workers.dev`
 
-For WellsGem, `VITE_API_URL` must point to the WellsGem Worker. The
-WellsGem Worker itself proxies selected AI and voice endpoints to the
-Oracle/Coolify service. Do not point the WellsGem frontend directly at
+For WellGems, `VITE_API_URL` must point to the WellGems Worker. The
+WellGems Worker itself proxies selected AI and voice endpoints to the
+Oracle/Coolify service. Do not point the WellGems frontend directly at
 the Oracle API host for ordinary product and Scripture routes.
 
 ### Cloudflare Worker configuration
@@ -570,8 +570,8 @@ Changing one does not mean the other should be changed.
 
 Production deployments are split by responsibility:
 
--   Cloudflare Pages deploys the EarShelf and WellsGem frontends.
--   Cloudflare Workers deploy the EarShelf and WellsGem API/auth/data
+-   Cloudflare Pages deploys the EarShelf and WellGems frontends.
+-   Cloudflare Workers deploy the EarShelf and WellGems API/auth/data
     gateways.
 -   Coolify deploys the Oracle/API service from the production branch.
 -   Cloudflare D1 databases hold structured product/auth data.
@@ -601,7 +601,7 @@ troubleshooting step.
     not as instructions to the AI.
 -   Ground document and library answers in retrieved source passages and
     validate returned references.
--   Keep WellsGem AI constrained to supplied Scripture text and
+-   Keep WellGems AI constrained to supplied Scripture text and
     validated references where the feature requires it.
 -   Require explicit user consent for Gemini processing where
     implemented.
@@ -614,7 +614,7 @@ troubleshooting step.
 
 ## Project status
 
-EarShelf and WellsGem are active products sharing a common platform. The
+EarShelf and WellGems are active products sharing a common platform. The
 current production architecture uses Better Auth, Cloudflare Workers, D1
 and R2, with the server-side API hosted through Coolify.
 

@@ -56,7 +56,7 @@ export function Search() {
       <div className="screen" style={{ paddingTop: 0 }}>
         {!res && !busy && <>
           <div className="pills" style={{ marginBottom: 12 }}><span className="pill">{tr.name}</span><span className="pill">All books</span><span className="pill">Any length</span></div>
-          <p className="mut" style={{ fontSize: 15 }}>Type a reference like John 3:16, a phrase, a topic, or how you feel. WellsGem works out which.</p>
+          <p className="mut" style={{ fontSize: 15 }}>Type a reference like John 3:16, a phrase, a topic, or how you feel. WellGems works out which.</p>
           {recent.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Recent</div>{recent.map((r) => <button key={r} className="item" style={{ fontWeight: 500, fontSize: 17 }} onClick={() => void submit(r)}>{r}</button>)}</>}
           <div className="label" style={{ margin: '18px 0 4px' }}>Try asking</div>{TRY.map((r) => <button key={r} className="item" style={{ fontWeight: 500, fontSize: 17 }} onClick={() => void submit(r)}>{r}</button>)}
           <div className="label" style={{ margin: '18px 0 8px' }}>Browse by topic</div><div className="pills">{TOPIC_CHIPS.map((t) => <button key={t} className="pill" onClick={() => { nav.back(); nav.go({ t: 'well', id: CHIP_TO_WELL[t] }); }}>{t}</button>)}</div></>}

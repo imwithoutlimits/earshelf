@@ -1,5 +1,5 @@
 /**
- * Ambient soundscapes for WellsGem (Plus). Nothing is downloaded and no recordings are used: the sounds are made on the device
+ * Ambient soundscapes for WellGems (Plus). Nothing is downloaded and no recordings are used: the sounds are made on the device
  * from simple tones and filtered noise, so there is nothing to license and nothing to store. This file is only the pure part
  * (what to play); the browser audio lives in apps/tapestry/src/ambient.ts.
  */

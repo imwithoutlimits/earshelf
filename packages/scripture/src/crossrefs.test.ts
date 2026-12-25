@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BOOKS } from './books.ts';
 import { OSIS_TO_CODE, looksRight, parseCrossRefFile, parseCrossRefLine, versesIn } from './crossrefs.ts';
 
-test('every one of the 66 books maps to WellsGem\'s own book, in the right order', () => {
+test('every one of the 66 books maps to WellGems\'s own book, in the right order', () => {
   assert.equal(Object.keys(OSIS_TO_CODE).length, 66);
   assert.equal(new Set(Object.values(OSIS_TO_CODE)).size, 66);
   const name = (osis: string) => BOOKS.find((b) => b.code === OSIS_TO_CODE[osis.toLowerCase()])!.name;
@@ -13,7 +13,7 @@ test('every one of the 66 books maps to WellsGem\'s own book, in the right order
   assert.equal(name('1Sam'), '1 Samuel'); assert.equal(name('2Thess'), '2 Thessalonians'); assert.equal(name('Jonah'), 'Jonah'); assert.equal(name('Nah'), 'Nahum');
 });
 
-test('a line becomes WellsGem passage keys', () => {
+test('a line becomes WellGems passage keys', () => {
   assert.deepEqual(parseCrossRefLine('Gen.1.1\tProv.8.22-Prov.8.30\t59'), { from: 'GEN.1.1', to: 'PRO.8.22-30', votes: 59 });
   assert.deepEqual(parseCrossRefLine('John.3.16\tRom.5.8\t120'), { from: 'JHN.3.16', to: 'ROM.5.8', votes: 120 });
   assert.deepEqual(parseCrossRefLine('Ps.23.1   Ezek.34.11-Ezek.34.16   7'), { from: 'PSA.23.1', to: 'EZK.34.11-16', votes: 7 }, 'spaces instead of tabs are fine');

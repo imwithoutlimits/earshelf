@@ -12,7 +12,7 @@ Apply this patch from the monorepo root. It is based on the repository snapshot 
 - Adds direct entry points for adding a document, pasting text, importing a link, and scanning a page. Paste and link actions open the corresponding ImportSheet tab.
 - After a successful first import, presents “Ready when you are” with “Listen now” and “Later”.
 
-### WellsGem
+### WellGems
 - Reframes onboarding around “Return to the text.”
 - Preserves the existing topic, listening-time, and reflection choices and their saved settings.
 - Changes the primary action to “Start listening”.

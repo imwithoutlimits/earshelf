@@ -1,4 +1,4 @@
-/** WellsGem logo assets (final thread-and-gem mark on maroon #6B1E3F), stored as base64 text
+/** WellGems logo assets (final thread-and-gem mark on maroon #6B1E3F), stored as base64 text
  * because this repository is pushed through a text-only channel that cannot carry binary files.
  * vite.config.ts decodes these into real PNGs in the build output (and serves them in dev),
  * so the deployed site gets ordinary /icons/*.png and /wellsgem-social-card.png files.

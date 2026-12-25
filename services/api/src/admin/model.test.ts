@@ -12,7 +12,7 @@ const auth = (n: number, over: Record<string, unknown> = {}) => ({ id: id(n), em
 const sub = (n: number, variant: string, status: string, renewsIn: number | null, over: Record<string, unknown> = {}) => ({ user_id: id(n), provider: 'creem', provider_subscription_id: `sub_${n}`, variant_id: variant, status, renews_at: renewsIn === null ? null : iso(renewsIn), ends_at: null, created_at: iso(-30), updated_at: iso(-1), customer_id: `cus_${n}`, ...over });
 
 // u1 Plus monthly (renews in 3 days) · u2 Pro yearly (renews in 200 days) · u3 Plus monthly cancelling (ends in 5 days) · u4 trial (ends in 2 days) · u5 free
-// u6 Plus monthly past_due · u7 lapsed (expired 20 days ago) · u8 comped Pro (manual grant) · u9 WellsGem-only Plus · u10 Earshelf Plus renews in 40 days
+// u6 Plus monthly past_due · u7 lapsed (expired 20 days ago) · u8 comped Pro (manual grant) · u9 WellGems-only Plus · u10 Earshelf Plus renews in 40 days
 const raw = (): RawData => ({
   authUsers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => auth(n, n === 1 ? { user_metadata: { full_name: 'Ada Obi' }, app_metadata: { provider: 'google' } } : {})),
   profiles: [{ id: id(1), display_name: null, timezone: 'Africa/Lagos' }, { id: id(2), display_name: 'Grace Lee', timezone: 'Asia/Seoul' }, { id: id(5), display_name: null, timezone: 'UTC' }],
@@ -39,7 +39,7 @@ const by = (us: AppUser[], n: number) => us.find((u) => u.id === id(n))!;
 
 test('each person lands in the right status, plan and price', () => {
   const us = users();
-  assert.equal(us.length, 9); assert.equal(us.find((u) => u.id === id(9)), undefined);            // u9 is a WellsGem customer, not an Earshelf one
+  assert.equal(us.length, 9); assert.equal(us.find((u) => u.id === id(9)), undefined);            // u9 is a WellGems customer, not an Earshelf one
   const u1 = by(us, 1); assert.deepEqual([u1.status, u1.plan, u1.interval, u1.monthly, u1.amount, u1.name, u1.provider, u1.country], ['paid', 'plus', 'month', 9.99, 9.99, 'Ada Obi', 'google', 'NG']);
   const u2 = by(us, 2); assert.deepEqual([u2.status, u2.plan, u2.interval, u2.monthly, u2.amount, u2.name], ['paid', 'pro', 'year', 14.08, 169, 'Grace Lee']);
   assert.deepEqual([by(us, 3).status, by(us, 3).cancelling, by(us, 3).renewsAt], ['paid', true, null]);

@@ -9,7 +9,7 @@ const android = 'Mozilla/5.0 (Linux; Android 13; SM-A346B) AppleWebKit/537.36 Ch
 
 test('which feature a request is, and which app it belongs to', () => {
   assert.equal(featureOf('POST', '/v1/chunks', 'earshelf'), 'listen_natural');
-  assert.equal(featureOf('POST', '/v1/chunks', 'tapestry'), null);                 // an Earshelf-only route is not counted for WellsGem
+  assert.equal(featureOf('POST', '/v1/chunks', 'tapestry'), null);                 // an Earshelf-only route is not counted for WellGems
   assert.equal(featureOf('GET', '/v1/plan', 'earshelf'), null);                    // background calls are not features
   assert.equal(featureOf('POST', '/v1/vaults/join', 'tapestry'), 'vaults');
   assert.equal(productOf('/v1/tapestry/narrate', new URLSearchParams(), {}), 'tapestry');

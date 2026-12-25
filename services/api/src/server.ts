@@ -30,7 +30,7 @@ import { logStartupReport, probeKokoro, setupReport, testKokoroVoice } from './d
 import { wellsgemRoutes } from './tapestry/routes.ts';
 import { earshelfActivityRoutes } from './earshelf/activity.ts';
 import { earshelfPushRoutes, startPushScheduler } from './earshelf/push.ts';
-import { adminRoutes, isVerifiedWellsGemAdmin, startAdminTracking, trackRequest } from './admin/wire.ts';
+import { adminRoutes, isVerifiedWellGemsAdmin, startAdminTracking, trackRequest } from './admin/wire.ts';
 
 type Json = Record<string, unknown>;
 interface Ctx { user: { id: string; email?: string; token: string }; body: Json; query: URLSearchParams; origin: string; base: string; allowGemini: boolean; plan: () => Promise<Plan> }
@@ -468,7 +468,7 @@ const routes: Record<string, Route> = {
   } },
 };
 
-Object.assign(routes, wellsgemRoutes({ limit, bad, isAdmin: isVerifiedWellsGemAdmin }));
+Object.assign(routes, wellsgemRoutes({ limit, bad, isAdmin: isVerifiedWellGemsAdmin }));
 Object.assign(routes, earshelfActivityRoutes({ limit, bad }));
 Object.assign(routes, earshelfPushRoutes({ limit, bad }));
 Object.assign(routes, adminRoutes({ limit }));

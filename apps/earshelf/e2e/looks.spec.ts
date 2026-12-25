@@ -152,7 +152,7 @@ test('a title that was not detected can be typed, and details can be edited afte
   await expect(page.getByText('Renamed book').first()).toBeVisible();
 });
 
-test('the Wells tab uses the same drop icon as WellsGem', async ({ page }) => {
+test('the Wells tab uses the same drop icon as WellGems', async ({ page }) => {
   await page.goto('/');
   const d = await page.getByRole('button', { name: 'Wells' }).last().locator('svg path').first().getAttribute('d');
   expect(d).toBe('M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z');

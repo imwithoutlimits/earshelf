@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { forwardOracleRequest } from './oracle-proxy.ts';
 
-test("forwards WellsGem original-language, Strong's occurrence and related-passage routes with auth and query intact", async () => {
+test("forwards WellGems original-language, Strong's occurrence and related-passage routes with auth and query intact", async () => {
   const upstreamRequests: Request[] = [];
   const fetcher: typeof fetch = async (input) => {
     const request = input instanceof Request ? input : new Request(input);

@@ -19,7 +19,7 @@ export interface ActionIcon {
 /**
  * Secondary actions as one compact, centred, single-line icon row, replacing
  * scattered wrapping pill clusters. Theming comes from each app's own CSS
- * variables (see action-icon-row.css), so EarShelf and WellsGem keep their
+ * variables (see action-icon-row.css), so EarShelf and WellGems keep their
  * own skins. Primary CTAs and choice chips stay labelled elsewhere.
  */
 export function ActionIconRow({ label, actions, align = 'center' }: { label: string; actions: ActionIcon[]; align?: 'center' | 'start' }) {

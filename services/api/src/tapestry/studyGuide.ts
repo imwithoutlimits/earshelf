@@ -3,7 +3,7 @@ import { parseJson, type AiProvider } from '../ai/provider.ts';
 
 /**
  * Pro: a study guide or talk outline from passages the person chose in a well.
- * Same rules as the rest of WellsGem's AI (packages/scripture/src/guard.ts): the AI never writes, quotes or paraphrases Scripture,
+ * Same rules as the rest of WellGems's AI (packages/scripture/src/guard.ts): the AI never writes, quotes or paraphrases Scripture,
  * never interprets doctrine or speaks with authority. It only groups and orders the chosen passages, names each group neutrally,
  * and writes open questions. assembleGuide() throws away anything that breaks those rules. The verses themselves are added by the app.
  */

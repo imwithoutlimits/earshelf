@@ -1,5 +1,5 @@
 /* Shared compact action icon row. Colours read each app's own variables:
-   WellsGem (--soft/--ink/--mut/--acc/--bg) and EarShelf
+   WellGems (--soft/--ink/--mut/--acc/--bg) and EarShelf
    (--surface-2/--color-text/--color-text-muted/--color-accent/--color-background),
    so the row is themed per app and skins never mix. Import after app CSS. */
 .action-icon-row {

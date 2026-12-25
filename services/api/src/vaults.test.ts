@@ -52,7 +52,7 @@ test('other members see a first name or nickname, never an email address', () =>
   assert.equal(displayNameFor(undefined, undefined), 'Someone');
 });
 
-test('WellsGem shares wells only; earshelf shares article links and notes, never anything else', () => {
+test('WellGems shares wells only; earshelf shares article links and notes, never anything else', () => {
   const w = validateItem('tapestry', WELL);
   assert.deepEqual(w.payload, { description: 'Quiet passages', refs: ['PSA.23', 'MAT.11.28-30'] }, 'an invented passage is dropped');
   assert.throws(() => validateItem('tapestry', { kind: 'note', text: 'hi' }), /Only wells/);
@@ -73,7 +73,7 @@ test('who may start a vault depends on the plan; people who join need none', asy
   const { store } = memStore();
   await assert.rejects(mk(store, { plan: 'free' }), (e: Error & { status: number }) => e.status === 402);
   await assert.rejects(mk(store, { plan: 'plus', kind: 'family' }), /pro plan/);
-  assert.equal((await mk(store, { plan: 'plus', kind: 'partner' })).kind, 'partner', 'a partner vault needs only Plus in WellsGem');
+  assert.equal((await mk(store, { plan: 'plus', kind: 'partner' })).kind, 'partner', 'a partner vault needs only Plus in WellGems');
   await assert.rejects(mk(store, { product: 'earshelf', plan: 'plus', kind: 'group' }), /pro plan/);
   await assert.rejects(mk(store, { product: 'earshelf', kind: 'family' }), /what kind/, 'no family vaults in earshelf');
   await assert.rejects(mk(store, { name: '   ' }), /name/);

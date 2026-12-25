@@ -54,8 +54,8 @@ const GoogleG = () => (
 );
 
 function BrandMark({ brand }: { brand: string }) {
-  const isWellsGem = /wellsgem/i.test(brand);
-  return <div className="auth-mark"><img className="auth-brand-icon" src={isWellsGem ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellsGem ? "WellsGem" : "Finishora"} width="88" height="88" /></div>;
+  const isWellGems = /wellsgem/i.test(brand);
+  return <div className="auth-mark"><img className="auth-brand-icon" src={isWellGems ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellGems ? "WellGems" : "Finishora"} width="88" height="88" /></div>;
 }
 
 type Mode = "in" | "up" | "link";
@@ -74,7 +74,7 @@ export function SignIn({
   google?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("in");
-  const isWellsGem = /wellsgem/i.test(brand);
+  const isWellGems = /wellsgem/i.test(brand);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -136,16 +136,16 @@ export function SignIn({
   }
 
   return (
-    <div className={`auth-screen ${isWellsGem ? 'auth-screen--wellsgem' : 'auth-screen--earshelf'}`} role={isWellsGem ? undefined : 'main'}>
+    <div className={`auth-screen ${isWellGems ? 'auth-screen--wellsgem' : 'auth-screen--earshelf'}`} role={isWellGems ? undefined : 'main'}>
       <div className="auth-layout">
-        <section className="auth-story" aria-label={isWellsGem ? 'About WellsGem' : 'About Finishora'}>
+        <section className="auth-story" aria-label={isWellGems ? 'About WellGems' : 'About Finishora'}>
           <BrandMark brand={brand} />
-          <p className="auth-eyebrow">{isWellsGem ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
-          <h2 className="auth-story-title">{isWellsGem ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
+          <p className="auth-eyebrow">{isWellGems ? 'SCRIPTURE, HELD WITH CARE' : 'YOUR READING. YOUR RHYTHM.'}</p>
+          <h2 className="auth-story-title">{isWellGems ? 'A place to return to the text.' : 'Make room for listening.'}</h2>
           <p className="auth-story-copy">{blurb}</p>
           <div className="auth-story-notes">
-            <span>{isWellsGem ? 'Gather passages into wells' : 'Bring your reading together'}</span>
-            <span>{isWellsGem ? 'Keep reflections close' : 'Read or listen, your way'}</span>
+            <span>{isWellGems ? 'Gather passages into wells' : 'Bring your reading together'}</span>
+            <span>{isWellGems ? 'Keep reflections close' : 'Read or listen, your way'}</span>
             <span>Continue across your devices</span>
           </div>
         </section>

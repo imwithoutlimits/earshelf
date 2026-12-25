@@ -1,4 +1,4 @@
-/* Admin dashboard. Dark by default, light when the device prefers it. The accent follows the app being viewed: Earshelf blue, WellsGem gold. */
+/* Admin dashboard. Dark by default, light when the device prefers it. The accent follows the app being viewed: Earshelf blue, WellGems gold. */
 :root{--bg:#0c0f15;--panel:#141922;--panel2:#1a2130;--line:#252d3c;--ink:#e9edf5;--mut:#92a0b9;--acc:#5b86ff;--acc-ink:#fff;--acc-soft:rgba(91,134,255,.16);--ok:#34c78a;--warn:#f1b240;--bad:#f0605d;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.25);--r:14px;--side:236px}
 [data-app=wellsgem]{--acc:#e8ae3e;--acc-ink:#1b1207;--acc-soft:rgba(232,174,62,.16)}
 @media (prefers-color-scheme:light){:root{--bg:#f3f5fa;--panel:#fff;--panel2:#eef1f7;--line:#dbe1ed;--ink:#131a27;--mut:#58667f;--acc:#1240c4;--acc-ink:#fff;--acc-soft:rgba(18,64,196,.1);--ok:#12875a;--warn:#a96a00;--bad:#c4302d;--shadow:0 1px 2px rgba(20,30,60,.06),0 6px 20px rgba(20,30,60,.06)}[data-app=wellsgem]{--acc:#a8680f;--acc-ink:#fff;--acc-soft:rgba(168,104,15,.12)}}

@@ -8,7 +8,7 @@ export const NAV = [
   { id: 'features', label: 'Features', icon: 'bolt' }, { id: 'audience', label: 'Audience', icon: 'globe' }, { id: 'renewals', label: 'Renewals', icon: 'bell' },
   { id: 'usage', label: 'Usage & limits', icon: 'gauge' }, { id: 'team', label: 'Team', icon: 'team' },
 ];
-const APP_NAME = { earshelf: 'Earshelf', wellsgem: 'WellsGem' };
+const APP_NAME = { earshelf: 'Earshelf', wellsgem: 'WellGems' };
 let RANGE = Number(sessionStorage.getItem('wells-admin-range')) || 30;
 const setRange = (n) => { RANGE = n; sessionStorage.setItem('wells-admin-range', String(n)); };
 
@@ -162,7 +162,7 @@ function composer({ app, api, kind: kind0 = 'renewal', recipients, onDone }) {
     api('templates', { params: { product: app } }).then((t) => {
       tpl = t.templates; offers = t.offers; emailReady = t.emailReady;
       clear(offerSel).append(h('option', { value: 'none' }, 'No discount'), ...offers.map((o) => h('option', { value: o.id }, `${o.code}${o.percent ? ` (${o.percent}% off)` : ''}`)), h('option', { value: 'other' }, 'Another code…'));
-      if (app === 'tapestry') { const b = chBtns.querySelectorAll('button')[1]; b.disabled = true; b.title = 'WellsGem does not have app notifications yet'; }
+      if (app === 'tapestry') { const b = chBtns.querySelectorAll('button')[1]; b.disabled = true; b.title = 'WellGems does not have app notifications yet'; }
       fill(); refreshPreview();
     }).catch((e) => toast(e.message));
   }, { label: 'Send a message' });

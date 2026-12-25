@@ -1,5 +1,5 @@
 /**
- * Per-request Better Auth instance for Cloudflare Workers (WellsGem).
+ * Per-request Better Auth instance for Cloudflare Workers (WellGems).
  * Must be created inside the request handler (not at module top level).
  */
 import { betterAuth } from "better-auth";
@@ -47,7 +47,7 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:4174",
       "http://127.0.0.1:5174",
     ],
-    ...accountEmails(env, "WellsGem", "https://wellgems.app"),
+    ...accountEmails(env, "WellGems", "https://wellgems.app"),
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,
@@ -62,7 +62,7 @@ export function createAuth(env: AuthEnv) {
       },
     },
     plugins: [
-      // Enables the Coolify API to validate WellsGem Better Auth sessions using bearer tokens.
+      // Enables the Coolify API to validate WellGems Better Auth sessions using bearer tokens.
       bearer(),
       magicLink({
         sendMagicLink: async ({ email, url }) => {
@@ -70,7 +70,7 @@ export function createAuth(env: AuthEnv) {
             console.warn("[auth] RESEND_API_KEY not set — magic link not sent:", url);
             return;
           }
-          const from = env.EMAIL_FROM ?? "WellsGem <noreply@lehemnetwork.org>";
+          const from = env.EMAIL_FROM ?? "WellGems <noreply@lehemnetwork.org>";
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
@@ -80,10 +80,10 @@ export function createAuth(env: AuthEnv) {
             body: JSON.stringify({
               from,
               to: email,
-              subject: "Your WellsGem sign-in link",
+              subject: "Your WellGems sign-in link",
               html: `
-                <p>Click the link below to sign in to WellsGem. It expires in a few minutes.</p>
-                <p><a href="${url}">Sign in to WellsGem</a></p>
+                <p>Click the link below to sign in to WellGems. It expires in a few minutes.</p>
+                <p><a href="${url}">Sign in to WellGems</a></p>
                 <p>If you did not request this, you can ignore this email.</p>
               `,
             }),

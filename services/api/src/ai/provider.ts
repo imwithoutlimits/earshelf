@@ -80,7 +80,7 @@ export function openAiMember(m: { id: string; label: string; base: string; key: 
       if (system.length + user.length > config.ai.maxInputChars) throw new ProviderError('AI request exceeded the configured input-size limit.', 413);
       reserveBudget(m.id, system, user, maxTokens);
       const headers: Record<string, string> = { 'content-type': 'application/json', ...(m.key ? { Authorization: `Bearer ${m.key}` } : {}) };
-      if (m.id === 'openrouter') { headers['HTTP-Referer'] = 'https://theearshelf.app'; headers['X-Title'] = 'Earshelf and WellsGem'; }
+      if (m.id === 'openrouter') { headers['HTTP-Referer'] = 'https://theearshelf.app'; headers['X-Title'] = 'Earshelf and WellGems'; }
       const reasoning = m.id === 'openrouter' ? { reasoning: { effort: 'low', exclude: true } }
         : m.id === 'groq' && m.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
       // JSON mode is verifying-only (0-80% stages keep main's exact request

@@ -3,7 +3,7 @@ import { breaksBoundaries, keepValidRefs } from './guard.ts';
 import { cleanHeading } from './studyGuide.ts';
 
 /**
- * An AI-written message draft from passages the person chose (WellsGem Pro). The owner approved this with limits, and the limits live
+ * An AI-written message draft from passages the person chose (WellGems Pro). The owner approved this with limits, and the limits live
  * here in code, not only in the prompt:
  *  - The Scripture text is always the app's own, word for word. The draft may refer to a passage by its reference but must not quote or restate it.
  *  - No promises of healing or outcomes, no medical advice, no claiming to speak for God (guard.ts rules still apply).
