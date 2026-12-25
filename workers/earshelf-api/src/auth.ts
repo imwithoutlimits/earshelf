@@ -59,7 +59,7 @@ export type AuthEnv = {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   RESEND_API_KEY?: string;
-  /** From address, e.g. "Earshelf <noreply@lehemnetwork.org>" */
+  /** From address, e.g. "Finishora <noreply@lehemnetwork.org>" */
   EMAIL_FROM?: string;
   /** Comma-separated owner emails allowed into the admin-only auth namespace. */
   ADMIN_SUPER_EMAILS?: string;
@@ -181,7 +181,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
             console.warn("[auth] RESEND_API_KEY not set — magic link not sent:", url);
             return;
           }
-          const from = env.EMAIL_FROM ?? "Earshelf <noreply@lehemnetwork.org>";
+          const from = env.EMAIL_FROM ?? "Finishora <noreply@lehemnetwork.org>";
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
             headers: {
@@ -191,10 +191,10 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
             body: JSON.stringify({
               from,
               to: email,
-              subject: "Your Earshelf sign-in link",
+              subject: "Your Finishora sign-in link",
               html: `
-                <p>Click the link below to sign in to Earshelf. It expires in a few minutes.</p>
-                <p><a href="${url}">Sign in to Earshelf</a></p>
+                <p>Click the link below to sign in to Finishora. It expires in a few minutes.</p>
+                <p><a href="${url}">Sign in to Finishora</a></p>
                 <p>If you did not request this, you can ignore this email.</p>
               `,
             }),
