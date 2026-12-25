@@ -21,7 +21,7 @@ const STATE_KEY = 'notifState';
 const RANK: Record<NotifState, number> = { seen: 1, read: 2, dismissed: 2 };
 const localStates = (): Record<string, NotifState> => { try { const v = JSON.parse(localStorage.getItem(STATE_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const cacheState = (id: string, state: NotifState) => { try { const all = localStates(); if (!all[id] || RANK[state] >= RANK[all[id]]) { all[id] = state; const ids = Object.keys(all); if (ids.length > 300) ids.slice(0, ids.length - 300).forEach((k) => delete all[k]); localStorage.setItem(STATE_KEY, JSON.stringify(all)); } } catch { /* private mode */ } };
-const stateOf = (e: { id: string; state?: NotifState | null }): NotifState | null => e.state ?? localStates()[e.id] ?? null;
+const stateOf = (e: { id: string; state?: NotifState | null }): NotifState | null => { const local = localStates()[e.id] ?? null; if (!e.state) return local; if (!local) return e.state; return RANK[local] > RANK[e.state] ? local : e.state; };
 const toasted = new Set<string>();
 let baselineDone = false;
 const knownIds = new Set<string>();
@@ -110,7 +110,7 @@ const clearAll = async () => {
 export function NotificationBell() {
   const data = useMe(); const [open, setOpen] = useState(false);
   const waiting = data?.shares.some((s) => s.status === 'pending' && !stateOf(s)) || data?.notices.some((n) => !stateOf(n));
-  const empty = !data?.shares.length && !data?.notices.length;
+  const notices = data?.notices.filter((n) => stateOf(n) !== 'dismissed') ?? []; const shares = data?.shares.filter((x) => stateOf(x) !== 'dismissed') ?? []; const empty = !shares.length && !notices.length;
   return (
     <>
       <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); data?.notices.forEach((n) => { if (stateOf(n) !== 'read') markState(n.id, 'read'); }); data?.shares.forEach((x) => { if (x.status === 'pending' && stateOf(x) !== 'read') markState(x.id, 'read'); }); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
@@ -123,12 +123,12 @@ export function NotificationBell() {
           <button type="button" className="icon-btn plain notice-close" aria-label="Close" onClick={() => setOpen(false)}><X size={20} /></button>
         </div>
         {empty && <div className="notice-empty"><Bell size={26} aria-hidden /><p>All clear</p><span>Nothing waiting for you here.</span></div>}
-        {data?.notices.map((n) => <button key={n.id} type="button" className="notice-item" onClick={() => { setOpen(false); openNotice(n); }}>
+        {notices.map((n) => <button key={n.id} type="button" className="notice-item" onClick={() => { setOpen(false); openNotice(n); }}>
           <span className="notice-dot" aria-hidden />
           <span className="notice-main"><strong>{n.title}</strong>{n.body && <span className="notice-preview">{n.body}</span>}</span>
           <time>{when(n.at)}</time>
         </button>)}
-        {data?.shares.map((s) => <div key={s.id} className="notice-item notice-share">
+        {shares.map((s) => <div key={s.id} className="notice-item notice-share">
           <span className="notice-dot" aria-hidden />
           <span className="notice-main"><strong>@{s.from} shared “{s.title}”</strong>
             {s.status === 'accepted' ? <span className="notice-preview">{s.body}</span> : <span className="notice-actions"><button type="button" className="btn primary" onClick={() => void answer(s, true)}>Accept</button><button type="button" className="btn" onClick={() => void answer(s, false)}>Decline</button></span>}
