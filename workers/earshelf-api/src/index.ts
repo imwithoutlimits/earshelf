@@ -177,7 +177,7 @@ export default {
       "/v1/jobs",
     ]);
     if (oracleRoutes.has(url.pathname) || url.pathname.startsWith("/v1/research/") || url.pathname.startsWith("/v1/ai/")) {
-      const origin = (env.API_ORIGIN || "https://earshelf-api-wellsgem.duckdns.org").replace(/\/$/, "");
+      const origin = (env.API_ORIGIN || "https://earshelf-api-tapestry.duckdns.org").replace(/\/$/, "");
       const upstreamUrl = `${origin}${url.pathname}${url.search}`;
       const upstreamRequest = new Request(upstreamUrl, request);
       upstreamRequest.headers.set("X-App-Source", "earshelf" );
