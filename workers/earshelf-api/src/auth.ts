@@ -145,6 +145,9 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
       },
     } : {}),
     trustedOrigins: [
+      "https://app.finishora.app",
+      "https://finishora.app",
+      "https://www.finishora.app",
       "https://earshelf.pages.dev",
       "https://eartapadmin.pages.dev",
       "https://*.earshelf.pages.dev",
@@ -154,7 +157,7 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
       "http://localhost:4173",
       "http://127.0.0.1:5173",
     ],
-    ...(adminOnly ? {} : accountEmails(env, "Earshelf", "https://earshelf.lehemnetwork.org")),
+    ...(adminOnly ? {} : accountEmails(env, "Finishora", "https://app.finishora.app")),
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,
