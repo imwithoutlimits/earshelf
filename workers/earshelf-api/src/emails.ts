@@ -4,7 +4,7 @@ import { APIError, createEmailVerificationToken } from "better-auth/api";
 // Only accounts created from this moment must confirm their email, so nobody already using the apps is locked out.
 const REQUIRE_FROM = Date.parse("2026-12-25T00:00:00Z");
 
-export function accountEmails(env: any, app: "WellsGem" | "Earshelf", appUrl: string) {
+export function accountEmails(env: any, app: "WellsGem" | "Finishora", appUrl: string) {
   const send = async (to: string, subject: string, text: string) => {
     if (!env.RESEND_API_KEY) return;
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: env.EMAIL_FROM ?? `${app} <noreply@lehemnetwork.org>`, to, subject, text }) }).catch(() => null);

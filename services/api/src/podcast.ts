@@ -43,7 +43,7 @@ export function buildFeedXml(o: { base: string; token: string; title: string; ep
   const items = [...o.episodes].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).map((e) => `
     <item>
       <title>${escapeXml(e.title)}</title>
-      <description>${escapeXml(e.author ? `${e.title} by ${e.author}. Made with earshelf.` : `${e.title}. Made with earshelf.`)}</description>
+      <description>${escapeXml(e.author ? `${e.title} by ${e.author}. Made with Finishora.` : `${e.title}. Made with Finishora.`)}</description>
       <enclosure url="${escapeXml(episodeUrl(o.base, o.token, e))}" length="${Math.max(0, Math.round(e.bytes))}" type="${mimeOf(e.ext)}"/>
       <guid isPermaLink="false">${escapeXml(e.id)}</guid>
       <pubDate>${rfc822(e.publishedAt)}</pubDate>
@@ -54,10 +54,10 @@ export function buildFeedXml(o: { base: string; token: string; title: string; ep
   <channel>
     <title>${escapeXml(o.title)}</title>
     <link>${escapeXml(o.base)}</link>
-    <description>Your own audiobooks from earshelf. This is a private feed, only for you.</description>
+    <description>Your own audiobooks from Finishora. This is a private feed, only for you.</description>
     <language>en</language>
     <atom:link href="${escapeXml(feedUrl(o.base, o.token))}" rel="self" type="application/rss+xml"/>
-    <itunes:author>earshelf</itunes:author>
+    <itunes:author>Finishora</itunes:author>
     <itunes:explicit>false</itunes:explicit>
     <itunes:type>episodic</itunes:type>
     <itunes:block>Yes</itunes:block>${items}

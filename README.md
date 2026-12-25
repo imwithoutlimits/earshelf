@@ -32,6 +32,8 @@ packages and Cloudflare Workers that support them.
 
 ### EarShelf --- a personal reading and research library
 
+Live at [finishora.app](https://finishora.app); marketing at [web.finishora.app](https://web.finishora.app).
+
 EarShelf is designed for people who read books, articles, reports,
 papers and other documents and want to do more with them than simply
 open and finish them.
