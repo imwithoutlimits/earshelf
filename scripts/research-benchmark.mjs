@@ -20,7 +20,7 @@ const selected = runAll ? topics : topics.filter((topic) => topic.id === (topicA
 const PRODUCTION_HOSTS = new Set([
   'earshelf-api.buildingsaasapps.workers.dev',
   'tapestry-api.buildingsaasapps.workers.dev',
-  'earshelf-api-wellsgem.duckdns.org',
+  'api.finishora.app',
 ]);
 
 function isProductionHost(value) {

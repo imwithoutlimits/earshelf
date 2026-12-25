@@ -8,7 +8,7 @@
   "workers_dev": true,
   "keep_vars": true,
   "vars": {
-    "API_ORIGIN": "https://earshelf-api-tapestry.duckdns.org",
+    "API_ORIGIN": "https://api.finishora.app",
     "INTERNAL_PUBLIC_URL": "https://tapestry-api.buildingsaasapps.workers.dev"
   },
   "d1_databases": [
