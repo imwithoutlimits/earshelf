@@ -38,6 +38,8 @@ export function createAuth(env: AuthEnv) {
       "https://wellgems.app",
       "https://www.wellgems.app",
       "https://web.wellgems.app",
+      "https://admin.finishora.app",
+      "https://admin.wellgems.app",
       "https://tapestry-29h.pages.dev",
       "https://*.tapestry-29h.pages.dev",
       "https://tapestry.lehemnetwork.org",
