@@ -149,6 +149,8 @@ export function createAuth(env: AuthEnv, options: { adminOnly?: boolean } = {}) 
       "https://www.finishora.app",
       "https://web.finishora.app",
       "https://earshelf.pages.dev",
+      "https://admin.finishora.app",
+      "https://admin.wellgems.app",
       "https://eartapadmin.pages.dev",
       "https://*.earshelf.pages.dev",
       "https://*.eartapadmin.pages.dev",

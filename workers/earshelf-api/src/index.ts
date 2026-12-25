@@ -18,6 +18,8 @@ function corsHeaders(origin: string | null): HeadersInit {
     "https://www.finishora.app",
     "https://web.finishora.app",
     "https://earshelf.pages.dev",
+    "https://admin.finishora.app",
+    "https://admin.wellgems.app",
     "https://eartapadmin.pages.dev",
     "https://earshelf.lehemnetwork.org",
     "http://localhost:5173",

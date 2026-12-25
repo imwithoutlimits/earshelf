@@ -45,6 +45,8 @@ export const config = {
   // Operators can add preview/custom domains through ALLOWED_ORIGINS without losing these defaults.
   allowedOrigins: [...new Set([
     'https://earshelf.pages.dev',
+    'https://admin.finishora.app',
+    'https://admin.wellgems.app',
     'https://eartapadmin.pages.dev',
     'https://finishora.app',
     'https://www.finishora.app',

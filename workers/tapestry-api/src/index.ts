@@ -18,6 +18,8 @@ function corsHeaders(origin: string | null): HeadersInit {
     "https://wellgems.app",
     "https://www.wellgems.app",
     "https://web.wellgems.app",
+    "https://admin.finishora.app",
+    "https://admin.wellgems.app",
     "https://tapestry-29h.pages.dev",
     "https://tapestry.lehemnetwork.org",
     "http://localhost:5174",
