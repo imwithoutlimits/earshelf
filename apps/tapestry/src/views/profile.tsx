@@ -339,6 +339,31 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </p>
       )}
 
+      <div className="sec" style={{ padding: 0, overflow: 'hidden', marginTop: 14 }}>
+        <a
+          className="item"
+          style={{ borderTop: 0, padding: '14px 16px', textDecoration: 'none' }}
+          href="mailto:support@wellgems.app"
+        >
+          <div className="grow">
+            <div className="t">Help &amp; support</div>
+            <div className="sm mut">Questions or billing help — a human replies</div>
+          </div>
+          <span className="sm mut">support@wellgems.app ›</span>
+        </a>
+        <a
+          className="item"
+          style={{ padding: '14px 16px', textDecoration: 'none' }}
+          href="mailto:hello@wellgems.app"
+        >
+          <div className="grow">
+            <div className="t">Say hello</div>
+            <div className="sm mut">General enquiries</div>
+          </div>
+          <span className="sm mut">hello@wellgems.app ›</span>
+        </a>
+      </div>
+
       {authClient && user && (
         <div style={{ marginTop: 14 }}>
           <button
