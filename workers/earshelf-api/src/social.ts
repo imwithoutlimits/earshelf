@@ -19,6 +19,7 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
     db.prepare(`CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, from_id TEXT, from_name TEXT, to_id TEXT, title TEXT, body TEXT, ref TEXT, status TEXT, created_at INTEGER)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS codes (user_id TEXT PRIMARY KEY, hash TEXT, expires INTEGER, tries INTEGER)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, title TEXT, body TEXT, created_at INTEGER)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS notification_state (user_id TEXT, app TEXT, event_id TEXT, kind TEXT, state TEXT, updated_at INTEGER, PRIMARY KEY (user_id, app, event_id))`),
   ]);
   for (const col of ["birth_year", "birth_month"]) await db.prepare(`ALTER TABLE handles ADD COLUMN ${col} INTEGER`).run().catch(() => {});
   const email = user.email.toLowerCase(), admin = ADMINS.includes(email) && !!user.emailVerified;
@@ -39,8 +40,8 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
   const body: any = request.method === "GET" ? {} : await request.json().catch(() => ({}));
 
   if (path === "/v1/social/me" && request.method === "GET") {
-    const shares = await db.prepare(`SELECT id, from_name AS "from", title, body, ref, status, created_at AS at FROM shares WHERE to_id = ? AND app = ? AND status != 'declined' ORDER BY created_at DESC LIMIT 50`).bind(user.id, app).all();
-    const notices = await db.prepare(`SELECT id, title, body, created_at AS at FROM notices WHERE app = ? ORDER BY created_at DESC LIMIT 30`).bind(app).all();
+    const shares = await db.prepare(`SELECT s.id, s.from_name AS "from", s.title, s.body, s.ref, s.status, s.created_at AS at, ns.state AS state FROM shares s LEFT JOIN notification_state ns ON ns.event_id = s.id AND ns.user_id = ? AND ns.app = ? WHERE s.to_id = ? AND s.app = ? AND s.status != 'declined' ORDER BY s.created_at DESC LIMIT 50`).bind(user.id, app, user.id, app).all();
+    const notices = await db.prepare(`SELECT n.id, n.title, n.body, n.created_at AS at, ns.state AS state FROM notices n LEFT JOIN notification_state ns ON ns.event_id = n.id AND ns.user_id = ? AND ns.app = ? WHERE n.app = ? ORDER BY n.created_at DESC LIMIT 30`).bind(user.id, app, app).all();
     return reply({ name: (user as any).name ?? "", email: user.email, admin, notices: notices.results, username: me?.username ?? null, birthYear: me?.birth_year ?? null, birthMonth: me?.birth_month ?? null, nextChange: me?.changed_at ? me.changed_at + MONTH : 0, shares: shares.results });
   }
   if (path === "/v1/social/me" && request.method === "PUT") {
@@ -87,6 +88,23 @@ export async function handleSocial(request: Request, env: any, auth: any, db: an
       else await auth.api.setPassword({ body: { newPassword: next }, headers: request.headers });
     } catch { return fail(body.current ? "Your current password is not right." : "You already have a password: enter your current one too."); }
     return reply({ ok: true });
+  }
+  const mark = /^\/v1\/social\/notifications\/([\w-]+)$/.exec(path);
+  if (mark && request.method === "POST") {
+    const state = ["seen", "read", "dismissed"].includes(body.state) ? body.state : null;
+    if (!state) return fail("State must be seen, read or dismissed.");
+    const notice = await db.prepare(`SELECT id FROM notices WHERE id = ? AND app = ?`).bind(mark[1], app).first();
+    const share = notice ? null : await db.prepare(`SELECT id FROM shares WHERE id = ? AND to_id = ? AND app = ?`).bind(mark[1], user.id, app).first();
+    if (!notice && !share) return fail("Not found", 404);
+    // State only ever moves forward: seen -> read/dismissed, never back, so a stale
+    // client can never resurrect a notification another device already handled.
+    const rank: Record<string, number> = { seen: 1, read: 2, dismissed: 2 };
+    const old = await db.prepare(`SELECT state FROM notification_state WHERE user_id = ? AND app = ? AND event_id = ?`).bind(user.id, app, mark[1]).first();
+    if (!old || rank[state] >= (rank[old.state] ?? 0)) {
+      await db.prepare(`INSERT INTO notification_state (user_id, app, event_id, kind, state, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, app, event_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`)
+        .bind(user.id, app, mark[1], notice ? "notice" : "share", state, Date.now()).run();
+    }
+    return reply({ ok: true, state: old && rank[state] < (rank[old.state] ?? 0) ? old.state : state });
   }
   if (path === "/v1/social/share" && request.method === "POST") {
     if (!me?.username) return fail("Choose your own username in Profile first.");

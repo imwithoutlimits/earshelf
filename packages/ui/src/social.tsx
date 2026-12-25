@@ -5,36 +5,84 @@ import { Sheet } from './Sheet.tsx';
 import { createPortal } from 'react-dom';
 import './notice.css';
 
-export interface Share { id: string; from: string; title: string; body: string; ref: string; status: 'pending' | 'accepted'; at: number }
-export interface Notice { id: string; title: string; body: string; at: number }
+export type NotifState = 'seen' | 'read' | 'dismissed';
+export interface Share { id: string; from: string; title: string; body: string; ref: string; status: 'pending' | 'accepted'; at: number; state?: NotifState | null }
+export interface Notice { id: string; title: string; body: string; at: number; state?: NotifState | null }
 export interface Me { name: string; email: string; notices: Notice[]; birthYear: number | null; birthMonth: number | null; username: string | null; nextChange: number; shares: Share[] }
 export interface SocialApi { get: () => Promise<Me>; put: (b: object) => Promise<unknown>; post: (path: string, b: object) => Promise<unknown>; accept?: (s: Share) => Promise<void> }
 
 let api: SocialApi | null = null, me: Me | null = null;
-const listeners = new Set<() => void>(), seen = new Set<string>();
+const listeners = new Set<() => void>();
 let reading: Notice | null = null;
-const readIds = (): string[] => { try { return JSON.parse(localStorage.getItem('readNotices') ?? '[]'); } catch { return []; } };
-const openNotice = (n: Notice | null) => { reading = n; if (n) { try { localStorage.setItem('readNotices', JSON.stringify([...new Set([...readIds(), n.id])])); } catch { /* private mode */ } } listeners.forEach((f) => f()); };
-const refresh = async () => { if (!api) return; try { me = await api.get(); listeners.forEach((f) => f()); const n = me.notices.find((x) => !readIds().includes(x.id) && !seen.has(x.id)); if (n) { seen.add(n.id); toast(n.title, 'Read', () => openNotice(n)); } const s = me.shares.find((x) => x.status === 'pending' && !seen.has(x.id)); if (s) { seen.add(s.id); toast(`@${s.from} shared “${s.title}” with you`, 'Accept', () => void answer(s, true).catch(() => {})); } } catch { /* signed out or offline */ } };
+// Notification state (seen/read/dismissed) lives on the server, keyed by event id,
+// so it survives boot, login, refresh and device changes. localStorage is only a
+// same-device cache/dedupe layer; the in-memory set only guards this session.
+const STATE_KEY = 'notifState';
+const RANK: Record<NotifState, number> = { seen: 1, read: 2, dismissed: 2 };
+const localStates = (): Record<string, NotifState> => { try { const v = JSON.parse(localStorage.getItem(STATE_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+const cacheState = (id: string, state: NotifState) => { try { const all = localStates(); if (!all[id] || RANK[state] >= RANK[all[id]]) { all[id] = state; const ids = Object.keys(all); if (ids.length > 300) ids.slice(0, ids.length - 300).forEach((k) => delete all[k]); localStorage.setItem(STATE_KEY, JSON.stringify(all)); } } catch { /* private mode */ } };
+const stateOf = (e: { id: string; state?: NotifState | null }): NotifState | null => e.state ?? localStates()[e.id] ?? null;
+const toasted = new Set<string>();
+let baselineDone = false;
+const knownIds = new Set<string>();
+/** Persist seen/read/dismissed server-side (fire-and-forget; cache covers offline). */
+const markState = (id: string, state: NotifState) => {
+  cacheState(id, state);
+  if (me) for (const e of [...me.notices, ...me.shares]) if (e.id === id && (!e.state || RANK[state] >= RANK[e.state])) e.state = state;
+  listeners.forEach((f) => f());
+  void api?.post(`/v1/social/notifications/${id}`, { state }).catch(() => {});
+};
+const openNotice = (n: Notice | null) => { reading = n; if (n) markState(n.id, 'read'); listeners.forEach((f) => f()); };
+const refresh = async () => {
+  if (!api) return;
+  try {
+    me = await api.get();
+    // Migrate any pre-fix localStorage read marks to the server once.
+    try { for (const id of JSON.parse(localStorage.getItem('readNotices') ?? '[]')) if (me.notices.some((n) => n.id === id) && !stateOf({ id })) markState(id, 'read'); } catch { /* ignore */ }
+    listeners.forEach((f) => f());
+    const events = [...me.notices.map((n) => ({ ...n, kind: 'notice' as const })), ...me.shares.filter((x) => x.status === 'pending').map((x) => ({ ...x, kind: 'share' as const }))];
+    if (!baselineDone) {
+      // First snapshot after boot/login: everything already here is history, not news.
+      // It stays in the bell, but never toasts — no replay on open/refresh.
+      baselineDone = true;
+      events.forEach((e) => knownIds.add(e.id));
+      return;
+    }
+    // Only events that arrived after the baseline, never handled, toast — once.
+    for (const e of events) {
+      const isNew = !knownIds.has(e.id); knownIds.add(e.id);
+      if (!isNew || stateOf(e) || toasted.has(e.id)) continue;
+      toasted.add(e.id);
+      markState(e.id, 'seen'); // showing it is seeing it; timeout/dismiss can never replay it
+      if (e.kind === 'notice') toast(e.title, 'Read', () => openNotice(e), () => markState(e.id, 'dismissed'));
+      else toast(`@${(e as Share).from} shared “${e.title}” with you`, 'Accept', () => void answer(e as Share, true).catch(() => {}), () => markState(e.id, 'dismissed'));
+      break; // one toast per refresh; the rest stay in the bell
+    }
+  } catch { /* signed out or offline */ }
+};
 async function answer(s: Share, accept: boolean) {
   await api!.post(`/v1/social/share/${s.id}`, { accept });
   if (accept) await api!.accept?.(s);
   await refresh();
 }
 /** Slides in at the top, never blocks the screen, and leaves by itself after a few seconds. */
-function toast(message: string, label: string, action: () => void) {
+function toast(message: string, label: string, action: () => void, onDismiss?: () => void) {
   const box = document.createElement('div'); box.setAttribute('role', 'status');
   box.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:9999;max-width:420px;margin:auto;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;background:#1d1a24;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.35);transform:translateY(-150%);transition:transform .3s ease';
   const text = document.createElement('span'); text.style.flex = '1'; text.textContent = message;
   const ok = document.createElement('button'); ok.textContent = label; ok.style.cssText = 'border:0;border-radius:99px;padding:10px 16px;font-weight:700;background:#fff;color:#111';
   const close = () => { box.style.transform = 'translateY(-150%)'; setTimeout(() => box.remove(), 320); };
   ok.onclick = () => { close(); action(); };
-  box.append(text, ok); document.body.append(box);
+  const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', 'Dismiss'); x.style.cssText = 'border:0;background:transparent;color:#fff;font-size:15px;padding:6px;cursor:pointer';
+  x.onclick = () => { close(); onDismiss?.(); };
+  box.append(text, ok, x); document.body.append(box);
   requestAnimationFrame(() => requestAnimationFrame(() => { box.style.transform = 'none'; }));
   setTimeout(close, 7000);
 }
+let started = false;
 export function startSocial(next: SocialApi) {
   api = next; void refresh();
+  if (started) return; started = true;
   setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 45_000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refresh(); });
 }
@@ -44,17 +92,17 @@ function useMe() { const [, set] = useState(0); useEffect(() => { const f = () =
 /** Bell for the top left of the Profile screen, with a red dot while something is waiting. */
 export function NotificationBell() {
   const data = useMe(); const [open, setOpen] = useState(false);
-  const waiting = data?.shares.some((s) => s.status === 'pending') || data?.notices.some((n) => !readIds().includes(n.id));
+  const waiting = data?.shares.some((s) => s.status === 'pending' && !stateOf(s)) || data?.notices.some((n) => !stateOf(n));
   return (
     <>
-      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
+      <button type="button" className="icon-btn plain" aria-label={waiting ? 'Notifications, unread' : 'Notifications'} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), s = document.documentElement.style; s.setProperty('--bell-bottom', `${r.bottom + 6}px`); s.setProperty('--bell-right', `${Math.max(8, window.innerWidth - r.right)}px`); setOpen(true); data?.notices.forEach((n) => { if (!stateOf(n)) markState(n.id, 'seen'); }); data?.shares.forEach((x) => { if (x.status === 'pending' && !stateOf(x)) markState(x.id, 'seen'); }); }} style={{ position: 'relative', width: 36, height: 36, minHeight: 36, padding: 0, display: 'grid', placeItems: 'center' }}>
         <Bell size={19} />{waiting && <span aria-hidden style={{ position: 'absolute', top: 6, right: 6, width: 10, height: 10, borderRadius: 9, background: '#e5484d' }} />}
       </button>
       {open && createPortal(<Sheet className="notice-sheet notice-list" dismissible={false} label="Notifications" onClose={() => setOpen(false)}>
         <button type="button" className="icon-btn plain" aria-label="Close" onClick={() => setOpen(false)}><X size={22} /></button>
         <h2>Notifications</h2>
         {!data?.shares.length && !data?.notices.length && <p>Nothing yet.</p>}
-        {data?.notices.map((n) => <button key={n.id} type="button" onClick={() => { setOpen(false); openNotice(n); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)', fontWeight: readIds().includes(n.id) ? 400 : 700 }}>{n.title}</button>)}
+        {data?.notices.map((n) => <button key={n.id} type="button" onClick={() => { setOpen(false); openNotice(n); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)', fontWeight: stateOf(n) === 'read' ? 400 : 700 }}>{n.title}</button>)}
         {data?.shares.map((s) => <details key={s.id} style={{ padding: '12px 0', borderTop: '1px solid rgba(128,128,128,.25)' }}>
           <summary><strong>@{s.from}</strong> shared “{s.title}”</summary>
           {s.status === 'accepted' ? <p style={{ whiteSpace: 'pre-wrap' }}>{s.body}</p> : <div style={{ display: 'flex', gap: 8, marginTop: 10 }}><button type="button" className="btn primary" onClick={() => void answer(s, true)}>Accept</button><button type="button" className="btn" onClick={() => void answer(s, false)}>Decline</button></div>}
