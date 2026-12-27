@@ -109,6 +109,7 @@ const fail = (code: string, message = code) => Object.assign(new Error(message),
 /** The slowest and fastest listening speed. A chosen speed is kept exactly (it used to be limited to 1.3x). */
 export const MIN_RATE = 0.5, MAX_RATE = 2;
 export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
+export const passageGapMs = (silence: boolean): number => silence ? 650 : 180;
 
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
@@ -315,6 +316,7 @@ class Player {
     // lookahead's byte download so the same voice never pauses at an internal seam.
     if (i > 0 || part.audioUrl) await n.audioReady.get(i);
     if (my !== this.token || this.nat !== n) return;
+    if (!part.url) throw fail('audio', 'The audio file could not be prepared.');
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
     const audioStartAt = performance.now();
@@ -384,7 +386,7 @@ class Player {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
     el?.pause(); this.nat = null;
-    const gapMs = this.s.silence ? 650 : 180; // a brief breath, not a long loading-like pause
+    const gapMs = passageGapMs(this.s.silence); // a brief breath, not a long loading-like pause
     this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
   }
