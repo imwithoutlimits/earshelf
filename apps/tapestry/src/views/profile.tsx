@@ -433,7 +433,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <Sheet label="Bible translation" onClose={() => setSheet(null)}>
           <div className="stack">
             <h2 className="sub">Bible translation</h2>
-            <p className="sm mut">Choose a translation. Download any complete Bible to keep it available offline on this device.</p>
+            <p className="sm mut">Choose a translation. Download any complete Bible to keep its text available offline on this device. Audio is saved separately, from the player.</p>
             <div className="wellsgem-translation-grid" role="group" aria-label="Bible translations">
               {avail.map((id) => {
                 const complete = fullyDownloaded(id);
