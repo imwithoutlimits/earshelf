@@ -1,11 +1,10 @@
 import { AccountSettings } from '@wells/ui';
 import { askConfirm } from '@wells/ui';
 import { useEffect, useState } from 'react';
-import { Camera, Pencil } from 'lucide-react';
+import { Camera, Check, Download, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
-import { TRANSLATIONS } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { api, apiDownload, apiUpload, authClient, signOutUser } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
@@ -42,7 +41,8 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const [together, setTogether] = useState(false);
   const [togetherKey, setTogetherKey] = useState(0);
   const [signIn, setSignIn] = useState(false);
-  const [pct, setPct] = useState<number | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [admin, setAdmin] = useState(false);
   const [setup, setSetup] = useState('');
@@ -93,8 +93,19 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
     }
   }, [user]);
 
-  const have = useLiveQuery(() => db.verses.filter((v) => v.tr === tr.id).count(), [tr.id], 0);
-  const downloaded = useLiveQuery(() => getSetting(`downloaded:${tr.id}`, false), [tr.id], false);
+  const downloadSettings = useLiveQuery(() => db.settings.toArray(), [], []);
+  const fullyDownloaded = (id: string) => downloadSettings?.some((entry) => entry.key === `downloaded:${id}` && entry.value === true) ?? false;
+  const startTranslationDownload = async (id: string) => {
+    if (downloading || fullyDownloaded(id)) return;
+    if (!authClient) { setMsg('Sign in to download a complete Bible for offline use.'); return; }
+    setMsg(''); setDownloading(id); setDownloadProgress((current) => ({ ...current, [id]: 0 }));
+    try {
+      await downloadBible((value) => setDownloadProgress((current) => ({ ...current, [id]: value })), id);
+      setDownloadProgress((current) => ({ ...current, [id]: 1 }));
+    } catch (error) {
+      setMsg(error instanceof Error ? error.message : `Could not download ${infoOf(id).abbreviation}. Check your connection and try again.`);
+    } finally { setDownloading(null); }
+  };
 
   const email = user?.user.email ?? '';
   const displayName = user?.user.name ?? (email.includes('@') ? email.split('@')[0] : 'Reader');
@@ -300,38 +311,18 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </div>
       </div>
 
-      {/* Offline & Admin */}
-      <div className="sec" style={{ padding: 0, overflow: 'hidden' }}>
-        <button
-          type="button"
-          className="item"
-          style={{ borderTop: 0, padding: '14px 16px' }}
-          onClick={() => setSheet('offline')}
-        >
-          <div className="grow">
-            <div className="t">Offline Scripture</div>
-            <div className="sm mut">
-              {downloaded ? `${tr.abbreviation} full Bible stored` : 'Passages kept automatically'}
-            </div>
-          </div>
-          <span className="sm mut">{have.toLocaleString()} verses ›</span>
-        </button>
-
-        {admin && (
-          <button
-            type="button"
-            className="item"
-            style={{ padding: '14px 16px' }}
-            onClick={() => setSheet('admin')}
-          >
+      {/* Owner tools remain separate; offline downloads now live beside each translation. */}
+      {admin && (
+        <div className="sec" style={{ padding: 0, overflow: 'hidden' }}>
+          <button type="button" className="item" style={{ borderTop: 0, padding: '14px 16px' }} onClick={() => setSheet('admin')}>
             <div className="grow">
               <div className="t">Owner setup</div>
               <div className="sm mut">Seed starter wells and Scripture translations</div>
             </div>
             <span className="sm mut">{setup === 'running' ? 'Loading…' : 'Admin ›'}</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {msg && (
         <p role="status" className="sm mut" style={{ marginTop: 10 }}>
@@ -413,18 +404,29 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <Sheet label="Bible translation" onClose={() => setSheet(null)}>
           <div className="stack">
             <h2 className="sub">Bible translation</h2>
-            <div className="pills" role="group" aria-label="Bible translation">
-              {avail.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="pill"
-                  aria-pressed={tr.id === id}
-                  onClick={() => void setSetting('translation', id)}
-                >
-                  {infoOf(id).abbreviation}
-                </button>
-              ))}
+            <p className="sm mut">Choose a translation. Download any complete Bible to keep it available offline on this device.</p>
+            <div className="wellsgem-translation-grid" role="group" aria-label="Bible translations">
+              {avail.map((id) => {
+                const complete = fullyDownloaded(id);
+                const progress = downloadProgress[id];
+                const active = downloading === id;
+                return (
+                  <div className="wellsgem-translation-option" key={id}>
+                    <div className="wellsgem-translation-actions">
+                      <button type="button" className="pill wellsgem-translation-pill" aria-pressed={tr.id === id} onClick={() => void setSetting('translation', id)}>
+                        {infoOf(id).abbreviation}
+                      </button>
+                      {!complete && (
+                        <button type="button" className="wellsgem-translation-download" aria-label={active ? `Downloading ${infoOf(id).name}` : `Download ${infoOf(id).name}`} title={active ? 'Downloading' : 'Download for offline use'} disabled={!!downloading} onClick={() => void startTranslationDownload(id)}>
+                          {active ? <span className="wellsgem-download-spinner" aria-hidden="true" /> : <Download size={15} />}
+                        </button>
+                      )}
+                      {complete && <span className="wellsgem-translation-complete" aria-label="Downloaded"><Check size={16} /></span>}
+                    </div>
+                    {active && <div className="wellsgem-download-progress" role="progressbar" aria-label={`Downloading ${infoOf(id).name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}><i style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div>}
+                  </div>
+                );
+              })}
             </div>
             <p className="mut">
               <span className="b">{tr.name}.</span> {tr.description}
@@ -510,87 +512,6 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           <div className="stack">
             <h2 className="sub">AI privacy choice</h2>
             <AiPrivacyConsent userId={user?.user.id} />
-          </div>
-        </Sheet>
-      )}
-
-      {sheet === 'offline' && (
-        <Sheet label="Offline Scripture" onClose={() => setSheet(null)}>
-          <div className="stack">
-            <h2 className="sub">Offline</h2>
-            <p className="mut">
-              {have.toLocaleString()} verses of {tr.abbreviation} are stored on this device
-              {downloaded ? ' (the whole Bible)' : ''}. Passages you read are kept automatically.
-            </p>
-            <div className="row" style={{ flexWrap: 'wrap' }}>
-              {authClient && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={pct !== null || !!downloaded}
-                  onClick={async () => {
-                    setMsg('');
-                    setPct(0);
-                    try {
-                      await downloadBible(setPct);
-                      setMsg(`Done. The whole ${tr.abbreviation} is on this device.`);
-                    } catch (e) {
-                      setMsg(
-                        e instanceof Error
-                          ? e.message
-                          : 'Download failed. Check your connection and try again.',
-                      );
-                    }
-                    setPct(null);
-                  }}
-                >
-                  {pct !== null ? (
-                    `Downloading ${Math.round(pct * 100)}%`
-                  ) : downloaded ? (
-                    <>
-                      <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M5 12.5l4.5 4.5L19 7.5" />
-                      </svg>
-                      {tr.abbreviation} downloaded
-                    </>
-                  ) : (
-                    `Download the whole ${tr.abbreviation}`
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn"
-                onClick={async () => {
-                  if (
-                    await askConfirm(
-                      'Remove downloaded Scripture from this device? Your wells and notes are kept.',
-                    )
-                  ) {
-                    await db.verses.clear();
-                    for (const t of TRANSLATIONS) await setSetting(`downloaded:${t.id}`, false);
-                    setMsg('Offline Scripture removed.');
-                  }
-                }}
-              >
-                Remove offline data
-              </button>
-            </div>
-            {msg && (
-              <p role="status" className="sm mut">
-                {msg}
-              </p>
-            )}
           </div>
         </Sheet>
       )}
