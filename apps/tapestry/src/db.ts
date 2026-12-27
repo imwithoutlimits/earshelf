@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { queueOf, settingsOf } from '@wells/offline';
+import type { SavedPart } from './narrationCache';
 
 export interface WellRow { id: string; name: string; description: string; kind: 'mine' | 'ai' | 'copy'; sourceId?: string; createdAt: number; updatedAt: number; deleted?: boolean }
 export interface ItemRow { id: string; wellId: string; ref: string; position: number; link?: string; note?: string; updatedAt: number }
@@ -13,6 +14,8 @@ export interface EventRow { id: string; kind: string; ref: string; day: string; 
 export interface ListenRow { id: string; day: string; at: number; seconds: number; wellName?: string; synced: 0 | 1 }
 
 class WellGemsDb extends Dexie {
+  /** Narration audio kept on this device (see narrationCache.ts). */
+  audio!: Table<SavedPart, string>;
   wells!: Table<WellRow, string>; items!: Table<ItemRow, string>; verses!: Table<VerseRow, string>; notes!: Table<NoteRow, string>;
   bookmarks!: Table<BookmarkRow, string>; highlights!: Table<HighlightRow, string>; progress!: Table<ProgressRow, string>; memo!: Table<MemoRow, string>;
   events!: Table<EventRow, string>; listens!: Table<ListenRow, string>; settings!: Table<{ key: string; value: unknown; updatedAt?: number }, string>;
@@ -21,6 +24,7 @@ class WellGemsDb extends Dexie {
     super('tapestry');
     this.version(1).stores({ wells: 'id,updatedAt', items: 'id,wellId', verses: 'key,[tr+book+chapter]', notes: 'id,ref', bookmarks: 'id,ref', progress: 'wellId', memo: 'ref,reviewAt', events: 'id,day,synced', listens: 'id,day,synced', settings: 'key', outbox: '++id' });
     this.version(2).stores({ wells: 'id,updatedAt', items: 'id,wellId', verses: 'key,[tr+book+chapter]', notes: 'id,ref', bookmarks: 'id,ref', highlights: 'id,ref,color', progress: 'wellId', memo: 'ref,reviewAt', events: 'id,day,synced', listens: 'id,day,synced', settings: 'key', outbox: '++id' });
+    this.version(3).stores({ audio: 'key,savedAt' });
   }
 }
 export const db = new WellGemsDb();

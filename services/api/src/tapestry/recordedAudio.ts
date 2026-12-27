@@ -1,7 +1,7 @@
 export interface RecordedChapterAudio { mp3: Buffer; durationMs: number; verses: Array<{ n: number; startMs: number }> }
 interface TimingFile { voice?: unknown; duration?: unknown; verses?: unknown }
-export function isRecordedChapterRequest(input: { translation: string; provider: string; voice: string; dramatized: boolean; fullChapter: boolean }): boolean {
-  return input.translation === 'eng-kjv2006' && input.provider === 'deepgram' && input.voice === 'aura-2-orion-en' && !input.dramatized && input.fullChapter;
+export function isRecordedChapterRequest(input: { translation: string; provider: string; voice: string; dramatized: boolean }): boolean {
+  return input.translation === 'eng-kjv2006' && input.provider === 'deepgram' && input.voice === 'aura-2-orion-en' && !input.dramatized;
 }
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000, CACHE_MAX = 16;
 const cache = new Map<string, { expiresAt: number; value: Promise<RecordedChapterAudio | null> }>();
@@ -41,4 +41,19 @@ export async function loadRecordedChapterAudio(parUrl: string, translation: stri
   const result = await value;
   if (!result && cache.get(key)?.value === value) cache.delete(key);
   return result;
+}
+
+/** The stretch of a chapter recording that holds verses `from` to `to`, with verse times counted from its start. Null if `from` is not in it. */
+export function recordedRange(recorded: RecordedChapterAudio, from: number, to: number): { startMs: number; endMs: number; verses: RecordedChapterAudio['verses'] } | null {
+  const first = recorded.verses.find((v) => v.n === from);
+  if (!first) return null;
+  const startMs = first.startMs, endMs = recorded.verses.find((v) => v.n > to)?.startMs ?? recorded.durationMs;
+  if (endMs <= startMs) return null;
+  return { startMs, endMs, verses: recorded.verses.filter((v) => v.n >= from && v.n <= to).map((v) => ({ n: v.n, startMs: v.startMs - startMs })) };
+}
+
+const CUT_RATE = 24_000;
+export async function cutRecording(mp3: Buffer, startMs: number, endMs: number, codec: { decode: (bytes: Buffer, rate: number) => Promise<Int16Array>; encode: (samples: Int16Array, rate: number) => Promise<Buffer> }): Promise<Buffer> {
+  const samples = await codec.decode(mp3, CUT_RATE), at = (ms: number) => Math.round((ms / 1000) * CUT_RATE);
+  return codec.encode(samples.subarray(at(startMs), at(endMs)), CUT_RATE);
 }
