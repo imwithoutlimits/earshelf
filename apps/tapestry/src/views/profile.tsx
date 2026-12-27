@@ -407,7 +407,8 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
             <div className="wellsgem-translation-grid" role="group" aria-label="Bible translations">
               {avail.map((id) => {
                 const complete = fullyDownloaded(id);
-                const progress = downloadProgress[id];
+                const savedOffset = Number(downloadSettings?.find((entry) => entry.key === `download-offset:${id}`)?.value) || 0;
+                const progress = downloadProgress[id] ?? (savedOffset > 0 ? Math.min(1, savedOffset / 31102) : undefined);
                 const active = downloading === id;
                 return (
                   <div className="wellsgem-translation-option" key={id}>
