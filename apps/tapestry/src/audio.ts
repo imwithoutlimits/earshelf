@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { NARRATION_TRANSLATIONS, charAt, snapToWordStart, verseOffsets } from '@wells/scripture';
 import { logListen } from './activity';
 import { api, currentSession } from './api';
-import { getSetting, setSetting } from './db';
+import { db, getSetting, setSetting } from './db';
+import { isConnectionError, narrationCache, partKey, withTimeLimit, type SavedPart } from './narrationCache';
 import { getTranslation, loadPassage, setProgress } from './data';
 import { passageGapMs } from './playbackTiming';
 
@@ -87,7 +88,7 @@ export function unlockAudio() {
 }
 
 interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; versePauseMs?: number; url?: string; audioUrl?: string; recorded?: boolean; source?: 'recorded' | 'live_tts'; requestMs?: number; downloadMs?: number; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; verses: Array<{ n: number; text: string }>; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; verses: Array<{ n: number; text: string }>; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -95,10 +96,15 @@ interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramat
  */
 const prepared = new Map<string, Promise<Nat>>();
 const PREPARED_MAX = 8;
+/** How many parts are fetched ahead of the one playing, running on into the next passages. */
+const BUFFER_PARTS = 5;
+const NARRATE_LIMIT_MS = 45_000, DOWNLOAD_LIMIT_MS = 120_000;
+const saved = narrationCache(db.audio);
 
 /** A short sentence for each reason the natural voice could not be used. The reading carries on in the phone's own voice. */
 function whyNot(e: unknown): string {
   const code = (e as { code?: string })?.code, status = (e as { status?: number })?.status;
+  if (code === 'offline') return 'You are offline and this passage\u2019s audio is not saved yet, so this phone\u2019s voice is reading.';
   if (code === 'signed_out') return 'Sign in to use the natural voice. Reading with this phone’s voice for now.';
   if (code === 'limit_reached' || status === 429) return 'Today’s free natural voice time is used up, so this phone’s voice is reading. It resets tomorrow, and Plus has much more.';
   if (code === 'not_narratable') return 'Natural voices read the World English Bible, King James Version and American Standard Version. Reading with this phone’s voice.';
@@ -115,7 +121,7 @@ export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
   private subs = new Set<() => void>(); private timer: ReturnType<typeof setInterval> | null = null; private gap: ReturnType<typeof setTimeout> | null = null;
-  private ahead: Promise<void> = Promise.resolve(); private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
+  private buffering = false; private bufferAgain = false; private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   get = () => this.s;
   private set(p: Partial<PlayerState>) { this.s = { ...this.s, ...p }; this.subs.forEach((f) => f()); }
@@ -225,7 +231,8 @@ class Player {
   }
   private tryKokoro(e: unknown, fromChar: number): boolean {
     const code = (e as { code?: string })?.code;
-    if (kokoroOnly || !prefs.engine || code === 'signed_out' || code === 'not_narratable') return false;
+    // A lost connection says nothing about the chosen voice, whose saved parts must keep playing.
+    if (kokoroOnly || !prefs.engine || isConnectionError(e) || code === 'signed_out' || code === 'not_narratable') return false;
     kokoroOnly = true; prepared.clear(); el?.pause(); this.nat = null;
     this.start(fromChar);
     return true;
@@ -249,7 +256,14 @@ class Player {
     const key = `${it.key}|${prefs.style}|${kokoroOnly ? '' : prefs.engine}|${kokoroOnly ? '' : prefs.voice}|${it.text.length}`;
     let p = prepared.get(key);
     if (!p) {
-      p = (async () => {
+      p = this.build(it);
+      prepared.set(key, p);
+      p.catch(() => prepared.delete(key));
+      while (prepared.size > PREPARED_MAX) { const old = prepared.keys().next().value as string; void prepared.get(old)?.then((n) => n.blobUrls?.forEach((u) => URL.revokeObjectURL(u))).catch(() => {}); prepared.delete(old); }
+    }
+    return p;
+  }
+  private async build(it: QItem): Promise<Nat> {
         const trId = await getTranslation();
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         // loadPassage checks IndexedDB first; this repeat lookup normally stays local and supplies verse-to-text offsets.
@@ -257,65 +271,89 @@ class Player {
         const hasLocalText = !!ps && ps.text === it.text;
         const offsets = hasLocalText ? verseOffsets(ps!.verses) : null;
         const verses = hasLocalText ? ps!.verses.map((v) => ({ n: v.n, text: v.text })) : [];
-        return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, verses, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
-      })();
-      prepared.set(key, p);
-      p.catch(() => prepared.delete(key));
-      while (prepared.size > PREPARED_MAX) { const old = prepared.keys().next().value as string; void prepared.get(old)?.then((n) => n.blobUrls?.forEach((u) => URL.revokeObjectURL(u))).catch(() => {}); prepared.delete(old); }
-    }
-    return p;
+        return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, verses, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
   }
   private async startNatural(it: QItem, my: number) {
-    if (!api.apiUrl || !(await currentSession()).session) throw fail('signed_out');
+    // No sign-in check here: saved audio must start with no network. fetchRow() checks before asking the server.
     const n = await this.prepare(it);
     if (my !== this.token) return;
     n.my = my; n.i = 0; n.part = null; this.nat = n;
     await this.playPart(0, my);
   }
+  /** A part from this device, or from the server and then kept on this device. */
+  private async fetchRow(n: Nat, i: number): Promise<{ row: Omit<SavedPart, 'savedAt' | 'bytes'>; requestMs: number; downloadMs: number }> {
+    const local = await saved.get(partKey(n, i));
+    if (local) return { row: local, requestMs: 0, downloadMs: 0 };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) throw fail('offline');
+    if (!api.apiUrl || !(await withTimeLimit(() => currentSession(), 15_000)).session) throw fail('signed_out');
+    const ask = (mode: string) => withTimeLimit((signal) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined, verses: n.verses.length ? n.verses : undefined }, { signal }), NARRATE_LIMIT_MS);
+    const requestedAt = performance.now();
+    const part = await ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; });
+    const startedAt = performance.now();
+    const blob = await withTimeLimit(async (signal) => {
+      if (part.audioUrl) return api.apiDownload(part.audioUrl, { signal });
+      if (!part.url) throw fail('audio', 'The audio file could not be prepared.');
+      const r = await fetch(part.url, { signal }); if (!r.ok) throw new Error('Audio download failed.'); return r.blob();
+    }, DOWNLOAD_LIMIT_MS);
+    const row = { key: partKey(n, i), blob, durationMs: part.durationMs, chunkCount: part.chunkCount, verses: part.verses, recorded: !!part.recorded || part.source === 'recorded', kept: false };
+    await saved.put(row); // a full phone only means it is fetched again next time
+    return { row, requestMs: Math.round(startedAt - requestedAt), downloadMs: Math.round(performance.now() - startedAt) };
+  }
   private fetchPart(n: Nat, i: number): Promise<NPart> {
     let p = n.parts.get(i);
     if (!p) {
-      const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined, verses: n.verses.length ? n.verses : undefined });
-      const requestedAt = performance.now();
-      p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then((part) => {
-        part.requestMs = Math.round(performance.now() - requestedAt);
-        const ready = (async () => {
-          const started = performance.now();
-          try {
-            const blob = part.audioUrl ? await api.apiDownload(part.audioUrl) : part.url ? await fetch(part.url).then((r) => { if (!r.ok) throw new Error('Audio download failed.'); return r.blob(); }) : null;
-            if (blob) { const url = URL.createObjectURL(blob); (n.blobUrls ??= []).push(url); part.url = url; }
-          } catch { /* Playback reports a failure if the audio cannot be prepared. */ }
-          finally { part.downloadMs = Math.round(performance.now() - started); }
-        })();
-        n.audioReady.set(i, ready);
-        return part;
+      p = this.fetchRow(n, i).then(({ row, requestMs, downloadMs }) => {
+        const url = URL.createObjectURL(row.blob); (n.blobUrls ??= []).push(url);
+        return { chunkIndex: i, chunkCount: row.chunkCount, durationMs: row.durationMs, verses: row.verses, recorded: row.recorded, url, requestMs, downloadMs };
       });
-      n.parts.set(i, p); p.catch(() => { n.parts.delete(i); n.audioReady.delete(i); });
+      n.parts.set(i, p); p.catch(() => { n.parts.delete(i); });
     }
     return p;
   }
+  /** Saves the audio of these passages, in the chosen voice, to play with no network. */
+  async saveOffline(items: QItem[], onProgress: (done: number, total: number) => void): Promise<void> {
+    void navigator.storage?.persist?.().catch(() => {}); // ask the phone not to clear it when space runs low
+    for (let k = 0; k < items.length; k++) {
+      onProgress(k, items.length);
+      const n = await this.build(items[k]);
+      for (let i = 0, count = 1; i < count; i++) {
+        const { row } = await this.fetchRow(n, i);
+        count = row.chunkCount;
+        if (!(await saved.keep(partKey(n, i)))) throw fail('storage', 'There is not enough space on this phone to save the audio.');
+      }
+    }
+    onProgress(items.length, items.length);
+  }
   /**
-   * Gets the start of the next passages ready while this one is being read, so that when it ends the next one begins at once and the
-   * only gap is the silence the person asked for. One at a time, so the server is never asked for a lot at once.
+   * Keeps several parts ready ahead of the listener: the rest of this passage first, then the next ones. One request at a time, so the
+   * server is never asked for a lot at once. Everything fetched is kept on the device.
    */
   private lookahead(my: number) {
-    const { queue, index, repeat, shuffle } = this.s;
-    if (shuffle || repeat === 'one' || queue.length < 2) return;
-    const upcoming = [1, 2, 3].map((d) => (index + d < queue.length ? queue[index + d] : repeat === 'all' ? queue[(index + d) % queue.length] : undefined)).filter((x): x is QItem => !!x && x !== queue[index]);
-    this.ahead = this.ahead.then(async () => {
-      for (const it of upcoming) {
-        if (my !== this.token || !this.s.playing) return;
-        try { const n = await this.prepare(it); if (my === this.token) { await this.fetchPart(n, 0); await n.audioReady.get(0); } } catch { return; } // the real start will report any problem
-      }
+    if (this.buffering) { this.bufferAgain = true; return; }
+    this.buffering = true;
+    void this.fill(my).catch(() => { /* the real start will report any problem */ }).finally(() => {
+      this.buffering = false;
+      if (this.bufferAgain) { this.bufferAgain = false; if (this.s.playing) this.lookahead(this.token); }
     });
+  }
+  private async fill(my: number) {
+    const stale = () => my !== this.token || !this.s.playing;
+    const { queue, index, repeat, shuffle } = this.s, n = this.nat;
+    let ready = 0;
+    if (n) for (let i = n.i + 1; i < n.count && ready < BUFFER_PARTS; i++, ready++) { if (stale()) return; await this.fetchPart(n, i); }
+    if (shuffle || repeat === 'one') return;
+    for (let d = 1; d < queue.length && ready < BUFFER_PARTS; d++) {
+      const it = index + d < queue.length ? queue[index + d] : repeat === 'all' ? queue[(index + d) % queue.length] : undefined;
+      if (!it || stale()) break;
+      const next = await this.prepare(it);
+      for (let i = 0, count = 1; i < count && ready < BUFFER_PARTS; i++, ready++) { if (stale()) return; count = (await this.fetchPart(next, i)).chunkCount; }
+    }
+    await saved.trim();
   }
   private async playPart(i: number, my: number) {
     const n = this.nat; if (!n) return;
     this.set({ loading: true });
     const part = await this.fetchPart(n, i);
-    // Chunk zero may start immediately on its signed URL; later chunks wait for
-    // lookahead's byte download so the same voice never pauses at an internal seam.
-    if (i > 0 || part.audioUrl) await n.audioReady.get(i);
     if (my !== this.token || this.nat !== n) return;
     if (!part.url) throw fail('audio', 'The audio file could not be prepared.');
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
@@ -334,8 +372,7 @@ class Player {
     this.set({ playing: true, loading: false, engine: 'natural', note: '' });
     void api.apiPost('/v1/tapestry/playback-diagnostics', { source: part.recorded || part.source === 'recorded' ? 'recorded' : 'live_tts', requestMs: part.requestMs, downloadMs: part.downloadMs, startMs: Math.round(performance.now() - audioStartAt) }).catch(() => {});
     this.tickNatural(my);
-    if (i + 1 < n.count) void this.fetchPart(n, i + 1).catch(() => {}); // the next part is made while this one plays
-    if (i === 0 || i === n.count - 1) this.lookahead(my); // and the start of the next passage, so there is no wait when this one ends
+    this.lookahead(my); // get what follows ready while this part plays
   }
   private natFailed(e: unknown, my: number) {
     if (my !== this.token) return;
