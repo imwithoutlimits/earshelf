@@ -137,6 +137,8 @@ export default {
       "/v1/export/audio",
       "/v1/jobs",
       "/v1/tapestry/narrate",
+      "/v1/tapestry/recorded-audio",
+      "/v1/tapestry/playback-diagnostics",
       // Scripture study handlers live in the Coolify API service, not this Worker.
       "/v1/tapestry/original",
       "/v1/tapestry/word-occurrences",
