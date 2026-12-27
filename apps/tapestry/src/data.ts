@@ -1,6 +1,6 @@
 import { db, getSetting, setSetting, type ItemRow, type VerseRow, type WellRow } from './db';
 import { publicApiGet } from './api';
-import { BOOKS, STARTER_WELLS, estimateMinutes, formatReference, parseRefKey, refKey, refOf, verseCount, TRANSLATIONS, DEFAULT_TRANSLATION, type Ref, type StarterWell, type TranslationInfo } from '@wells/scripture';
+import { BOOKS, STARTER_WELLS, estimateMinutes, formatReference, parseRefKey, refKey, refOf, verseCount, TRANSLATIONS, type Ref, type StarterWell, type TranslationInfo } from '@wells/scripture';
 import { uid } from '@wells/offline';
 import { award } from './activity';
 
