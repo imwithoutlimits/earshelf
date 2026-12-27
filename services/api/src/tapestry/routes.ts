@@ -170,7 +170,7 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
           limit(`t-narr:${c.user.id}`, 240, 3600_000);
           notePlayback({ source: 'recorded', book: ref.book.n, chapter: ref.chapter, lookupMs, bytes: recorded.mp3.length });
           return { ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1, durationMs: recorded.durationMs,
-            verses: recorded.verses, voice: requestedVoice,
+            verses: recorded.verses, versePauseMs: 0, voice: requestedVoice,
             audioUrl: `/v1/tapestry/recorded-audio?translation=${encodeURIComponent(translation)}&book=${ref.book.n}&chapter=${ref.chapter}`,
             recorded: true, source: 'recorded', diagnostics: { lookupMs, bytes: recorded.mp3.length } };
         }
@@ -204,7 +204,7 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       } else out = await renderGate.run(priority, () => narratePart({ engine, voice, toMp3: pcmToMp3 }, parts[idx]));
       const renderMs = Date.now() - renderStarted;
       notePlayback({ source: 'live_tts', translation, provider: engine.id, voice, voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length });
-      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}`, source: 'live_tts', diagnostics: { voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length } };
+      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, versePauseMs: 90, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}`, source: 'live_tts', diagnostics: { voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length } };
     } },
 
     // Pro: the Hebrew or Greek words behind a passage, word by word (STEPBible-Data, CC BY 4.0).
