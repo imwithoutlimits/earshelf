@@ -85,8 +85,8 @@ export function unlockAudio() {
   try { a.src = SILENCE; void a.play().then(() => { unlocked = true; if (a.src === SILENCE) a.pause(); }).catch(() => {}); } catch { /* no audio here */ }
 }
 
-interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url: string; verses: Array<{ n: number; startMs: number }> }
-interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
+interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url?: string; audioUrl?: string; recorded?: boolean; source?: 'recorded' | 'live_tts'; requestMs?: number; downloadMs?: number; verses: Array<{ n: number; startMs: number }> }
+interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; verses: Array<{ n: number; text: string }>; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
  * Passages that are ready or being made, so the next passage of a well is waiting before the last one ends.
@@ -229,6 +229,7 @@ class Player {
     return true;
   }
   private startDevice(it: QItem, fromChar: number, my: number) {
+    void api.apiPost('/v1/tapestry/playback-diagnostics', { source: 'device_voice', reason: 'device_fallback' }).catch(() => {});
     const synth = typeof speechSynthesis !== 'undefined' ? speechSynthesis : null;
     if (synth && typeof SpeechSynthesisUtterance !== 'undefined') {
       synth.cancel(); const u = new SpeechSynthesisUtterance(it.text.slice(fromChar)); u.rate = this.s.rate; u.lang = 'en-US';
@@ -249,9 +250,12 @@ class Player {
       p = (async () => {
         const trId = await getTranslation();
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
-        const ps = await loadPassage(it.key, trId).catch(() => null);
-        const offsets = ps && ps.text === it.text ? verseOffsets(ps.verses) : null;
-        return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
+        const wantsRecorded = trId === 'eng-kjv2006' && prefs.engine === 'deepgram' && prefs.voice === 'aura-2-orion-en' && /^[A-Z0-9]{3}\\.\\d+$/.test(it.key) && !kokoroOnly;
+        const ps = wantsRecorded ? null : await loadPassage(it.key, trId).catch(() => null);
+        const hasLocalText = !!ps && ps.text === it.text;
+        const offsets = hasLocalText ? verseOffsets(ps!.verses) : null;
+        const verses = hasLocalText ? ps!.verses.map((v) => ({ n: v.n, text: v.text })) : [];
+        return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, verses, offsets, parts: new Map(), audioReady: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
       })();
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
@@ -269,22 +273,17 @@ class Player {
   private fetchPart(n: Nat, i: number): Promise<NPart> {
     let p = n.parts.get(i);
     if (!p) {
-      const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined });
+      const ask = (mode: string) => api.apiPost<NPart>('/v1/tapestry/narrate', { ref: n.key, translation: n.trId, chunk: i, mode, voice: n.voice || undefined, provider: n.engine || undefined, verses: n.verses.length ? n.verses : undefined });
+      const requestedAt = performance.now();
       p = ask(n.style).catch((e) => { if (n.style === 'dramatized' && (e as { code?: string }).code === 'upgrade_required') { n.style = 'single'; return ask('single'); } throw e; }).then((part) => {
-        // Start downloading the actual audio bytes as soon as narration metadata
-        // arrives, but don't hold up the first spoken chunk. Lookahead awaits this
-        // separate promise for the next passage so it is truly ready before handoff.
+        part.requestMs = Math.round(performance.now() - requestedAt);
         const ready = (async () => {
+          const started = performance.now();
           try {
-            const res = await fetch(part.url);
-            if (res.ok) {
-              const url = URL.createObjectURL(await res.blob());
-              (n.blobUrls ??= []).push(url);
-              part.url = url;
-            }
-          } catch {
-            // Keep the signed URL as a fallback if the byte-cache request fails.
-          }
+            const blob = part.audioUrl ? await api.apiDownload(part.audioUrl) : part.url ? await fetch(part.url).then((r) => { if (!r.ok) throw new Error('Audio download failed.'); return r.blob(); }) : null;
+            if (blob) { const url = URL.createObjectURL(blob); (n.blobUrls ??= []).push(url); part.url = url; }
+          } catch { /* Playback reports a failure if the audio cannot be prepared. */ }
+          finally { part.downloadMs = Math.round(performance.now() - started); }
         })();
         n.audioReady.set(i, ready);
         return part;
@@ -314,10 +313,11 @@ class Player {
     const part = await this.fetchPart(n, i);
     // Chunk zero may start immediately on its signed URL; later chunks wait for
     // lookahead's byte download so the same voice never pauses at an internal seam.
-    if (i > 0) await n.audioReady.get(i);
+    if (i > 0 || part.audioUrl) await n.audioReady.get(i);
     if (my !== this.token || this.nat !== n) return;
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
+    const audioStartAt = performance.now();
     // A browser puts the speed back to its default every time a new source loads, so the chosen speed is written as the default too,
     // and again once the part is ready. Without this a speed above 1x fell back to 1x at the start of each part.
     const rate = this.s.rate;
@@ -329,6 +329,7 @@ class Player {
     await a.play();
     if (my !== this.token) return;
     this.set({ playing: true, loading: false, engine: 'natural', note: '' });
+    void api.apiPost('/v1/tapestry/playback-diagnostics', { source: part.recorded || part.source === 'recorded' ? 'recorded' : 'live_tts', requestMs: part.requestMs, downloadMs: part.downloadMs, startMs: Math.round(performance.now() - audioStartAt) }).catch(() => {});
     this.tickNatural(my);
     if (i + 1 < n.count) void this.fetchPart(n, i + 1).catch(() => {}); // the next part is made while this one plays
     if (i === 0 || i === n.count - 1) this.lookahead(my); // and the start of the next passage, so there is no wait when this one ends
