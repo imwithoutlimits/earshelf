@@ -44,3 +44,24 @@ test('only a full, non-dramatized KJV Orion chapter selects the recording fast p
   assert.equal(isRecordedChapterRequest({ ...request, dramatized: true }), false);
   assert.equal(isRecordedChapterRequest({ ...request, translation: 'engwebp' }), false);
 });
+
+test('successful default Oracle reads are cached and concurrent reads share one fetch', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    calls++;
+    if (String(input).endsWith('.mp3')) return new Response(Buffer.alloc(256, 9), { status: 200 });
+    return Response.json({ voice: 'aura-2-orion-en', duration: 10, verses: [{ verse: 1, start: 0 }] });
+  }) as typeof fetch;
+  try {
+    const url = 'https://cache-test.example/par-token-unique';
+    const [a, b] = await Promise.all([
+      loadRecordedChapterAudio(url, 'eng-kjv2006', 43, 2),
+      loadRecordedChapterAudio(url, 'eng-kjv2006', 43, 2),
+    ]);
+    assert.ok(a && b);
+    assert.equal(calls, 2, 'one MP3 and one timing fetch are shared by concurrent callers');
+    await loadRecordedChapterAudio(url, 'eng-kjv2006', 43, 2);
+    assert.equal(calls, 2, 'a later request reuses the in-memory chapter cache');
+  } finally { globalThis.fetch = original; }
+});
