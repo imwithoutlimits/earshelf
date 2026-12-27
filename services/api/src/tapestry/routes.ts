@@ -12,6 +12,7 @@ import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
 import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration } from './narrate.ts';
 import { engineFor } from '../tts/engines.ts';
+import { loadRecordedChapterAudio } from './recordedAudio.ts';
 import { pcmToMp3 } from '../tts/ffmpeg.ts';
 import { renderGate } from '../tts/generate.ts';
 import { importTranslation, seedStarter } from './setup.ts';
@@ -138,6 +139,24 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       const voices = await engine.listVoices();
       const voice = pickVoice(voices, c.body.voice);
       if (!voice) throw new HttpError(503, 'voice_unavailable', 'The natural voice has no voices available right now.');
+
+      // The KJV chapter recordings already stored in Oracle are the canonical Orion
+      // rendition. Use them only for a full chapter with the matching Deepgram voice;
+      // partial passages and other voices continue through the normal live TTS path.
+      if (translation === 'eng-kjv2006' && engine.id === 'deepgram' && voice === 'aura-2-orion-en'
+        && !dramatized && from === 1 && ref.verseStart == null && ref.verseEnd == null) {
+        const recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, ref.book.n, ref.chapter);
+        if (recorded) {
+          limit(`t-narr:${c.user.id}`, 240, 3600_000);
+          return {
+            ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1,
+            durationMs: recorded.durationMs, verses: recorded.verses, voice,
+            url: `data:audio/mpeg;base64,${recorded.mp3.toString('base64')}`,
+            recorded: true,
+          };
+        }
+      }
+
       limit(`t-narr:${c.user.id}`, 240, 3600_000);
       // Plus and Pro count against the fair-use monthly voice allowance; Free counts against its daily Kokoro allowance, and when that is used up the app carries on in the phone's own voice.
       await consume(c.user.id, plan, full ? 'server_tts_minutes' : 'kokoro_preview_minutes', minutesFor(parts[idx]), P);
