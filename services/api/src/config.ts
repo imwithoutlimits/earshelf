@@ -73,7 +73,7 @@ export const config = {
   creem: { apiKey: e('CREEM_API_KEY'), webhookSecret: e('CREEM_WEBHOOK_SECRET'), testMode: e('CREEM_TEST_MODE') === 'true', products: creemProductMap(process.env) },
   // The owner(s) of the admin dashboard, by email. Everyone else on the team is added from the dashboard's Team page.
   admin: { superEmails: list(e('ADMIN_SUPER_EMAILS')).map((x) => x.toLowerCase()) },
-  tapestry: { translationId: e('TAPESTRY_TRANSLATION_ID', 'engwebp'), adminUserIds: new Set(list(e('TAPESTRY_ADMIN_USER_IDS'))) },
+  tapestry: { translationId: e('TAPESTRY_TRANSLATION_ID', 'engwebp'), adminUserIds: new Set(list(e('TAPESTRY_ADMIN_USER_IDS'))), recordedAudioParUrl: e('TAPESTRY_BIBLE_AUDIO_PAR_URL').trim().replace(/\/+$/, '') },
   sentryDsn: e('SENTRY_DSN'),
   embed: { base: e('EMBED_BASE_URL').replace(/\/$/, '') || (embedOllama ? ollama : ''), key: e('EMBED_API_KEY'), model: e('EMBED_MODEL') || (embedOllama ? 'all-minilm' : 'text-embedding-3-small'), dims: 384 },
   tts: {
