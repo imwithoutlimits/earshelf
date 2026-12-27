@@ -22,15 +22,42 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
   const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
+  // Keep the existing plan entitlement: Free gets Kokoro; Plus/Pro can choose any configured provider (including Deepgram).
   const availableEngines = plan === 'free' ? engines.filter((engine) => engine.id === 'kokoro') : engines;
+  const selectedProvider = prefs.engine || 'kokoro';
+
   useEffect(() => {
-    if (!user || prefs.mode !== 'natural') return;
+    if (!user || prefs.mode !== 'natural') { setVoices(null); return; }
     let live = true;
-    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities').then((c) => { if (live) { setEngines(c.engines); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load voice engines: ' + e.message : 'Could not load voice engines.'); });
+    setVoiceErr('');
     setVoices(null);
-    api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(prefs.engine || 'kokoro')}`).then((v) => { if (live) { setVoices(v); setVoiceErr(''); } }).catch((e) => { if (live) setVoiceErr(e instanceof Error ? 'Could not load the voice list: ' + e.message : 'The list of voices is not available right now.'); });
+    // Load the provider registry first. Then ask that exact provider for its voices;
+    // this avoids racing the two requests and accidentally clearing a real error.
+    api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities')
+      .then(async (c) => {
+        if (!live) return;
+        setEngines(c.engines ?? []);
+        const allowed = plan === 'free' ? (c.engines ?? []).filter((engine) => engine.id === 'kokoro') : (c.engines ?? []);
+        const provider = allowed.some((engine) => engine.id === selectedProvider)
+          ? selectedProvider
+          : (allowed.some((engine) => engine.id === 'kokoro') ? 'kokoro' : allowed[0]?.id);
+        if (!provider) {
+          setVoices([]);
+          setVoiceErr('No natural voice providers are available right now. You can still use your phone voice.');
+          return;
+        }
+        if (provider !== selectedProvider) {
+          // A saved provider may no longer be configured or may not be included in this plan.
+          await saveVoicePrefs({ engine: provider === 'kokoro' ? '' : provider, voice: '' });
+        }
+        const list = await api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(provider)}`);
+        if (live) { setVoices(list); setVoiceErr(''); }
+      })
+      .catch((e) => {
+        if (live) setVoiceErr(e instanceof Error ? 'Could not load voice providers or their voices: ' + e.message : 'Could not load voice providers. Please try again.');
+      });
     return () => { live = false; };
-  }, [user?.user.id, prefs.mode, prefs.engine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.user.id, prefs.mode, prefs.engine, plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hear = async () => {
     if (sample === 'playing') { sharedAudio().pause(); setSample('idle'); return; }
@@ -50,7 +77,7 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
     <div className="sec">
       <div className="b">Listening</div>
       <p className="mut sm" style={{ marginTop: 4 }}>These choices apply everywhere: passages, wells and the player.</p>
-      <div style={{ marginTop: 12 }}><Seg label="Voice" value={prefs.mode} onChange={(m) => void saveVoicePrefs({ mode: m })} options={[['natural', 'Natural voice'], ['device', 'Phone voice']]} /></div>
+      <div style={{ marginTop: 12 }}><Seg label="Voice" value={prefs.mode} onChange={(m) => void saveVoicePrefs({ mode: m })} options={[[ 'natural', 'Natural voice' ], [ 'device', 'Phone voice' ]]} /></div>
       {prefs.mode === 'device' && <p className="sm mut" style={{ marginTop: 8 }}>The voice built into this phone or browser. It works offline and has no limit.</p>}
       {prefs.mode === 'natural' && <>
         {!user && <p className="sm mut" style={{ marginTop: 8 }}>Sign in to use natural voices. Until then the phone’s own voice reads. <button type="button" className="link-btn" style={{ minHeight: 0 }} onClick={onSignIn}>Sign in</button></p>}
@@ -63,9 +90,9 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>{DRAMATIZED_NOTE}</p>}
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
         {availableEngines.length > 0 && (
-          <label className="field-sm"><span className="label">Voice model</span>
-            <Select value={prefs.engine || 'kokoro'} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice model">
-              {availableEngines.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+          <label className="field-sm"><span className="label">Voice provider</span>
+            <Select value={selectedProvider} onChange={(e) => void saveVoicePrefs({ engine: e.target.value === 'kokoro' ? '' : e.target.value, voice: '', ...(e.target.value === 'kokoro' ? {} : { style: 'single' as const }) })} aria-label="Voice provider">
+              {availableEngines.map((engine) => <option key={engine.id} value={engine.id}>{engine.label}</option>)}
             </Select>
           </label>
         )}
