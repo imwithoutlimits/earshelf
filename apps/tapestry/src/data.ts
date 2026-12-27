@@ -156,15 +156,23 @@ export async function loadChapter(key: string): Promise<Passage | null> { const 
 export async function downloadBible(onProgress: (pct: number) => void, trId?: string): Promise<void> {
   const tr = trId ?? await getTranslation();
   if (!navigator.onLine) throw new Error('Connect to the internet to download Scripture for offline use.');
-  for (let offset = 0; ; offset += 1000) {
+  // Keep a separate next-page cursor per translation. Each committed batch is already
+  // in IndexedDB, so an interrupted download resumes at the next page on the next tap.
+  let offset = await getSetting<number>(`download-offset:${tr}`, 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) offset = 0;
+  onProgress(Math.min(1, offset / 31102));
+  while (true) {
     const { verses } = await publicApiGet<{ verses: Array<{ book: number; chapter: number; verse: number; text: string }> }>(`/v1/verses?translation=${encodeURIComponent(tr)}&offset=${offset}&limit=1000`);
     if (!verses.length) break;
     await db.verses.bulkPut(verses.map((r) => ({ key: `${tr}:${r.book}:${r.chapter}:${r.verse}`, tr, book: r.book, chapter: r.chapter, verse: r.verse, text: r.text })));
-    onProgress(Math.min(1, (offset + verses.length) / 31102));
+    offset += verses.length;
+    await setSetting(`download-offset:${tr}`, offset);
+    onProgress(Math.min(1, offset / 31102));
     if (verses.length < 1000) break;
   }
   onProgress(1);
   await setSetting(`downloaded:${tr}`, true);
+  await db.settings.delete(`download-offset:${tr}`);
 }
 /** Exact phrase search over every verse stored on this device. */
 export async function searchLocal(q: string, limit = 25): Promise<string[]> {
