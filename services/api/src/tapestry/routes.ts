@@ -12,7 +12,7 @@ import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
 import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration, suppliedNarrationVerses } from './narrate.ts';
 import { engineFor } from '../tts/engines.ts';
-import { loadRecordedChapterAudio } from './recordedAudio.ts';
+import { isRecordedChapterRequest, loadRecordedChapterAudio } from './recordedAudio.ts';
 import { pcmToMp3 } from '../tts/ffmpeg.ts';
 import { renderGate } from '../tts/generate.ts';
 import { importTranslation, seedStarter } from './setup.ts';
@@ -162,8 +162,8 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
       const dramatized = c.body.mode === 'dramatized', requestedVoice = typeof c.body.voice === 'string' ? c.body.voice : '';
 
-      if (translation === 'eng-kjv2006' && engine.id === 'deepgram' && requestedVoice === 'aura-2-orion-en'
-        && !dramatized && from === 1 && ref.verseStart == null && ref.verseEnd == null) {
+      if (isRecordedChapterRequest({ translation, provider: engine.id, voice: requestedVoice, dramatized,
+        fullChapter: from === 1 && ref.verseStart == null && ref.verseEnd == null })) {
         const lookupStarted = Date.now(), recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, ref.book.n, ref.chapter);
         const lookupMs = Date.now() - lookupStarted;
         if (recorded) {
@@ -182,8 +182,10 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       if (dramatized) { requireFeature(plan, 'dramatized_audio'); if (engine.id !== 'kokoro') throw bad('Dramatized reading uses the Kokoro voices. Choose Kokoro, or One voice.'); }
 
       // Prefer verses already loaded on the phone. D1 is a fallback only when its local cache is absent or invalid.
-      let rows = suppliedNarrationVerses(c.body.verses, from, to), d1QueryMs = 0;
-      if (!rows) {
+      const cachedVerses = suppliedNarrationVerses(c.body.verses, from, to);
+      let rows: Array<{ verse: number; text: string }> = cachedVerses?.map((v) => ({ verse: v.n, text: v.text })) ?? [];
+      let d1QueryMs = 0;
+      if (!rows.length) {
         const d1Started = Date.now();
         rows = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
         d1QueryMs = Date.now() - d1Started;
