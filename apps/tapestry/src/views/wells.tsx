@@ -123,6 +123,7 @@ export function WellDetail({ id }: { id: string }) {
       const first = await loadPassage(w.items[0]?.key ?? '');
       if (request !== startRequest.current) return;
       if (!first) {
+        if (request === startRequest.current) setStarting(false);
         nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
         return;
       }
