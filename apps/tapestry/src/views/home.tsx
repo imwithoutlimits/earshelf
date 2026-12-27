@@ -11,7 +11,7 @@ import { enrolmentFor, journeyProgress, nextDay } from '@wells/scripture';
 import { today } from '../activity';
 import { summary } from '../activity';
 import { player, unlockAudio, usePlayer } from '../audio';
-import { Constellation, Icon, PlayGlyph, Ring, Seg } from '../ui';
+import { Constellation, Icon, PauseGlyph, PlayGlyph, Ring, Seg } from '../ui';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
 import { PlaylistSheet } from './playlistSheet';
@@ -193,7 +193,7 @@ export function Home() {
       <div style={{ marginTop: 14 }}>
         {one ? <button style={{ all: 'unset', cursor: 'pointer', display: 'block' }} onClick={() => nav.go({ t: 'passage', key: one.key, wellId: well.id })}><h1 className="verse" style={{ viewTransitionName: sharedTransitionName('passage-title', one.key) }}>{one.text}</h1></button> : <h1 className="verse">{ref ? formatReference(ref) : '—'}</h1>}
         <p className="mut" style={{ marginTop: 10, fontWeight: 500, fontSize: 15 }}>{one ? one.label : ref ? formatReference(ref) : ''} · {tr.name}{!one && ' · text not loaded yet'}</p>
-        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}><PlayGlyph />{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : after === 'scripture' ? 'Listen to Scripture' : after === 'reflect' ? 'Listen, then reflect' : 'Listen, then journal'}</button>
+        <button className="btn primary big" style={{ marginTop: 18 }} onClick={() => void listen()}>{pl.playing && pl.queue[0]?.wellId === well.id ? <PauseGlyph /> : <PlayGlyph />}{pl.playing && pl.queue[0]?.wellId === well.id ? 'Pause' : after === 'scripture' ? 'Listen to Scripture' : after === 'reflect' ? 'Listen, then reflect' : 'Listen, then journal'}</button>        
         <div className="label" style={{ margin: '16px 0 6px' }}>After the passage</div>
         <Seg label="After the passage" value={after} options={[['scripture', 'Scripture only'], ['reflect', '+ Reflection'], ['journal', '+ Journal']]} onChange={async (v) => { setAfter(v); setPrompt(v === 'scripture' ? '' : (well.prompts[idx % Math.max(1, well.prompts.length)] ?? 'What phrase stands out to you?')); await setSetting('after', v); }} />
         {after !== 'scripture' && <div className="sec" style={{ border: 0 }}><div className="sm tx">Editorial prompt</div><div className="serif" style={{ fontSize: 20, lineHeight: 1.35, marginTop: 2 }}>{prompt || well.prompts[0] || 'What phrase stands out to you?'}</div>{after === 'journal' && p && <button className="btn" style={{ marginTop: 10 }} onClick={() => nav.go({ t: 'passage', key: p.key, wellId: well.id })}>Write a note</button>}</div>}
