@@ -5,15 +5,16 @@ import { config } from '../config.ts';
 import { findStrongOccurrenceRefs } from './wordOccurrences.ts';
 import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
-import { rest } from '../persistence.ts';
+import { rest, storageDownload, storageUpload } from '../persistence.ts';
 import { draftWell, phraseInsight, recommend, reflect, WELLSGEM_PROMPT_VERSION, type Candidate } from './ai.ts';
 import { buildSummary, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
 import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration, suppliedNarrationVerses } from './narrate.ts';
 import { engineFor } from '../tts/engines.ts';
-import { isRecordedChapterRequest, loadRecordedChapterAudio } from './recordedAudio.ts';
-import { pcmToMp3 } from '../tts/ffmpeg.ts';
+import { cutRecording, isRecordedChapterRequest, loadRecordedChapterAudio, recordedRange } from './recordedAudio.ts';
+import { narrationPath, sharedNarration } from './narrationStore.ts';
+import { decodeToPcm, pcmToMp3 } from '../tts/ffmpeg.ts';
 import { renderGate } from '../tts/generate.ts';
 import { importTranslation, seedStarter } from './setup.ts';
 
@@ -145,7 +146,14 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       limit(`t-recorded:${c.user.id}`, 120, 3600_000);
       const recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, book, chapter);
       if (!recorded) throw new HttpError(404, 'recording_not_found', 'The pre-recorded chapter is not available.');
-      return { __binary: recorded.mp3, type: 'audio/mpeg', cacheControl: 'private, max-age=86400', playbackSource: 'recorded' };
+      let mp3 = recorded.mp3;
+      const from = Number(c.query.get('from') ?? 0), to = Number(c.query.get('to') ?? 0);
+      if (from || to) {
+        const range = Number.isInteger(from) && Number.isInteger(to) && from > 0 && to >= from ? recordedRange(recorded, from, to) : null;
+        if (!range) throw bad('Invalid recorded verse range.');
+        mp3 = await cutRecording(recorded.mp3, range.startMs, range.endMs, { decode: decodeToPcm, encode: pcmToMp3 });
+      }
+      return { __binary: mp3, type: 'audio/mpeg', cacheControl: 'private, max-age=86400', playbackSource: 'recorded' };
     } },
 
     // Try the finished KJV Orion asset before voice discovery or any D1 text query.
@@ -162,16 +170,17 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
       const dramatized = c.body.mode === 'dramatized', requestedVoice = typeof c.body.voice === 'string' ? c.body.voice : '';
 
-      if (isRecordedChapterRequest({ translation, provider: engine.id, voice: requestedVoice, dramatized,
-        fullChapter: from === 1 && ref.verseStart == null && ref.verseEnd == null })) {
+      if (isRecordedChapterRequest({ translation, provider: engine.id, voice: requestedVoice, dramatized })) {
         const lookupStarted = Date.now(), recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, ref.book.n, ref.chapter);
         const lookupMs = Date.now() - lookupStarted;
-        if (recorded) {
+        const wholeChapter = ref.verseStart == null && ref.verseEnd == null;
+        const range = recorded && !wholeChapter ? recordedRange(recorded, from, to) : null;
+        if (recorded && (wholeChapter || range)) {
           limit(`t-narr:${c.user.id}`, 240, 3600_000);
           notePlayback({ source: 'recorded', book: ref.book.n, chapter: ref.chapter, lookupMs, bytes: recorded.mp3.length });
-          return { ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1, durationMs: recorded.durationMs,
-            verses: recorded.verses, versePauseMs: 0, voice: requestedVoice,
-            audioUrl: `/v1/tapestry/recorded-audio?translation=${encodeURIComponent(translation)}&book=${ref.book.n}&chapter=${ref.chapter}`,
+          return { ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1, durationMs: range ? range.endMs - range.startMs : recorded.durationMs,
+            verses: range ? range.verses : recorded.verses, versePauseMs: 0, voice: requestedVoice,
+            audioUrl: `/v1/tapestry/recorded-audio?translation=${encodeURIComponent(translation)}&book=${ref.book.n}&chapter=${ref.chapter}${range ? `&from=${from}&to=${to}` : ''}`,
             recorded: true, source: 'recorded', diagnostics: { lookupMs, bytes: recorded.mp3.length } };
         }
       }
@@ -196,15 +205,27 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       limit(`t-narr:${c.user.id}`, 240, 3600_000);
       await consume(c.user.id, plan, full ? 'server_tts_minutes' : 'kokoro_preview_minutes', minutesFor(parts[idx]), P);
       const priority = has(plan, 'priority_queue') ? 'high' : 'normal', renderStarted = Date.now();
-      let out;
+      let inputs: unknown, render: () => ReturnType<typeof narratePart>;
       if (dramatized) {
         const inPart = new Set(parts[idx].map((v) => v.n));
         const segs = segmentVerses(rows.map((r) => ({ n: r.verse, text: r.text }))).filter((s) => inPart.has(s.verse));
-        out = await renderGate.run(priority, () => narrateSegments({ engine, cast: pickCast(voices, voice), toMp3: pcmToMp3 }, segs));
-      } else out = await renderGate.run(priority, () => narratePart({ engine, voice, toMp3: pcmToMp3 }, parts[idx]));
+        const cast = pickCast(voices, voice);
+        inputs = [translation, engine.id, 'dramatized', cast, segs.map((s) => [s.verse, s.role, s.text])];
+        render = () => renderGate.run(priority, () => narrateSegments({ engine, cast, toMp3: pcmToMp3 }, segs));
+      } else {
+        inputs = [translation, engine.id, 'single', voice, parts[idx].map((v) => [v.n, v.text])];
+        render = () => renderGate.run(priority, () => narratePart({ engine, voice, toMp3: pcmToMp3 }, parts[idx]));
+      }
+      // The phone may send its own copy of the text. Only the server's own words are saved for everyone else.
+      const maySave = async () => {
+        if (!cachedVerses) return true;
+        const own = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
+        return own.length === rows.length && own.every((r, i) => r.verse === rows[i].verse && r.text === rows[i].text);
+      };
+      const { part: out, saved } = await sharedNarration({ download: storageDownload, upload: storageUpload }, narrationPath(inputs), render, maySave);
       const renderMs = Date.now() - renderStarted;
-      notePlayback({ source: 'live_tts', translation, provider: engine.id, voice, voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length });
-      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, versePauseMs: 90, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}`, source: 'live_tts', diagnostics: { voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length } };
+      notePlayback({ source: 'live_tts', saved, translation, provider: engine.id, voice, voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length });
+      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, versePauseMs: 90, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}`, source: 'live_tts', diagnostics: { saved, voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length } };
     } },
 
     // Pro: the Hebrew or Greek words behind a passage, word by word (STEPBible-Data, CC BY 4.0).

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isRecordedChapterRequest, loadRecordedChapterAudio } from './recordedAudio.ts';
+import { cutRecording, isRecordedChapterRequest, loadRecordedChapterAudio, recordedRange } from './recordedAudio.ts';
 
 test('loads a recorded KJV Orion chapter and converts verse offsets to milliseconds', async () => {
   const calls: string[] = [];
@@ -35,10 +35,9 @@ test('invalid translation ids and chapter numbers are rejected before fetching',
   assert.equal(calls, 0);
 });
 
-test('only a full, non-dramatized KJV Orion chapter selects the recording fast path', () => {
-  const request = { translation: 'eng-kjv2006', provider: 'deepgram', voice: 'aura-2-orion-en', dramatized: false, fullChapter: true };
+test('only non-dramatized KJV Orion reading selects the recording fast path', () => {
+  const request = { translation: 'eng-kjv2006', provider: 'deepgram', voice: 'aura-2-orion-en', dramatized: false };
   assert.equal(isRecordedChapterRequest(request), true);
-  assert.equal(isRecordedChapterRequest({ ...request, fullChapter: false }), false);
   assert.equal(isRecordedChapterRequest({ ...request, provider: 'kokoro' }), false);
   assert.equal(isRecordedChapterRequest({ ...request, voice: 'aura-2-thalia-en' }), false);
   assert.equal(isRecordedChapterRequest({ ...request, dramatized: true }), false);
@@ -64,4 +63,14 @@ test('successful default Oracle reads are cached and concurrent reads share one 
     await loadRecordedChapterAudio(url, 'eng-kjv2006', 43, 2);
     assert.equal(calls, 2, 'a later request reuses the in-memory chapter cache');
   } finally { globalThis.fetch = original; }
+});
+
+test('a verse range is cut from the chapter recording with times counted from its start', async () => {
+  const recorded = { mp3: Buffer.alloc(0), durationMs: 10_000, verses: [{ n: 1, startMs: 0 }, { n: 2, startMs: 3000 }, { n: 3, startMs: 7000 }] };
+  assert.deepEqual(recordedRange(recorded, 2, 2), { startMs: 3000, endMs: 7000, verses: [{ n: 2, startMs: 0 }] });
+  assert.deepEqual(recordedRange(recorded, 2, 3), { startMs: 3000, endMs: 10_000, verses: [{ n: 2, startMs: 0 }, { n: 3, startMs: 4000 }] });
+  assert.equal(recordedRange(recorded, 9, 9), null);
+  let kept = 0;
+  await cutRecording(Buffer.alloc(0), 3000, 7000, { decode: async (_b, rate) => new Int16Array(rate * 10), encode: async (s) => { kept = s.length; return Buffer.alloc(0); } });
+  assert.equal(kept, 4 * 24_000);
 });
