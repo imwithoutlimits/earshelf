@@ -4,6 +4,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { openPlans, Select } from '@wells/ui';
 import { useUser } from '@wells/auth';
 import { api } from '../api';
+import { db } from '../db';
 import { SPEEDS, player, saveVoicePrefs, sharedAudio, unlockAudio, usePlayer, usePrefs } from '../audio';
 import { getTranslation } from '../data';
 import { usePlan } from '../billing';
@@ -22,9 +23,26 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
   const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
+  const [paidDefaultsChecked, setPaidDefaultsChecked] = useState(false);
   // Keep the existing plan entitlement: Free gets Kokoro; Plus/Pro can choose any configured provider (including Deepgram).
   const availableEngines = plan === 'free' ? engines.filter((engine) => engine.id === 'kokoro') : engines;
   const selectedProvider = prefs.engine || 'kokoro';
+
+  // New Plus/Pro accounts start with the recorded KJV narration voice. Existing
+  // saved provider/voice rows are authoritative and are never overwritten here.
+  useEffect(() => {
+    if (!user || plan === 'free' || prefs.mode !== 'natural' || !engines.length || paidDefaultsChecked) return;
+    setPaidDefaultsChecked(true);
+    void Promise.all([db.settings.get('voiceEngine'), db.settings.get('voice')]).then(async ([savedEngine, savedVoice]) => {
+      if (savedEngine || savedVoice || !engines.some((engine) => engine.id === 'deepgram')) return;
+      const available = await api.apiGet<VoiceInfo[]>('/v1/voices?provider=deepgram');
+      if (available.some((voice) => voice.id === 'aura-2-orion-en')) {
+        await saveVoicePrefs({ engine: 'deepgram', voice: 'aura-2-orion-en', style: 'single' });
+      }
+    }).catch(() => {
+      // A missing provider or temporary registry failure must leave normal defaults usable.
+    });
+  }, [user?.user.id, plan, prefs.mode, engines, paidDefaultsChecked]);
 
   useEffect(() => {
     if (!user || prefs.mode !== 'natural') { setVoices(null); return; }
