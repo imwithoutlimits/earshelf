@@ -42,6 +42,16 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const [signIn, setSignIn] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
   const [downloading, setDownloading] = useState<string | null>(null);
+  // Keep the picker responsive immediately; Dexie's live query persists/synchronizes
+  // the choice, but a download's frequent progress writes must not delay selection.
+  const [translationChoice, setTranslationChoice] = useState(tr.id);
+  useEffect(() => { setTranslationChoice(tr.id); }, [tr.id]);
+  const chooseTranslation = (id: string) => {
+    setTranslationChoice(id);
+    void setSetting('translation', id).catch(() => {
+      setMsg('Could not save that translation choice. Please try again.');
+    });
+  };
   const [msg, setMsg] = useState('');
   const [admin, setAdmin] = useState(false);
   const [setup, setSetup] = useState('');
@@ -413,7 +423,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
                 return (
                   <div className="wellsgem-translation-option" key={id}>
                     <div className="wellsgem-translation-actions">
-                      <button type="button" className="pill wellsgem-translation-pill" aria-pressed={tr.id === id} onClick={() => void setSetting('translation', id)}>
+                      <button type="button" className="pill wellsgem-translation-pill" aria-pressed={translationChoice === id} onClick={() => chooseTranslation(id)}>
                         {infoOf(id).abbreviation}
                       </button>
                       {!complete && (
@@ -428,11 +438,11 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
               })}
             </div>
             <p className="mut">
-              <span className="b">{tr.name}.</span> {tr.description}
+              <span className="b">{infoOf(translationChoice).name}.</span> {infoOf(translationChoice).description}
             </p>
-            <p className="sm mut">{tr.notice}</p>
+            <p className="sm mut">{infoOf(translationChoice).notice}</p>
             <p className="sm mut">
-              <a href={tr.licenseUrl} style={{ color: 'var(--tx)' }}>
+              <a href={infoOf(translationChoice).licenseUrl} style={{ color: 'var(--tx)' }}>
                 Source and license
               </a>
             </p>
