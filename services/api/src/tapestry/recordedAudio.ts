@@ -32,6 +32,7 @@ export async function loadRecordedChapterAudio(
     ]);
     if (audio.status === 404 || timing.status === 404 || !audio.ok || !timing.ok) return null;
     const data = await timing.json() as TimingFile;
+    if (data.voice !== 'aura-2-orion-en') return null;
     const duration = Number(data.duration);
     if (!Number.isFinite(duration) || duration <= 0 || !Array.isArray(data.verses)) return null;
     const verses = data.verses.flatMap((item) => {
