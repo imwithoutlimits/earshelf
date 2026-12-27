@@ -5,7 +5,7 @@ import { Camera, Download, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
-import { db, setSetting } from '../db';
+import { db, getSetting, setSetting } from '../db';
 import { api, apiDownload, apiUpload, authClient, signOutUser } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
@@ -85,8 +85,15 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   };
 
   useEffect(() => {
-    void enabledTranslations().then(setAvail);
-  }, [user]);
+    let live = true;
+    // Restore the last-known translation list from IndexedDB immediately on remount,
+    // then refresh it from the API. Avoid briefly showing only the first fallback item.
+    void getSetting<string[]>('enabledTranslations', ['engwebp']).then((saved) => {
+      if (live && saved.length) setAvail(saved);
+    });
+    void enabledTranslations().then((ids) => { if (live) setAvail(ids); });
+    return () => { live = false; };
+  }, [user?.user.id]);
 
   // Signing in is the end of that task: close the sign-in sheet by itself so the person lands back in the app.
   useEffect(() => {
