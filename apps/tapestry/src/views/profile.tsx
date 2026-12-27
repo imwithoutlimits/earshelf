@@ -5,7 +5,7 @@ import { Camera, Check, Download, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
-import { db, getSetting, setSetting } from '../db';
+import { db, setSetting } from '../db';
 import { api, apiDownload, apiUpload, authClient, signOutUser } from '../api';
 import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
@@ -24,7 +24,6 @@ type WellGemsSheet =
   | 'aiPrivacy'
   | 'listening'
   | 'translation'
-  | 'offline'
   | 'admin';
 
 export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: string) => void }) {
@@ -423,7 +422,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
                       )}
                       {complete && <span className="wellsgem-translation-complete" aria-label="Downloaded"><Check size={16} /></span>}
                     </div>
-                    {active && <div className="wellsgem-download-progress" role="progressbar" aria-label={`Downloading ${infoOf(id).name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}><i style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div>}
+                    {(active || (progress !== undefined && progress > 0)) && <div className="wellsgem-download-progress" role="progressbar" aria-label={`Downloading ${infoOf(id).name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}><i style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div>}
                   </div>
                 );
               })}
