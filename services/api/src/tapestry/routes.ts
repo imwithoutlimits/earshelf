@@ -10,7 +10,7 @@ import { draftWell, phraseInsight, recommend, reflect, WELLSGEM_PROMPT_VERSION, 
 import { buildSummary, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
-import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration } from './narrate.ts';
+import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration, suppliedNarrationVerses } from './narrate.ts';
 import { engineFor } from '../tts/engines.ts';
 import { loadRecordedChapterAudio } from './recordedAudio.ts';
 import { pcmToMp3 } from '../tts/ffmpeg.ts';
@@ -22,6 +22,15 @@ interface Ctx { user: { id: string; email?: string }; body: Json; query: URLSear
 interface Route { auth: boolean; run: (c: Ctx) => Promise<unknown> }
 interface Deps { limit: (key: string, max: number, windowMs: number) => void; bad: (m: string) => HttpError; isAdmin: (id: string, email?: string) => Promise<boolean> }
 const P = 'tapestry';
+type PlaybackSource = 'recorded' | 'live_tts' | 'device_voice';
+const playbackEvents: Array<Record<string, unknown>> = [];
+function notePlayback(event: Record<string, unknown>) {
+  playbackEvents.push({ at: new Date().toISOString(), ...event });
+  if (playbackEvents.length > 200) playbackEvents.splice(0, playbackEvents.length - 200);
+}
+function metric(value: unknown, max = 120_000): number | undefined {
+  const n = Number(value); return Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n)) : undefined;
+}
 const has = (plan: Plan, f: Feature) => { try { requireFeature(plan, f); return true; } catch { return false; } };
 
 export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Route> {
@@ -115,60 +124,85 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       return { ref: key, credit: CROSSREF_CREDIT, items: rankRelated(rows, key, 25).map((r) => { const p = parseRefKey(r.ref); return { ref: r.ref, label: p ? formatReference(p) : r.ref, votes: r.votes }; }) };
     } },
 
-    // A part of a passage read aloud with the natural Kokoro voice. Made on request and sent straight back, never saved. Public domain translations only.
-    // Everyone with an account can use it: Plus and Pro from a large monthly allowance, Free from a small daily one (the same Kokoro allowance as Earshelf's preview).
+    // Admin-only bounded diagnostics; no Scripture text, access tokens or provider secrets are retained.
+    'GET /v1/tapestry/playback-diagnostics': { auth: true, run: async (c) => {
+      if (!await isAdmin(c.user.id, c.user.email)) throw new HttpError(403, 'forbidden', 'Admin access is required.');
+      return { events: playbackEvents.slice(-100) };
+    } },
+    'POST /v1/tapestry/playback-diagnostics': { auth: true, run: async (c) => {
+      limit(`t-playdiag:${c.user.id}`, 120, 3600_000);
+      const source = String(c.body.source ?? '');
+      if (!['recorded', 'live_tts', 'device_voice'].includes(source)) throw bad('Invalid playback source.');
+      notePlayback({ source: source as PlaybackSource, client: true, requestMs: metric(c.body.requestMs), downloadMs: metric(c.body.downloadMs), startMs: metric(c.body.startMs), reason: typeof c.body.reason === 'string' ? c.body.reason.slice(0, 80) : undefined });
+      return { ok: true };
+    } },
+
+    // Authenticated MP3 endpoint: the browser can cache a finished recording without base64 JSON overhead.
+    'GET /v1/tapestry/recorded-audio': { auth: true, run: async (c) => {
+      requireFeature(await c.plan(), 'natural_tts');
+      const translation = String(c.query.get('translation') ?? ''), book = Number(c.query.get('book')), chapter = Number(c.query.get('chapter'));
+      if (translation !== 'eng-kjv2006' || !Number.isInteger(book) || !Number.isInteger(chapter)) throw bad('Invalid recorded chapter request.');
+      limit(`t-recorded:${c.user.id}`, 120, 3600_000);
+      const recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, book, chapter);
+      if (!recorded) throw new HttpError(404, 'recording_not_found', 'The pre-recorded chapter is not available.');
+      return { __binary: recorded.mp3, type: 'audio/mpeg', cacheControl: 'private, max-age=86400', playbackSource: 'recorded' };
+    } },
+
+    // Try the finished KJV Orion asset before voice discovery or any D1 text query.
     'POST /v1/tapestry/narrate': { auth: true, run: async (c) => {
-      const plan = await c.plan(); const full = has(plan, 'natural_tts');
+      const plan = await c.plan(), full = has(plan, 'natural_tts');
       const translation = String(c.body.translation ?? DEFAULT_TRANSLATION);
       if (!NARRATION_TRANSLATIONS.includes(translation)) throw new HttpError(403, 'not_narratable', 'Natural voice reading is only available for the four reviewed public-domain translations.');
-      const key = chosenRefs([String(c.body.ref ?? '')])[0]; const ref = key ? parseRefKey(key) : null;
+      const key = chosenRefs([String(c.body.ref ?? '')])[0], ref = key ? parseRefKey(key) : null;
       if (!key || !ref) throw bad('Choose a passage to listen to.');
-      // Kokoro is for everyone. The other open-source engines (and "Auto") are part of Plus and Pro.
       const wanted = String(c.body.provider ?? '') || 'kokoro';
       if (wanted !== 'kokoro') requireFeature(plan, 'natural_tts');
       const engine = engineFor(wanted, c.user.id);
       if (!engine) throw new HttpError(wanted === 'kokoro' ? 503 : 404, 'voice_unavailable', wanted === 'kokoro' ? 'The natural voice is not switched on for this server.' : 'That voice engine is not available.');
       const to = ref.verseEnd ?? ref.verseStart ?? 999, from = ref.verseStart ?? 1;
-      const rows = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
-      if (!rows.length) throw new HttpError(404, 'no_text', 'That passage is not loaded in this translation.');
-      const parts = planNarration(rows.map((r) => ({ n: r.verse, text: r.text })));
-      const idx = Number(c.body.chunk ?? 0);
-      if (!Number.isInteger(idx) || idx < 0 || idx >= parts.length) throw bad('That part does not exist.');
-      const dramatized = c.body.mode === 'dramatized';
-      if (dramatized) { requireFeature(plan, 'dramatized_audio'); if (engine.id !== 'kokoro') throw bad('Dramatized reading uses the Kokoro voices. Choose Kokoro, or One voice.'); }
-      const voices = await engine.listVoices();
-      const voice = pickVoice(voices, c.body.voice);
-      if (!voice) throw new HttpError(503, 'voice_unavailable', 'The natural voice has no voices available right now.');
+      const dramatized = c.body.mode === 'dramatized', requestedVoice = typeof c.body.voice === 'string' ? c.body.voice : '';
 
-      // The KJV chapter recordings already stored in Oracle are the canonical Orion
-      // rendition. Use them only for a full chapter with the matching Deepgram voice;
-      // partial passages and other voices continue through the normal live TTS path.
-      if (translation === 'eng-kjv2006' && engine.id === 'deepgram' && voice === 'aura-2-orion-en'
+      if (translation === 'eng-kjv2006' && engine.id === 'deepgram' && requestedVoice === 'aura-2-orion-en'
         && !dramatized && from === 1 && ref.verseStart == null && ref.verseEnd == null) {
-        const recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, ref.book.n, ref.chapter);
+        const lookupStarted = Date.now(), recorded = await loadRecordedChapterAudio(config.tapestry.recordedAudioParUrl, translation, ref.book.n, ref.chapter);
+        const lookupMs = Date.now() - lookupStarted;
         if (recorded) {
           limit(`t-narr:${c.user.id}`, 240, 3600_000);
-          return {
-            ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1,
-            durationMs: recorded.durationMs, verses: recorded.verses, voice,
-            url: `data:audio/mpeg;base64,${recorded.mp3.toString('base64')}`,
-            recorded: true,
-          };
+          notePlayback({ source: 'recorded', book: ref.book.n, chapter: ref.chapter, lookupMs, bytes: recorded.mp3.length });
+          return { ref: key, translation, mode: 'single', chunkIndex: 0, chunkCount: 1, durationMs: recorded.durationMs,
+            verses: recorded.verses, voice: requestedVoice,
+            audioUrl: `/v1/tapestry/recorded-audio?translation=${encodeURIComponent(translation)}&book=${ref.book.n}&chapter=${ref.chapter}`,
+            recorded: true, source: 'recorded', diagnostics: { lookupMs, bytes: recorded.mp3.length } };
         }
       }
 
+      const voiceStarted = Date.now(), voices = await engine.listVoices(), voiceLookupMs = Date.now() - voiceStarted;
+      const voice = pickVoice(voices, requestedVoice);
+      if (!voice) throw new HttpError(503, 'voice_unavailable', 'The natural voice has no voices available right now.');
+      if (dramatized) { requireFeature(plan, 'dramatized_audio'); if (engine.id !== 'kokoro') throw bad('Dramatized reading uses the Kokoro voices. Choose Kokoro, or One voice.'); }
+
+      // Prefer verses already loaded on the phone. D1 is a fallback only when its local cache is absent or invalid.
+      let rows = suppliedNarrationVerses(c.body.verses, from, to), d1QueryMs = 0;
+      if (!rows) {
+        const d1Started = Date.now();
+        rows = await rest<Array<{ verse: number; text: string }>>(`bible_verses?translation_id=eq.${encodeURIComponent(translation)}&book=eq.${ref.book.n}&chapter=eq.${ref.chapter}&verse=gte.${from}&verse=lte.${to}&select=verse,text&order=verse&limit=${MAX_NARRATED_VERSES}`);
+        d1QueryMs = Date.now() - d1Started;
+      }
+      if (!rows.length) throw new HttpError(404, 'no_text', 'That passage is not loaded in this translation.');
+      const parts = planNarration(rows.map((r) => ({ n: r.verse, text: r.text }))), idx = Number(c.body.chunk ?? 0);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= parts.length) throw bad('That part does not exist.');
       limit(`t-narr:${c.user.id}`, 240, 3600_000);
-      // Plus and Pro count against the fair-use monthly voice allowance; Free counts against its daily Kokoro allowance, and when that is used up the app carries on in the phone's own voice.
       await consume(c.user.id, plan, full ? 'server_tts_minutes' : 'kokoro_preview_minutes', minutesFor(parts[idx]), P);
-      const priority = has(plan, 'priority_queue') ? 'high' : 'normal';
+      const priority = has(plan, 'priority_queue') ? 'high' : 'normal', renderStarted = Date.now();
       let out;
       if (dramatized) {
-        // Work out who speaks over the WHOLE passage first, so a quote that runs across parts keeps its voice, then read this part's stretches.
         const inPart = new Set(parts[idx].map((v) => v.n));
         const segs = segmentVerses(rows.map((r) => ({ n: r.verse, text: r.text }))).filter((s) => inPart.has(s.verse));
         out = await renderGate.run(priority, () => narrateSegments({ engine, cast: pickCast(voices, voice), toMp3: pcmToMp3 }, segs));
       } else out = await renderGate.run(priority, () => narratePart({ engine, voice, toMp3: pcmToMp3 }, parts[idx]));
-      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}` };
+      const renderMs = Date.now() - renderStarted;
+      notePlayback({ source: 'live_tts', translation, provider: engine.id, voice, voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length });
+      return { ref: key, translation, mode: dramatized ? 'dramatized' : 'single', note: dramatized ? DRAMATIZED_NOTE : undefined, chunkIndex: idx, chunkCount: parts.length, durationMs: out.durationMs, verses: out.verses, voice, url: `data:audio/mpeg;base64,${out.mp3.toString('base64')}`, source: 'live_tts', diagnostics: { voiceLookupMs, d1QueryMs, renderMs, bytes: out.mp3.length } };
     } },
 
     // Pro: the Hebrew or Greek words behind a passage, word by word (STEPBible-Data, CC BY 4.0).
