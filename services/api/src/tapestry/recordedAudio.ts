@@ -1,5 +1,8 @@
 export interface RecordedChapterAudio { mp3: Buffer; durationMs: number; verses: Array<{ n: number; startMs: number }> }
 interface TimingFile { voice?: unknown; duration?: unknown; verses?: unknown }
+export function isRecordedChapterRequest(input: { translation: string; provider: string; voice: string; dramatized: boolean; fullChapter: boolean }): boolean {
+  return input.translation === 'eng-kjv2006' && input.provider === 'deepgram' && input.voice === 'aura-2-orion-en' && !input.dramatized && input.fullChapter;
+}
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000, CACHE_MAX = 16;
 const cache = new Map<string, { expiresAt: number; value: Promise<RecordedChapterAudio | null> }>();
 async function fetchRecordedChapterAudio(parUrl: string, translation: string, book: number, chapter: number, fetcher: typeof fetch): Promise<RecordedChapterAudio | null> {
