@@ -160,3 +160,7 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .wellsgem-download-spinner{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--tx);border-radius:50%;animation:wellsgem-spin .8s linear infinite}
 @keyframes wellsgem-spin{to{transform:rotate(360deg)}}
 @media(min-width:520px){.wellsgem-translation-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.wellsgem-translation-pill{font-size:13px;padding:0 8px}}
+
+/* A quiet, minimal fallback while a deferred tab or screen chunk is fetched. */
+.wellsgem-view-loading{min-height:48px;flex:1;display:grid;place-items:center}
+.wellsgem-view-loading::after{content:"";width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:wellsgem-spin .8s linear infinite}
