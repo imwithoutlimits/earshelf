@@ -15,7 +15,7 @@ import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
 import { player, unlockAudio, usePlayer } from '../audio';
-import { Icon, PlayGlyph } from '../ui';
+import { Icon, PlayGlyph, PauseGlyph } from '../ui';
 import { useNav } from '../nav';
 import { sharedTransitionName, startReorder } from '@wells/ui';
 import { enqueueWell } from './home';
@@ -111,16 +111,24 @@ export function WellDetail({ id }: { id: string }) {
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
   const playing = pl.playing && pl.queue[0]?.wellId === id;
+  const [starting, setStarting] = useState(false);
+  const startRequest = useRef(0);
   const listen = async () => {
     if (playing) { player.toggle(); return; }
+    if (starting) { startRequest.current++; setStarting(false); return; }
+    const request = ++startRequest.current;
+    setStarting(true);
     unlockAudio();
     try {
       const first = await loadPassage(w.items[0]?.key ?? '');
+      if (request !== startRequest.current) return;
       if (!first) {
+        if (request === startRequest.current) setStarting(false);
         nav.toast('The Bible text is not available yet. Connect to the internet and try again.');
         return;
       }
       player.setMode({ silence: false });
+      setStarting(false);
       player.play([{
         key: first.key, title: first.title, text: first.text,
         wellId: w.id, wellName: w.name, index: 0,
@@ -141,6 +149,7 @@ export function WellDetail({ id }: { id: string }) {
         }
       }
     } catch (error) {
+      if (request === startRequest.current) setStarting(false);
       console.error('[WellGems] Could not start Well playback', {
         wellId: w.id, passage: w.items[0]?.key, error,
       });
@@ -153,7 +162,7 @@ export function WellDetail({ id }: { id: string }) {
       <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
-        <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
+        <button className="btn primary big" aria-live="polite" onClick={() => void listen()}>{playing || starting ? <PauseGlyph /> : <PlayGlyph />}{playing ? 'Pause' : starting ? 'Preparing audio…' : 'Listen to this well'}</button>
       </div>
       {/* Secondary well actions: one compact centred icon row (shared ActionIconRow).
           Tiny captions keep meaning visible on touch; tooltip + aria-label carry the
