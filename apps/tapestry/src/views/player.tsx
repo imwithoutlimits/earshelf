@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, sharedTransitionName, startReorder } from '@wells/ui';
-import { player, usePlayer, usePrefs, SPEEDS, type QItem } from '../audio';
+import { player, usePlayer, SPEEDS, type QItem } from '../audio';
 import { Icon, PauseGlyph, PlayGlyph, fmt } from '../ui';
 import { LiveWave } from '../livewave';
 import { useNav } from '../nav';
@@ -66,22 +66,6 @@ function SleepSheet({ onClose, current }: { onClose: () => void; current: number
       <div>{SLEEP_OPTIONS.map(([label, min]) => <button key={label} type="button" className="opt" aria-pressed={min === null ? !current : false} onClick={() => { player.setSleep(min); onClose(); }}>{label}</button>)}</div>
     </Sheet>
   );
-}
-
-/** Saves the queue's audio on this phone, so it plays with no connection. */
-function SaveAudio({ queue }: { queue: QItem[] }) {
-  const nav = useNav(); const prefs = usePrefs();
-  const [progress, setProgress] = useState<[number, number] | null>(null);
-  const [savedFor, setSavedFor] = useState('');
-  if (prefs.mode !== 'natural') return null; // the phone's own voice already works offline
-  const what = `${prefs.engine}|${prefs.voice}|${prefs.style}|${queue.map((q) => q.key).join(',')}`;
-  const save = async () => {
-    setProgress([0, queue.length]);
-    try { await player.saveOffline(queue, (done, total) => setProgress([done, total])); setSavedFor(what); }
-    catch (e) { nav.toast((e as { code?: string }).code === 'storage' ? (e as Error).message : 'Could not save all the audio. What was saved is kept; try again to finish.'); }
-    finally { setProgress(null); }
-  };
-  return <button className="btn" disabled={!!progress || savedFor === what} onClick={() => void save()}>{progress ? `Saving audio… ${progress[0]} of ${progress[1]}` : savedFor === what ? 'Audio saved on this phone' : 'Save audio for offline'}</button>;
 }
 
 export function PlayerView() {
@@ -163,7 +147,6 @@ export function PlayerView() {
         {controls.map((b) => <button key={b.key} className="grow ctl" aria-pressed={b.on} aria-label={b.aria} onClick={b.f}><span className="g wells-tabular">{b.glyph}</span>{b.label}</button>)}
       </div>
       {!reflecting && <button className="btn" onClick={() => { player.pause(); setDraft(''); setReflecting({ key: it.key, last: p.index >= p.queue.length - 1 }); }}>Reflect on this passage</button>}
-      <SaveAudio queue={p.queue} />
       <section className="sec" aria-label="Listening queue" style={{ marginTop: 18, paddingTop: 12 }}>
         <div className="row between" style={{ marginBottom: 6 }}>
           <span className="b">Listening queue</span>
