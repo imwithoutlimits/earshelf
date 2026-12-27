@@ -1,7 +1,7 @@
 import { AccountSettings } from '@wells/ui';
 import { askConfirm } from '@wells/ui';
 import { useEffect, useState } from 'react';
-import { Camera, Check, Download, Pencil } from 'lucide-react';
+import { Camera, Download, Pencil } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanSummary, openPlans } from '@wells/ui';
 import { SignIn, useUser } from '@wells/auth';
@@ -100,7 +100,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
     setMsg(''); setDownloading(id); setDownloadProgress((current) => ({ ...current, [id]: 0 }));
     try {
       await downloadBible((value) => setDownloadProgress((current) => ({ ...current, [id]: value })), id);
-      setDownloadProgress((current) => ({ ...current, [id]: 1 }));
+      setDownloadProgress((current) => { const next = { ...current }; delete next[id]; return next; });
     } catch (error) {
       setMsg(error instanceof Error ? error.message : `Could not download ${infoOf(id).abbreviation}. Check your connection and try again.`);
     } finally { setDownloading(null); }
@@ -421,7 +421,6 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
                           {active ? <span className="wellsgem-download-spinner" aria-hidden="true" /> : <Download size={15} />}
                         </button>
                       )}
-                      {complete && <span className="wellsgem-translation-complete" aria-label="Downloaded"><Check size={16} /></span>}
                     </div>
                     {(active || (progress !== undefined && progress > 0)) && <div className="wellsgem-download-progress" role="progressbar" aria-label={`Downloading ${infoOf(id).name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}><i style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} /></div>}
                   </div>
