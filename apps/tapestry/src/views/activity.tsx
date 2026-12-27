@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BADGES, analytics, dayIndex, localDay, type ProductActivityEvent } from '@wells/activity';
+import { BADGES, analytics, buildSummary, DEFAULT_TARGET_DAYS, dayIndex, localDay, type ProductActivityEvent } from '@wells/activity';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { JOURNEYS, journeyById, readJourneys } from '@wells/scripture';
 import { usePlan } from '../billing';
@@ -67,6 +67,16 @@ function eventLabel(e: TimelineItem): string {
 export function Activity() {
   const nav = useNav();
   const local = useLiveQuery(summary, [], null);
+  const [localReadSlow, setLocalReadSlow] = useState(false);
+  useEffect(() => {
+    if (local) { setLocalReadSlow(false); return; }
+    const timer = window.setTimeout(() => setLocalReadSlow(true), 1800);
+    return () => window.clearTimeout(timer);
+  }, [local]);
+  const emptyLocalFallback = useMemo(() => ({
+    ...buildSummary({ today: today(), tz: tz(), listenedDays: [], activeDays: [], xpTotal: 0, xpWeek: 0, target: DEFAULT_TARGET_DAYS, sessions: [] }),
+    weekEvents: [],
+  }), []);
   const plan = usePlan();
   const events = useLiveQuery(() => db.events.toArray(), [], []);
   const listens = useLiveQuery(() => db.listens.toArray(), [], []);
@@ -76,7 +86,7 @@ export function Activity() {
   const [remoteError, setRemoteError] = useState('');
   const [remoteLoading, setRemoteLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
-  const s = usableSnapshot(remote) ? remote : local;
+  const s = usableSnapshot(remote) ? remote : (local ?? (localReadSlow ? emptyLocalFallback : null));
 
   useEffect(() => {
     let live = true, running = false;
@@ -171,6 +181,7 @@ export function Activity() {
         <span className="sm mut">{remote ? `Across your devices · synced ${syncedAt ? new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'just now'}` : 'Activity saved on this device'}</span>
         <button className="pill" style={{ minHeight: 44 }} onClick={() => { setRemoteLoading(true); void (async () => { try { await syncPrefs(); await flush(); const pending = await db.settings.get('pendingTargetDays'); if (pending && Number.isInteger(pending.value) && Number(pending.value) >= 1 && Number(pending.value) <= 7) { await api.apiPost('/v1/tapestry/target', { days: Number(pending.value) }); await db.settings.delete('pendingTargetDays'); } const r = await api.apiGet<ActivitySnapshot>('/v1/tapestry/activity'); setRemote(r); setSyncedAt(Date.now()); setRemoteError(''); } catch (e) { setRemoteError(e instanceof Error ? e.message : 'Could not sync activity.'); } finally { setRemoteLoading(false); } })(); }} disabled={remoteLoading}>{remoteLoading ? 'Syncing…' : 'Sync activity'}</button>
       </div>
+      {localReadSlow && !local && !remote && <div className="sec" role="status"><p className="sm mut">Your activity is taking longer to read from this device. This view will update when the local data is ready.</p></div>}
       {remoteError && <div className="sec" role="status"><p className="sm mut">{remoteError}</p></div>}
       <div className="row" style={{ alignItems: 'flex-end', marginTop: 20 }}><div className="serif b" style={{ fontSize: 88, lineHeight: 0.85 }}>{s.thread.count}</div><div style={{ paddingBottom: 4 }}><div className="b" style={{ fontSize: 18 }}>day thread</div><div className="sm mut">Longest: {s.thread.longest} days</div></div></div>
       <div style={{ marginTop: 18 }}><Weave days={s.weekly.doneDays} todayIdx={dayIndex(today())} /></div>
