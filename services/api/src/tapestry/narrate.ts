@@ -24,6 +24,21 @@ function trimSilence(samples: Int16Array, rate: number): Int16Array {
 
 export interface NarrVerse { n: number; text: string }
 
+/** Validate bounded verse text supplied by the device's local Scripture cache. */
+export function suppliedNarrationVerses(input: unknown, from: number, to: number): NarrVerse[] | null {
+  if (!Array.isArray(input) || input.length < 1 || input.length > MAX_NARRATED_VERSES) return null;
+  const rows: NarrVerse[] = []; let chars = 0;
+  for (const item of input) {
+    if (!item || typeof item !== 'object') return null;
+    const row = item as Record<string, unknown>, n = Number(row.n), text = typeof row.text === 'string' ? row.text : '';
+    if (!Number.isInteger(n) || n < from || n > to || !text.trim() || text.length > 5000) return null;
+    if (rows.length && n <= rows[rows.length - 1].n) return null;
+    chars += text.length; if (chars > 80_000) return null;
+    rows.push({ n, text });
+  }
+  return rows;
+}
+
 /** Groups consecutive verses into parts of up to about maxChars, never splitting a verse. */
 export function planNarration(verses: readonly NarrVerse[], maxChars = 700): NarrVerse[][] {
   const parts: NarrVerse[][] = [];

@@ -1,5 +1,5 @@
 import { NotificationBell } from '@wells/ui';
-import { useEffect, useState, useCallback } from 'react';
+import { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
@@ -12,16 +12,27 @@ import { flush, setToast } from './activity';
 import { usePlayer } from './audio';
 import { Icon, Seg } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
-import { JourneyDayView, JourneyDetail, JourneysScreen } from './views/journeys';
 import { applyJourneyPreviewParam } from './journeys';
 import { startPrefsSync } from './sync';
-import { Home } from './views/home';
-import { Wells, WellDetail, SaveSheet, NewWellSheet } from './views/wells';
-import { Activity } from './views/activity';
-import { Search } from './views/search';
-import { PassageView, Memorize } from './views/passage';
-import { MiniPlayer, PlayerView } from './views/player';
-import { Profile } from './views/profile';
+
+// Keep the application shell small on startup. Each tab and secondary screen is
+// loaded only when first opened, rather than parsing every feature before Home paints.
+const Home = lazy(() => import('./views/home').then((m) => ({ default: m.Home })));
+const Wells = lazy(() => import('./views/wells').then((m) => ({ default: m.Wells })));
+const WellDetail = lazy(() => import('./views/wells').then((m) => ({ default: m.WellDetail })));
+const SaveSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.SaveSheet })));
+const NewWellSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.NewWellSheet })));
+const Activity = lazy(() => import('./views/activity').then((m) => ({ default: m.Activity })));
+const Search = lazy(() => import('./views/search').then((m) => ({ default: m.Search })));
+const PassageView = lazy(() => import('./views/passage').then((m) => ({ default: m.PassageView })));
+const Memorize = lazy(() => import('./views/passage').then((m) => ({ default: m.Memorize })));
+const MiniPlayer = lazy(() => import('./views/player').then((m) => ({ default: m.MiniPlayer })));
+const PlayerView = lazy(() => import('./views/player').then((m) => ({ default: m.PlayerView })));
+const Profile = lazy(() => import('./views/profile').then((m) => ({ default: m.Profile })));
+const JourneysScreen = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneysScreen })));
+const JourneyDetail = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDetail })));
+const JourneyDayView = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDayView })));
+const ViewFallback = () => <div className="wellsgem-view-loading" role="status" aria-label="Loading" />;
 import { CHIP_TO_WELL, TOPIC_CHIPS } from '@wells/scripture';
 
 type Tab = 'home' | 'wells' | 'activity' | 'profile';
@@ -65,14 +76,18 @@ export function App() {
           <header className="wellsgem-topbar"><span>WellGems</span><NotificationBell /></header>
           <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
           <AmbientHost />
-          {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}
-          {pl.queue.length > 0 && top?.t !== 'player' && <MiniPlayer onOpen={() => nav.go({ t: 'player' })} />}
+          <Suspense fallback={<ViewFallback />}>
+            {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}
+          </Suspense>
+          {pl.queue.length > 0 && top?.t !== 'player' && <Suspense fallback={null}><MiniPlayer onOpen={() => nav.go({ t: 'player' })} /></Suspense>}
         </div>
         {stack.map((_, i) => <BackLayer key={i} onClose={() => setStack((s) => s.slice(0, -1))} />)}
         {top && <div className="overlay" role="region" aria-label={top.t}>
-          {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} reflectOnOpen={top.reflectOnOpen} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
+          <Suspense fallback={<ViewFallback />}>
+            {top.t === 'search' && <Search />}{top.t === 'well' && <WellDetail id={top.id} />}{top.t === 'passage' && <PassageView k={top.key} wellId={top.wellId} reflectOnOpen={top.reflectOnOpen} />}{top.t === 'memorize' && <Memorize k={top.key} />}{top.t === 'player' && <PlayerView />}{top.t === 'journeys' && <JourneysScreen />}{top.t === 'journey' && <JourneyDetail id={top.id} />}{top.t === 'journeyDay' && <JourneyDayView id={top.id} day={top.day} />}
+          </Suspense>
         </div>}
-        {saving && <SaveSheet keys={saving} onClose={() => setSaving(null)} />}{newWell && <NewWellSheet onClose={() => setNewWell(false)} />}
+        {saving && <Suspense fallback={<ViewFallback />}><SaveSheet keys={saving} onClose={() => setSaving(null)} /></Suspense>}{newWell && <Suspense fallback={<ViewFallback />}><NewWellSheet onClose={() => setNewWell(false)} /></Suspense>}
         {onboarded === null && <Onboarding onDone={() => void db.settings.get('onboarded')} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>

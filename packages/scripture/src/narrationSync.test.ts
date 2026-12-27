@@ -4,7 +4,7 @@ import { charAt, snapToWordStart, verseOffsets, VERSE_PAUSE_MS } from './narrati
 
 const verses = [{ n: 16, text: 'For God so loved the world,' }, { n: 17, text: 'For God did not send his Son' }, { n: 18, text: 'He who believes' }];
 const text = verses.map((v) => v.text).join(' ');
-const part = { durationMs: 12000, verses: [{ n: 16, startMs: 0 }, { n: 17, startMs: 4000 }, { n: 18, startMs: 9000 }] };
+const part = { durationMs: 12000, versePauseMs: 90, verses: [{ n: 16, startMs: 0 }, { n: 17, startMs: 4000 }, { n: 18, startMs: 9000 }] };
 
 test('verse positions match the text the player reads, which is the verses joined by single spaces', () => {
   const o = verseOffsets(verses);
@@ -23,7 +23,7 @@ test('the place moves through a verse, and lands on the next verse when it start
 test('the pause after a verse does not run the highlight into the next verse early', () => {
   const o = verseOffsets(verses);
   const endOfSpeech = charAt(4000 - VERSE_PAUSE_MS, part, o, text.length, 0);
-  const inPause = charAt(4000 - 100, part, o, text.length, 0);
+  const inPause = charAt(4000 - 10, part, o, text.length, 0);
   assert.equal(inPause, o.get(16)!.start + o.get(16)!.len, 'it waits at the end of the verse');
   assert.ok(endOfSpeech <= inPause);
 });
@@ -44,4 +44,12 @@ test('snapping puts the highlight on the start of a word', () => {
   assert.equal(snapToWordStart('For God so loved', 4), 4);
   assert.equal(snapToWordStart('For God', 0), 0);
   assert.equal(snapToWordStart('For God', 99), 4);
+});
+
+test('pre-recorded chapter timings do not invent a pause between adjacent verses', () => {
+  const o = verseOffsets(verses);
+  const recorded = { durationMs: 12000, versePauseMs: 0, verses: [{ n: 16, startMs: 0 }, { n: 17, startMs: 4000 }, { n: 18, startMs: 9000 }] };
+  const justBeforeNextVerse = charAt(3999, recorded, o, text.length, 0);
+  assert.ok(justBeforeNextVerse > o.get(16)!.start + o.get(16)!.len - 1);
+  assert.equal(charAt(4000, recorded, o, text.length, 0), o.get(17)!.start);
 });

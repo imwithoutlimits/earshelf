@@ -3,9 +3,9 @@
  * place is spread over its characters, so the highlight moves word by word. The text is never changed: this only reads positions.
  */
 export interface SyncVerse { n: number; startMs: number }
-export interface SyncPart { verses: SyncVerse[]; durationMs: number }
+export interface SyncPart { verses: SyncVerse[]; durationMs: number; /** Actual inter-verse silence in this audio asset. */ versePauseMs?: number }
 /** The silence the server puts after each verse (services/api/src/tapestry/narrate.ts). */
-export const VERSE_PAUSE_MS = 380;
+export const VERSE_PAUSE_MS = 90; // services/api/src/tapestry/narrate.ts
 
 /** Where each verse starts in a passage's text, which is its verses joined by single spaces. */
 export function verseOffsets(verses: ReadonlyArray<{ n: number; text: string }>): Map<number, { start: number; len: number }> {
@@ -24,7 +24,8 @@ export function charAt(tMs: number, part: SyncPart, offsets: Map<number, { start
   let k = 0; for (let i = 0; i < vs.length; i++) if (vs[i].startMs <= tMs) k = i;
   const v = vs[k], last = k + 1 >= vs.length;
   const end = last ? part.durationMs : vs[k + 1].startMs;
-  const speech = Math.max(200, end - v.startMs - (last ? 0 : VERSE_PAUSE_MS));
+  const pause = part.versePauseMs ?? VERSE_PAUSE_MS;
+  const speech = Math.max(200, end - v.startMs - (last ? 0 : pause));
   const f = Math.min(1, Math.max(0, (tMs - v.startMs) / speech));
   const o = offsets?.get(v.n);
   return o ? o.start + f * o.len : fallback * textLen;

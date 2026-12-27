@@ -105,7 +105,7 @@ test('sermon draft: quoting the verses, promises and unchosen passages never rea
   assert.equal(await buildDraft(boom, 'pastoral', 'short', 'T', PSALM_P), null);
 });
 
-import { NARRATION_TRANSLATIONS, minutesFor, narratePart, pickVoice, planNarration } from './narrate.ts';
+import { NARRATION_TRANSLATIONS, minutesFor, narratePart, pickVoice, planNarration, suppliedNarrationVerses } from './narrate.ts';
 const V = (n: number, len: number) => ({ n, text: `v${n} `.padEnd(len, 'x') });
 
 test('narration is limited to public domain translations', () => {
@@ -157,4 +157,14 @@ test('a dramatized part is read by the right voice for each stretch, with every 
   assert.equal(out.verses[0].startMs, 0);
   assert.ok(out.verses[1].startMs > 3 * 100, 'verse 4 starts after verse 3 has been read');
   assert.equal(out.durationMs, 4 * 100 + 2 * 170 + 90, 'short pauses inside a verse, a longer one between verses, none at the end');
+});
+
+
+test('cached client verses are accepted only when bounded, ordered and inside the requested passage', () => {
+  const rows = [{ n: 2, text: 'second verse' }, { n: 3, text: 'third verse' }];
+  assert.deepEqual(suppliedNarrationVerses(rows, 2, 3), rows);
+  assert.equal(suppliedNarrationVerses([{ n: 3, text: 'third' }, { n: 2, text: 'second' }], 1, 9), null);
+  assert.equal(suppliedNarrationVerses([{ n: 4, text: 'outside' }], 1, 3), null);
+  assert.equal(suppliedNarrationVerses([{ n: 1, text: 'x'.repeat(5001) }], 1, 3), null);
+  assert.equal(suppliedNarrationVerses([], 1, 3), null);
 });
