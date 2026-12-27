@@ -566,8 +566,11 @@ createServer(async (req, res) => {
     const out = await runWithProduct(app, () => route.run({ user, body, query: url.searchParams, origin: String(req.headers.origin ?? ''), base: publicBase(req.headers, config.publicApiUrl), allowGemini: req.headers['x-ai-gemini-consent'] === 'yes', plan: () => (planP ??= getPlan(user.id, app)) }));
     trackRequest({ userId: user.id, method: req.method ?? 'GET', path: url.pathname, query: url.searchParams, body, headers: req.headers }); // counts what people use for the admin dashboard; never slows or breaks the request
     if (out && typeof out === 'object' && '__binary' in out) {
-      const b = out as { __binary: Buffer; type: string };
-      res.writeHead(200, { 'Content-Type': b.type, 'Content-Length': b.__binary.length }).end(b.__binary);
+      const b = out as { __binary: Buffer; type: string; cacheControl?: string; playbackSource?: string };
+      const headers: Record<string, string | number> = { 'Content-Type': b.type, 'Content-Length': b.__binary.length };
+      if (b.cacheControl) headers['Cache-Control'] = b.cacheControl;
+      if (b.playbackSource) headers['X-Playback-Source'] = b.playbackSource;
+      res.writeHead(200, headers).end(b.__binary);
     } else res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(out));
   } catch (e) {
     if (e instanceof HttpError) { res.writeHead(e.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.code, message: e.message })); return; }
