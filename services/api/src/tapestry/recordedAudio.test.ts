@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRecordedChapterAudio } from './recordedAudio.ts';
+import { isRecordedChapterRequest, loadRecordedChapterAudio } from './recordedAudio.ts';
 
 test('loads a recorded KJV Orion chapter and converts verse offsets to milliseconds', async () => {
   const calls: string[] = [];
@@ -33,4 +33,14 @@ test('invalid translation ids and chapter numbers are rejected before fetching',
   assert.equal(await loadRecordedChapterAudio('https://object.example/o', '../other', 43, 1, fetcher), null);
   assert.equal(await loadRecordedChapterAudio('https://object.example/o', 'eng-kjv2006', 67, 1, fetcher), null);
   assert.equal(calls, 0);
+});
+
+test('only a full, non-dramatized KJV Orion chapter selects the recording fast path', () => {
+  const request = { translation: 'eng-kjv2006', provider: 'deepgram', voice: 'aura-2-orion-en', dramatized: false, fullChapter: true };
+  assert.equal(isRecordedChapterRequest(request), true);
+  assert.equal(isRecordedChapterRequest({ ...request, fullChapter: false }), false);
+  assert.equal(isRecordedChapterRequest({ ...request, provider: 'kokoro' }), false);
+  assert.equal(isRecordedChapterRequest({ ...request, voice: 'aura-2-thalia-en' }), false);
+  assert.equal(isRecordedChapterRequest({ ...request, dramatized: true }), false);
+  assert.equal(isRecordedChapterRequest({ ...request, translation: 'engwebp' }), false);
 });
