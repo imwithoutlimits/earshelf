@@ -151,7 +151,7 @@ button{font:inherit;color:inherit;cursor:pointer}h1,h2,h3,p{margin:0}:focus-visi
 .wellsgem-translation-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 8px;margin:4px 0 8px}
 .wellsgem-translation-option{min-width:0;display:flex;flex-direction:column;gap:6px}
 .wellsgem-translation-actions{display:flex;align-items:center;justify-content:center;gap:2px;min-width:0}
-.wellsgem-translation-pill{min-width:0;min-height:38px;flex:1;justify-content:center;padding:0 5px;font-size:12px;white-space:nowrap}
+.wellsgem-translation-pill{min-width:0;min-height:38px;flex:1;justify-content:center;padding:0 3px;font-size:11px;white-space:nowrap}
 .wellsgem-translation-download,.wellsgem-translation-complete{width:25px;height:34px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:none;color:var(--mut);padding:0}
 .wellsgem-translation-download:disabled{opacity:.45}
 .wellsgem-translation-complete{color:var(--tx)}
