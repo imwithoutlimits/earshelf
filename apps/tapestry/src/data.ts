@@ -4,7 +4,7 @@ import { BOOKS, STARTER_WELLS, estimateMinutes, formatReference, parseRefKey, re
 import { uid } from '@wells/offline';
 import { award } from './activity';
 
-export const DEFAULT_TR = DEFAULT_TRANSLATION;
+// WellGems opens new installations on KJV; getTranslation still respects any saved choice.\nexport const DEFAULT_TR = 'eng-kjv2006';
 export const infoOf = (id: string): TranslationInfo => TRANSLATIONS.find((t) => t.id === id) ?? TRANSLATIONS[0];
 /** The translation the person chose (World English Bible until they change it). */
 export async function getTranslation(): Promise<string> { const id = await getSetting<string>('translation', DEFAULT_TR); return TRANSLATIONS.some((t) => t.id === id) ? id : DEFAULT_TR; }
