@@ -86,7 +86,7 @@ export function unlockAudio() {
   try { a.src = SILENCE; void a.play().then(() => { unlocked = true; if (a.src === SILENCE) a.pause(); }).catch(() => {}); } catch { /* no audio here */ }
 }
 
-interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; url?: string; audioUrl?: string; recorded?: boolean; source?: 'recorded' | 'live_tts'; requestMs?: number; downloadMs?: number; verses: Array<{ n: number; startMs: number }> }
+interface NPart { chunkIndex: number; chunkCount: number; durationMs: number; versePauseMs?: number; url?: string; audioUrl?: string; recorded?: boolean; source?: 'recorded' | 'live_tts'; requestMs?: number; downloadMs?: number; verses: Array<{ n: number; startMs: number }> }
 interface Nat { my: number; key: string; trId: string; style: 'single' | 'dramatized'; voice: string; engine: string; text: string; verses: Array<{ n: number; text: string }>; offsets: Map<number, { start: number; len: number }> | null; parts: Map<number, Promise<NPart>>; audioReady: Map<number, Promise<void>>; known: number[]; count: number; i: number; part: NPart | null; blobUrls?: string[] }
 
 /**
@@ -252,8 +252,8 @@ class Player {
       p = (async () => {
         const trId = await getTranslation();
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
-        const wantsRecorded = trId === 'eng-kjv2006' && prefs.engine === 'deepgram' && prefs.voice === 'aura-2-orion-en' && /^[A-Z0-9]{3}\.\d+$/.test(it.key) && !kokoroOnly;
-        const ps = wantsRecorded ? null : await loadPassage(it.key, trId).catch(() => null);
+        // loadPassage checks IndexedDB first; this repeat lookup normally stays local and supplies verse-to-text offsets.
+        const ps = await loadPassage(it.key, trId).catch(() => null);
         const hasLocalText = !!ps && ps.text === it.text;
         const offsets = hasLocalText ? verseOffsets(ps!.verses) : null;
         const verses = hasLocalText ? ps!.verses.map((v) => ({ n: v.n, text: v.text })) : [];
