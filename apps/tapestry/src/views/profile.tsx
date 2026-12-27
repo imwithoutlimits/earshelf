@@ -15,6 +15,7 @@ import { TogetherList, TogetherSheet } from './together';
 import { ListeningSettings } from './listening';
 import { RemindersCard } from './remindersCard';
 import { AiPrivacyConsent } from '../components/ai-privacy-consent';
+import { TRANSLATIONS } from '@wells/scripture';
 
 type WellGemsSheet =
   | null
@@ -55,7 +56,9 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
   const [msg, setMsg] = useState('');
   const [admin, setAdmin] = useState(false);
   const [setup, setSetup] = useState('');
-  const [avail, setAvail] = useState<string[]>(['engwebp']);
+  // Render the known app catalogue immediately; refine it from the server without a WEB-only wait.
+  const initialTranslationIds = ['eng-kjv2006', 'engwebp', 'engbsb', 'eng-asv', 'engylt', 'engBBE', 'enggnv', 'engwebu'];
+  const [avail, setAvail] = useState<string[]>(initialTranslationIds);
 
   const consentKey = `tapestry-gemini-consent:${user?.user.id ?? 'device'}`;
   const [geminiChoice, setGeminiChoice] = useState<string>(() => {
@@ -88,10 +91,19 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
     let live = true;
     // Restore the last-known translation list from IndexedDB immediately on remount,
     // then refresh it from the API. Avoid briefly showing only the first fallback item.
-    void getSetting<string[]>('enabledTranslations', ['engwebp']).then((saved) => {
-      if (live && saved.length) setAvail(saved);
+    void getSetting<string[]>('enabledTranslations', initialTranslationIds).then((saved) => {
+      // A legacy one-item WEB bootstrap value is not the full translation catalogue.
+      if (live && saved.length > 1) {
+        const ordered = ['eng-kjv2006', ...TRANSLATIONS.map((t) => t.id).filter((id) => id !== 'eng-kjv2006')].filter((id) => saved.includes(id));
+        if (ordered.length > 1) setAvail(ordered);
+      }
     });
-    void enabledTranslations().then((ids) => { if (live) setAvail(ids); });
+    void enabledTranslations().then((ids) => {
+      if (live && ids.length > 1) {
+        const ordered = ['eng-kjv2006', ...TRANSLATIONS.map((t) => t.id).filter((id) => id !== 'eng-kjv2006')].filter((id) => ids.includes(id));
+        setAvail(ordered);
+      }
+    });
     return () => { live = false; };
   }, [user?.user.id]);
 
