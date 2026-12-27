@@ -15,7 +15,7 @@ import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
 import { player, unlockAudio, usePlayer } from '../audio';
-import { Icon, PlayGlyph } from '../ui';
+import { Icon, PauseGlyph, PlayGlyph } from '../ui';
 import { useNav } from '../nav';
 import { sharedTransitionName, startReorder } from '@wells/ui';
 import { enqueueWell } from './home';
@@ -153,7 +153,7 @@ export function WellDetail({ id }: { id: string }) {
       <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
-        <button className="btn primary big" onClick={() => void listen()}><PlayGlyph />{playing ? 'Pause' : 'Listen to this well'}</button>
+        <button className="btn primary big" onClick={() => void listen()}>{playing ? <PauseGlyph /> : <PlayGlyph />}{playing ? 'Pause' : 'Listen to this well'}</button>
       </div>
       {/* Secondary well actions: one compact centred icon row (shared ActionIconRow).
           Tiny captions keep meaning visible on touch; tooltip + aria-label carry the
