@@ -4,6 +4,7 @@ import { logListen } from './activity';
 import { api, currentSession } from './api';
 import { getSetting, setSetting } from './db';
 import { getTranslation, loadPassage, setProgress } from './data';
+import { passageGapMs } from './playbackTiming';
 
 export interface QItem { key: string; title: string; text: string; wellId?: string; wellName?: string; index?: number }
 export interface PlayerState {
@@ -109,7 +110,7 @@ const fail = (code: string, message = code) => Object.assign(new Error(message),
 /** The slowest and fastest listening speed. A chosen speed is kept exactly (it used to be limited to 1.3x). */
 export const MIN_RATE = 0.5, MAX_RATE = 2;
 export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
-export const passageGapMs = (silence: boolean): number => silence ? 650 : 180;
+
 
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
@@ -251,7 +252,7 @@ class Player {
       p = (async () => {
         const trId = await getTranslation();
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
-        const wantsRecorded = trId === 'eng-kjv2006' && prefs.engine === 'deepgram' && prefs.voice === 'aura-2-orion-en' && /^[A-Z0-9]{3}\\.\\d+$/.test(it.key) && !kokoroOnly;
+        const wantsRecorded = trId === 'eng-kjv2006' && prefs.engine === 'deepgram' && prefs.voice === 'aura-2-orion-en' && /^[A-Z0-9]{3}\.\d+$/.test(it.key) && !kokoroOnly;
         const ps = wantsRecorded ? null : await loadPassage(it.key, trId).catch(() => null);
         const hasLocalText = !!ps && ps.text === it.text;
         const offsets = hasLocalText ? verseOffsets(ps!.verses) : null;
