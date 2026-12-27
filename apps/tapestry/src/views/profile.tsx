@@ -388,7 +388,7 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         <div style={{ marginTop: 14 }}>
           <button
             type="button"
-            className="btn"
+            className="btn wellsgem-signout"
             style={{ width: '100%' }}
             onClick={() => void signOutUser()}
           >
