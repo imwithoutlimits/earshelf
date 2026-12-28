@@ -3,6 +3,7 @@ import { currentSession } from './api';
 import { dataApiGet, dataApiPut } from './dataApi';
 import { db, settingsChanged } from './db';
 import { syncNotes } from './notesSync';
+import { syncLibrary } from './librarySync';
 
 /**
  * Settings that follow a person between their devices: the journeys they are on, the wells they pinned, their note folders, well colours and playlist choices. WellGems keeps everything
@@ -36,6 +37,8 @@ export async function syncPrefs(): Promise<void> {
     if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await dataApiPut('/v1/preferences', { prefs: merged });
     // Separate, so a notes problem never stops the other settings from syncing. Runs after them so the two writes do not overlap.
     await syncNotes().catch(() => {});
+    // Wells, passages, bookmarks, highlights, memorisation and progress follow the same way.
+    await syncLibrary().catch(() => {});
   } catch { /* offline or not signed in: tried again later */ }
   finally { running = false; }
 }

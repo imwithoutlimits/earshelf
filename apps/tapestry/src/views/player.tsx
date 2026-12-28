@@ -9,6 +9,7 @@ import { useTranslation } from '../tr';
 import { db } from '../db';
 import { uid } from '@wells/offline';
 import { award } from '../activity';
+import { forgetBookmarks } from '../librarySync';
 import { AmbientControls } from './ambient';
 import { FolderTags, fileNote } from '../folders';
 
@@ -123,7 +124,7 @@ export function PlayerView() {
   if (!it) return <div className="screen"><button className="icon-btn plain" aria-label="Close player" onClick={nav.back}><Icon n="down" s={28} /></button><p className="mut">Nothing is playing. Choose a well or a passage to listen.</p></div>;
   const after = it.text.slice(cut); const m = /^(\s*)(\S+)/.exec(after); const word = m?.[2] ?? ''; const before = it.text.slice(0, cut) + (m?.[1] ?? ''); const rest = after.slice((m?.[0] ?? '').length); const off = p.queue[0]?.index ?? 0;
   const sleepLeft = p.sleepAt ? Math.max(1, Math.ceil((p.sleepAt - Date.now()) / 60_000)) : null;
-  const toggleMark = async () => { if (marked) await db.bookmarks.where('ref').equals(it.key).delete(); else { await db.bookmarks.add({ id: uid(), ref: it.key, createdAt: Date.now() }); await award('save_passage', it.key); } };
+  const toggleMark = async () => { if (marked) { await forgetBookmarks([it.key]); await db.bookmarks.where('ref').equals(it.key).delete(); } else { await db.bookmarks.add({ id: uid(), ref: it.key, createdAt: Date.now() }); await award('save_passage', it.key); } };
   const repeatLabel = p.repeat === 'off' ? 'Repeat' : p.repeat === 'all' ? 'Repeat all' : 'Repeat one';
   const controls: Array<{ key: string; glyph: ReactNode; label: string; aria: string; on: boolean; f: () => void }> = [
     { key: 'speed', glyph: `${+p.rate.toFixed(2)}×`, label: 'Speed', aria: `Speed ${+p.rate.toFixed(2)} times. Change`, on: false, f: () => { const next = SPEEDS.find((r) => r > p.rate + 0.001); player.setRate(next ?? SPEEDS[0]); } },
