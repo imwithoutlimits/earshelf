@@ -5,6 +5,7 @@ import { api, currentSession } from './api';
 import { db, getSetting, setSetting } from './db';
 import { isConnectionError, narrationCache, partKey, withTimeLimit, type SavedPart } from './narrationCache';
 import { getTranslation, loadPassage, setProgress } from './data';
+import { canStream, openStream, type Stream } from './stream';
 import { passageGapMs } from './playbackTiming';
 
 export interface QItem { key: string; title: string; text: string; wellId?: string; wellName?: string; index?: number }
@@ -124,6 +125,20 @@ class Player {
   private upNext: { it: QItem; n: Nat; part: NPart; voice: string } | null = null;
   private resumeAt: { key: string; trId: string; i: number; t: number } | null = null;
   private voiceKey() { return `${kokoroOnly}|${prefs.engine}|${prefs.voice}|${prefs.style}`; }
+  private stream: Stream | null = null;
+  /** Where the current part starts inside whatever is playing. Zero unless parts are joined in one stream. */
+  private get base() { return this.stream?.starts[this.nat?.i ?? 0] ?? 0; }
+  /** In a joined stream, notices that the voice has moved into the next part. */
+  private async follow() {
+    const s = this.stream, n = this.nat;
+    if (!s || !n || !el) return;
+    const next = s.starts[n.i + 1];
+    if (next === undefined || el.currentTime < next) return;
+    const i = n.i + 1, part = await this.fetchPart(n, i);
+    if (this.stream !== s || n.i !== i - 1) return;
+    n.i = i; n.part = part; n.known[i] = part.durationMs;
+    this.lookahead(this.token);
+  }
   private buffering = false; private bufferAgain = false; private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   get = () => this.s;
@@ -228,7 +243,7 @@ class Player {
       if (my !== this.token) return;
       if (this.held(e)) return;
       if (this.tryKokoro(e, fromChar)) return;
-      el?.pause(); this.nat = null;
+      el?.pause(); this.nat = null; this.stream?.close(); this.stream = null;
       this.set({ engine: 'device', loading: false, note: whyNot(e) });
       this.startDevice(it, 0, my);
     });
@@ -245,7 +260,7 @@ class Player {
     const code = (e as { code?: string })?.code;
     // A lost connection says nothing about the chosen voice, whose saved parts must keep playing.
     if (kokoroOnly || !prefs.engine || isConnectionError(e) || code === 'signed_out' || code === 'not_narratable' || code === 'audio') return false;
-    kokoroOnly = true; prepared.clear(); el?.pause(); this.nat = null;
+    kokoroOnly = true; prepared.clear(); el?.pause(); this.nat = null; this.stream?.close(); this.stream = null;
     this.start(fromChar);
     return true;
   }
@@ -394,10 +409,18 @@ class Player {
     // A browser puts the speed back to its default every time a new source loads, so the chosen speed is written as the default too,
     // and again once the part is ready. Without this a speed above 1x fell back to 1x at the start of each part.
     const rate = this.s.rate;
-    a.defaultPlaybackRate = rate; a.src = part.url; a.playbackRate = rate;
+    this.stream?.close(); this.stream = null;
+    if (canStream() && i + 1 < n.count) {
+      this.stream = openStream(i, n.count, async (k) => (await this.fetchPart(n, k)).url!, (e) => {
+        // A later part failed: let the listener hear what is already loaded before dealing with it.
+        if (a.currentTime > 0 && !a.paused) a.onended = () => this.natFailed(e, my); else this.natFailed(e, my);
+      });
+    }
+    a.defaultPlaybackRate = rate; a.src = this.stream?.url ?? part.url; a.playbackRate = rate;
     a.addEventListener('loadedmetadata', () => { a.playbackRate = this.s.rate; if (at > 0) a.currentTime = at; }, { once: true });
     (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
-    a.onended = () => { if (my !== this.token) return; if (i + 1 < n.count) void this.playPart(i + 1, my).catch((e) => this.natFailed(e, my)); else this.finished(); };
+    const joined = !!this.stream;
+    a.onended = () => { if (my !== this.token) return; if (!joined && i + 1 < n.count) void this.playPart(i + 1, my).catch((e) => this.natFailed(e, my)); else this.finished(); };
     a.onerror = () => this.natFailed(fail('audio'), my);
     await a.play();
     if (my !== this.token) return;
@@ -412,14 +435,15 @@ class Player {
     const at = this.nat?.part ? this.natPos()?.charPos ?? 0 : 0;
     if (this.held(e)) return;
     if (this.tryKokoro(e, at)) return;
-    el?.pause(); this.nat = null;
+    el?.pause(); this.nat = null; this.stream?.close(); this.stream = null;
     this.set({ engine: 'device', loading: false, note: whyNot(e) });
     this.startDevice(it, at, my);
   }
   /** Where the natural voice is: seconds, and the place in the text. Verses give exact times; inside a verse the place is spread over its words. */
   private natPos(): { elapsed: number; total: number; charPos: number; charFloat: number } | null {
     const n = this.nat; if (!n?.part || !el) return null;
-    const t = el.currentTime * 1000;
+    void this.follow().catch(() => {});
+    const t = Math.max(0, el.currentTime - this.base) * 1000;
     let before = 0, sum = 0, cnt = 0;
     n.known.forEach((d, i) => { if (d > 0) { sum += d; cnt++; if (i < n.i) before += d; } });
     const total = sum + (n.count - cnt) * (cnt ? sum / cnt : 0);
@@ -466,7 +490,7 @@ class Player {
         .catch((e) => this.natFailed(e, my));
       return;
     }
-    this.nat = null;
+    this.nat = null; this.stream?.close(); this.stream = null;
     if (!silence) { this.set({ ended: this.s.ended + 1 }); this.advance(1, true); return; }
     el?.pause();
     const gapMs = passageGapMs(this.s.silence); // a brief breath, not a long loading-like pause
@@ -480,7 +504,7 @@ class Player {
     if (next < 0) next = 0;
     this.set({ index: next, elapsed: 0 }); this.start(0);
   }
-  private stopAll() { this.token++; if (this.timer) clearInterval(this.timer); if (this.gap) clearTimeout(this.gap); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); el?.pause(); this.nat = null; this.flushListen(); }
+  private stopAll() { this.token++; if (this.timer) clearInterval(this.timer); if (this.gap) clearTimeout(this.gap); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); el?.pause(); this.nat = null; this.stream?.close(); this.stream = null; this.flushListen(); }
 
   /** Pause keeps the place. The natural voice is paused where it is; the phone's own voice is stopped and restarted from the same word. */
   pause(force = false) {
@@ -488,7 +512,7 @@ class Player {
     const natural = this.s.engine === 'natural' && !!this.nat?.part;
     if (this.timer) clearInterval(this.timer); if (this.gap) clearTimeout(this.gap);
     this.resumeAdvance = this.s.waiting;
-    if (natural && this.nat && el) this.resumeAt = { key: this.item?.key ?? '', trId: this.nat.trId, i: this.nat.i, t: el.currentTime };
+    if (natural && this.nat && el) this.resumeAt = { key: this.item?.key ?? '', trId: this.nat.trId, i: this.nat.i, t: Math.max(0, el.currentTime - this.base) };
     if (natural) el?.pause(); else { this.token++; if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }
     this.flushListen(); this.set({ playing: false, waiting: false, loading: false, sleepAt: force ? null : this.s.sleepAt }); this.startChar = this.s.charPos;
   }
@@ -514,9 +538,9 @@ class Player {
   skip(sec: number) {
     const it = this.item; if (!it) return;
     if (this.s.engine === 'natural' && this.nat?.part && el) {
-      const n = this.nat, t = el.currentTime + sec;
+      const n = this.nat, t = el.currentTime - this.base + sec;
       if (t < 0 && n.i > 0) { const my = ++this.token; void this.playPart(n.i - 1, my).catch((e) => this.natFailed(e, my)); return; }
-      el.currentTime = Math.max(0, Math.min(Number.isFinite(el.duration) ? el.duration : t, t)); // past the end moves on to the next part
+      el.currentTime = this.base + Math.max(0, Math.min(Number.isFinite(el.duration) ? el.duration - this.base : t, t)); // past the end moves on to the next part
       const p = this.natPos(); if (p) this.set({ elapsed: p.elapsed, charPos: p.charPos, progress: p.charPos / Math.max(1, it.text.length) });
       return;
     }
@@ -525,9 +549,9 @@ class Player {
   replaySentence() {
     const it = this.item; if (!it) return;
     if (this.s.engine === 'natural' && this.nat?.part && el) {
-      const vs = this.nat.part.verses, t = el.currentTime * 1000; let k = 0; for (let i = 0; i < vs.length; i++) if (vs[i].startMs <= t) k = i;
+      const vs = this.nat.part.verses, t = (el.currentTime - this.base) * 1000; let k = 0; for (let i = 0; i < vs.length; i++) if (vs[i].startMs <= t) k = i;
       if (t - vs[k].startMs < 1500 && k > 0) k -= 1;
-      el.currentTime = vs[k].startMs / 1000; return;
+      el.currentTime = this.base + vs[k].startMs / 1000; return;
     }
     const upto = it.text.slice(0, this.s.charPos); const c = Math.max(0, Math.max(upto.lastIndexOf('. ', upto.length - 3), upto.lastIndexOf('? '), upto.lastIndexOf('! ')) + 2); this.token++; this.start(c);
   }
