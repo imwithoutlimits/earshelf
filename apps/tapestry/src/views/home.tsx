@@ -202,9 +202,9 @@ export function Home() {
       {upNext.length > 0 && <div style={{ marginTop: 18 }}><div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Up next in this well</div>{upNext.map((it, k) => { const r = parseRefKey(it.key); return <button key={it.key} className="item" onClick={() => nav.go({ t: 'passage', key: it.key, wellId: well.id })}><span className="no">{String(idx + k + 2).padStart(2, '0')}</span><span className="t grow">{r ? formatReference(r) : it.key}</span></button>; })}</div>}
       {reminder && (
         <div className="sec" role="status" style={{ marginTop: 18 }}>
-          <p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p>{reminder.saved && <p className="sm mut" style={{ marginTop: 4 }}>Saved here on Home for when you are ready.</p>}
+          <p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p>{reminder.saved && <p className="sm mut" style={{ marginTop: 4 }}>Saved here on Home and in Wells for when you are ready.</p>}
           <div className="row" style={{ marginTop: 10, gap: 8 }}>
-            <button className="btn primary" onClick={() => { reminder.open(); if (reminder.category === 'journey') nav.go({ t: 'journeys' }); else if (reminder.category === 'memorize') void db.memo.toArray().then((m) => { const d = dueRecall(m)[0]; if (d) nav.go({ t: 'memorize', key: d.ref }); }); }}>{REMINDER_COPY[reminder.category].action}</button>
+            <button className="btn primary" onClick={() => { reminder.open(); if (reminder.category === 'daily' && one) nav.go({ t: 'passage', key: one.key, wellId: well.id }); else if (reminder.category === 'journey') nav.go({ t: 'journeys' }); else if (reminder.category === 'memorize') void db.memo.toArray().then((m) => { const d = dueRecall(m)[0]; if (d) nav.go({ t: 'memorize', key: d.ref }); }); }}>{REMINDER_COPY[reminder.category].action}</button>
             <button className="btn" onClick={reminder.dismiss}>Not now</button>
           </div>
         </div>

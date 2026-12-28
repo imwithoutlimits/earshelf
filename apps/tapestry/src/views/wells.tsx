@@ -22,6 +22,8 @@ import { sharedTransitionName, startReorder } from '@wells/ui';
 import { enqueueWell } from './home';
 import { AddPassageSheet } from './addPassage';
 import { usePinned } from '../pins';
+import { useDueReminder } from '../reminders';
+import { REMINDER_COPY } from '@wells/core';
 
 function MiniStars({ n, done }: { n: number; done: number }) {
   const k = Math.max(2, Math.min(n, 9)); const pts = Array.from({ length: k }, (_, i) => [4 + (i * 56) / (k - 1), 8 + ((i * 17 + 7) % 5) * 5]);
@@ -30,7 +32,7 @@ function MiniStars({ n, done }: { n: number; done: number }) {
 let pinnedEntrancePlayed = false;
 
 export function Wells() {
-  const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
+  const nav = useNav(); const pl = usePlayer(); const reminder = useDueReminder(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
   
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], [] as string[]);
@@ -69,6 +71,7 @@ export function Wells() {
   return (
     <div className="screen">
       <div className="row" style={{ justifyContent: 'flex-end', padding: '4px 2px 0' }}><h1 className="sr-only">Wells</h1><button className="icon-btn plain" aria-label="Create well" title="Create well" onClick={nav.newWell} style={{ width: 44, height: 44 }}><Icon n="plus" s={26} /></button></div>
+      {reminder && <div className="sec" role="status" style={{ marginTop: 12 }}><p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p><p className="sm mut" style={{ marginTop: 4 }}>Saved here in Wells and on Home until you open it.</p><div className="row" style={{ marginTop: 10, gap: 8 }}><button className="btn primary" onClick={() => nav.tab('home')}>Open on Home</button><button className="btn" onClick={reminder.dismiss}>Not now</button></div></div>}
       {duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
       {pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div><div className={animatePinned ? 'wells-stagger' : undefined}>{pinnedRows}</div></>}
       <NotesSection />
@@ -105,7 +108,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
   );
 }
 export function WellDetail({ id }: { id: string }) {
-  const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
+  const nav = useNav(); const pl = usePlayer(); const reminder = useDueReminder(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
   const skins = useWellSkins(); const [look, setLook] = useState(false); const [renaming, setRenaming] = useState<string | null>(null);
   const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
@@ -320,8 +323,10 @@ export function NewWellSheet({ onClose }: { onClose: () => void }) {
   const nav = useNav(); const [name, setName] = useState('');
   return (
     <Sheet label="New well" onClose={onClose}>
-      <h2>New well</h2><label className="field">Name<input className="text-input" placeholder="For example: Verses for courage" value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <button className="btn primary big" disabled={!name.trim()} onClick={async () => { const id = await createWell(name); onClose(); nav.go({ t: 'well', id }); }}>Create well</button>
+      <div style={{ minHeight: 'min(62dvh, 560px)', display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <h2>New well</h2><label className="field">Name<input className="text-input" autoFocus placeholder="For example: Verses for courage" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <button className="btn primary big" style={{ marginTop: 'auto', minHeight: 56 }} disabled={!name.trim()} onClick={async () => { const id = await createWell(name); onClose(); nav.go({ t: 'well', id }); }}>Create well</button>
+      </div>
     </Sheet>
   );
 }
