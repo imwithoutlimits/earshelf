@@ -4,8 +4,8 @@ import { BADGES, analytics, buildSummary, DEFAULT_TARGET_DAYS, dayIndex, localDa
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { JOURNEYS, journeyById, readJourneys } from '@wells/scripture';
 import { usePlan } from '../billing';
-import { api, currentSession } from '../api';
-import { flush, summary, today } from '../activity';
+import { api, currentSession, sessionUserId } from '../api';
+import { applyActivitySnapshot, flush, summary, today } from '../activity';
 import { syncPrefs } from '../sync';
 import { setSetting, db } from '../db';
 import { player, unlockAudio } from '../audio';
@@ -20,6 +20,7 @@ type LocalSummary = Awaited<ReturnType<typeof summary>>;
 type DayEvent = { day: string; kind: string; amount: number };
 type ActivitySnapshot = Omit<LocalSummary, 'weekEvents' | 'insight'> & {
   weekEvents: DayEvent[]; activityEvents: DayEvent[]; timeline: ProductActivityEvent[];
+  days?: Array<{ day: string; seconds: number }>; xpEvents?: Array<{ id: string; kind: string; ref: string | null; amount: number; day: string; created_at?: string }>; targetDays?: number;
   newBadges: string[]; insight: { text: string; source: string; label?: string }; badgeCatalog?: typeof BADGES;
 };
 type TimelineFilter = 'all' | 'scripture' | 'journeys' | 'memorisation' | 'listening' | 'milestones';
@@ -105,6 +106,8 @@ export function Activity() {
           await db.settings.delete('pendingTargetDays');
         }
         const snapshot = await api.apiGet<ActivitySnapshot>('/v1/tapestry/activity');
+        // Keep this device's copy (and Home) in step with the server record.
+        const userId = await sessionUserId(); if (userId) await applyActivitySnapshot(snapshot, userId).catch(() => {});
         if (live) { setRemote(snapshot); setRemoteError(''); setSyncedAt(Date.now()); }
       } catch (e) {
         if (live) setRemoteError(e instanceof Error ? e.message : 'Could not sync activity. Your on-device activity is still available.');
@@ -170,6 +173,7 @@ export function Activity() {
       await api.apiPost('/v1/tapestry/target', { days });
       await db.settings.delete('pendingTargetDays');
       const snapshot = await api.apiGet<ActivitySnapshot>('/v1/tapestry/activity');
+      const userId = await sessionUserId(); if (userId) await applyActivitySnapshot(snapshot, userId).catch(() => {});
       setRemote(snapshot); setSyncedAt(Date.now()); setRemoteError('');
     } catch { setRemoteError('Your weekly target is saved on this device. It will sync when you are online.'); }
   };

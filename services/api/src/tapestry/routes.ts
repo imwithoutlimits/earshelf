@@ -7,7 +7,7 @@ import { HttpError, consume, requireFeature } from '../entitlements.ts';
 import { getAiProvider } from '../ai/provider.ts';
 import { rest, storageDownload, storageUpload } from '../persistence.ts';
 import { draftWell, phraseInsight, recommend, reflect, WELLSGEM_PROMPT_VERSION, type Candidate } from './ai.ts';
-import { buildSummary, listenedDays } from './activity.ts';
+import { buildSummary, buildWellGemsTimeline, journeyActivityDays, listenedDays } from './activity.ts';
 import { buildGuide } from './studyGuide.ts';
 import { buildDraft } from './sermon.ts';
 import { MAX_NARRATED_VERSES, NARRATION_TRANSLATIONS, minutesFor, narratePart, narrateSegments, pickVoice, planNarration, suppliedNarrationVerses } from './narrate.ts';
@@ -315,7 +315,7 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
       const today = localDay(Date.now(), tz);
       const day = isDay(c.body.day) && c.body.day >= addDays(today, -2) && c.body.day <= addDays(today, 1) ? c.body.day : today; // late offline reports are accepted for two days
       const ref = typeof c.body.ref === 'string' ? c.body.ref.slice(0, 40) : null;
-      const rpc = (k: string, r: string | null, secs: number, amount: number) => rest<Array<{ awarded: number; day_seconds: number }>>('rpc/record_activity', { method: 'POST', body: { p_user: c.user.id, p_product: P, p_kind: k, p_ref: r, p_day: day, p_seconds: secs, p_amount: amount, p_cap: DAILY_XP_CAP } });
+      const rpc = (k: string, r: string | null, secs: number, amount: number) => rest<Array<{ awarded: number; day_seconds: number }>>('rpc/record_activity', { method: 'POST', body: { p_user: c.user.id, p_product: P, p_kind: k, p_ref: r ?? '', p_day: day, p_seconds: secs, p_amount: amount, p_cap: DAILY_XP_CAP } });
       let awarded = 0;
       if (kind === 'listen') {
         const secs = Math.round(Number(c.body.seconds));
@@ -332,23 +332,43 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
 
     'GET /v1/tapestry/activity': { auth: true, run: async (c) => {
       const tz = await tzOf(c.user.id); const today = localDay(Date.now(), tz); const from = addDays(today, -400);
-      const [days, xp, target, sess, earned] = await Promise.all([
-        rest<Array<{ day: string; seconds: number }>>(`activity_days?user_id=eq.${c.user.id}&product=eq.${P}&day=gte.${from}&select=day,seconds`),
-        rest<Array<{ amount: number; day: string }>>(`xp_events?user_id=eq.${c.user.id}&product=eq.${P}&select=amount,day`),
+      const [days, xp, target, sess, recentSess, earned, prefRows] = await Promise.all([
+        rest<Array<{ day: string; seconds: number }>>(`activity_days?user_id=eq.${c.user.id}&product=eq.${P}&day=gte.${from}&select=day,seconds&order=day`),
+        rest<Array<{ id: string; kind: string; ref: string | null; amount: number; day: string; created_at?: string }>>(`xp_events?user_id=eq.${c.user.id}&product=eq.${P}&select=id,kind,ref,amount,day,created_at&order=day`),
         rest<Array<{ target_days: number }>>(`weekly_targets?user_id=eq.${c.user.id}&product=eq.${P}&select=target_days`),
         rest<Array<{ started_at: string; seconds: number; well_name: string | null }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&started_at=gte.${addDays(today, -8)}&select=started_at,seconds,well_name`),
-        rest<Array<{ badge_id: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id`),
+        rest<Array<{ id: string; started_at: string; seconds: number }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&select=id,started_at,seconds&order=started_at.desc&limit=100`).catch(() => []),
+        rest<Array<{ badge_id: string; earned_at?: string; awarded_at?: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id,earned_at,awarded_at`)
+          .catch(() => rest<Array<{ badge_id: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id`)),
+        rest<Array<{ prefs: unknown }>>(`user_preferences?user_id=eq.${c.user.id}&product=eq.${P}&select=prefs`).catch(() => []),
       ]);
       const weekFrom = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
       const sessions: Session[] = sess.map((s) => ({ ts: Date.parse(s.started_at), seconds: s.seconds, wellName: s.well_name ?? undefined }));
-      const s = buildSummary({ today, tz, listenedDays: listenedDays(days), xpTotal: xp.reduce((n, x) => n + x.amount, 0), xpWeek: xp.filter((x) => x.day >= weekFrom).reduce((n, x) => n + x.amount, 0), target: target[0]?.target_days ?? DEFAULT_TARGET_DAYS, sessions });
+      // A day counts for the thread when the person listened a minute, earned XP, or
+      // did a journey step — the same rule the phone uses (activity.ts summary()).
+      // Counting listened days only made the server thread shorter than the phone's.
+      let journeys: unknown = null;
+      try { const raw = prefRows[0]?.prefs; const prefs = typeof raw === 'string' ? JSON.parse(raw) : raw; journeys = (prefs as { journeys?: unknown } | null)?.journeys ?? null; } catch { journeys = null; }
+      const activeDays = [...new Set([...listenedDays(days), ...xp.map((x) => x.day), ...journeyActivityDays(journeys, tz)])];
+      const targetDays = target[0]?.target_days ?? DEFAULT_TARGET_DAYS;
+      const s = buildSummary({ today, tz, listenedDays: listenedDays(days), activeDays, xpTotal: xp.reduce((n, x) => n + x.amount, 0), xpWeek: xp.filter((x) => x.day >= weekFrom).reduce((n, x) => n + x.amount, 0), target: targetDays, sessions });
       const have = new Set(earned.map((e) => e.badge_id)); const fresh = s.badges.earned.filter((b) => !have.has(b.id));
       if (fresh.length) await rest('badge_awards?on_conflict=user_id,product,badge_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: fresh.map((b) => ({ user_id: c.user.id, product: P, badge_id: b.id })) }).catch(() => {});
       const plan = await c.plan(); const ai = has(plan, 'recommendations') ? getAiProvider({ allowGemini: c.allowGemini, task: 'tapestry' }) : null;
       const cached = (await rest<Array<{ body: string; source: 'ai' | 'computed' }>>(`weekly_insights?user_id=eq.${c.user.id}&product=eq.${P}&week_start=eq.${s.weekStart}&select=body,source`).catch(() => []))[0];
       const phrased = cached && Date.now() - 0 >= 0 && cached.source === 'ai' ? { text: cached.body, source: cached.source, label: 'AI-written from your activity' } : await phraseInsight(ai, s.facts);
       if (!cached || (cached.source !== 'ai' && phrased.source === 'ai')) void rest('weekly_insights?on_conflict=user_id,product,week_start', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { user_id: c.user.id, product: P, week_start: s.weekStart, facts: s.facts, body: phrased.text, source: phrased.source, model: phrased.source === 'ai' ? ai?.model : null } }).catch(() => {});
-      return { ...s, newBadges: fresh.map((b) => b.id), insight: phrased, badgeCatalog: BADGES };
+      // weekEvents/activityEvents/timeline are what the Activity screen reads; without
+      // weekEvents its usableSnapshot() check rejected this whole snapshot and a fresh
+      // sign-in showed an empty thread/XP despite the server holding the record.
+      // days/xpEvents/targetDays let the phone copy the record into Dexie (Home, offline).
+      const activityEvents = xp.map((x) => ({ day: x.day, kind: x.kind, amount: x.amount }));
+      const timeline = buildWellGemsTimeline({
+        userId: c.user.id, timezone: tz, xpEvents: xp, listeningSessions: recentSess,
+        badgeAwards: earned.map((e) => ({ badge_id: e.badge_id, earned_at: e.earned_at ?? e.awarded_at ?? `${today}T12:00:00.000Z` })),
+        journeys,
+      });
+      return { ...s, newBadges: fresh.map((b) => b.id), insight: phrased, badgeCatalog: BADGES, weekEvents: activityEvents.filter((x) => x.day >= weekFrom), activityEvents, timeline, days, xpEvents: xp, targetDays };
     } },
 
     'POST /v1/tapestry/target': { auth: true, run: async (c) => {

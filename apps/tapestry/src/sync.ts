@@ -1,9 +1,10 @@
 import { mergePrefsForPush, prefsToApply, type LocalPref } from '@wells/offline';
-import { currentSession } from './api';
+import { sessionUserId } from './api';
 import { dataApiGet, dataApiPut } from './dataApi';
 import { db, settingsChanged } from './db';
 import { syncNotes } from './notesSync';
 import { syncLibrary } from './librarySync';
+import { pullActivity } from './activity';
 
 /**
  * Settings that follow a person between their devices: the journeys they are on, the wells they pinned, their note folders, well colours and playlist choices. WellGems keeps everything
@@ -24,8 +25,9 @@ export async function syncPrefs(): Promise<void> {
   if (running || !navigator.onLine) return;
   running = true;
   try {
-    const { session } = await currentSession();
-    if (!session?.user?.id) return;
+    // Better Auth returns { session, user } side by side; session.user does not exist,
+    // so reading the id from there silently disabled every sync below.
+    if (!(await sessionUserId())) return;
     const { prefs: cloudPrefsRaw } = await dataApiGet<{ prefs: Record<string, unknown> | null }>('/v1/preferences');
     const cloudPrefs = cloudPrefsRaw ?? null;
     // Take what is newer from the cloud (checked against the device right now, so a change made while loading is never undone).
@@ -39,6 +41,8 @@ export async function syncPrefs(): Promise<void> {
     await syncNotes().catch(() => {});
     // Wells, passages, bookmarks, highlights, memorisation and progress follow the same way.
     await syncLibrary().catch(() => {});
+    // Thread/XP/listening totals come back too, so a fresh install does not start at zero.
+    await pullActivity().catch(() => {});
   } catch { /* offline or not signed in: tried again later */ }
   finally { running = false; }
 }
