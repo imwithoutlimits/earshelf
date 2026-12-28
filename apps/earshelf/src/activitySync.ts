@@ -22,15 +22,29 @@ async function signedIn(): Promise<boolean> {
 
 /** Sends time the server has not seen. A failed send changes nothing, so it is simply tried again next time. */
 export async function pushListening(): Promise<void> {
+  const failures: string[] = [];
+  // The server only accepts reports for roughly the last 30 days; older unsent time
+  // can never be accepted, so mark it handled instead of retrying it forever and
+  // blocking every newer day (and the pull that restores Activity) behind it.
+  const cutoff = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
   for (const row of await db.listening.toArray()) {
-    let sent = row.pushed ?? 0;
-    while (row.seconds - sent >= 1) {
-      const chunk = Math.min(14400, Math.floor(row.seconds - sent)); // the server accepts up to 4 hours per report
-      await apiPost('/v1/earshelf/activity', { day: row.day, seconds: chunk, tz: tz() });
-      sent += chunk;
-      await db.listening.update(row.day, { pushed: sent });
+    if (row.day < cutoff) {
+      if ((row.pushed ?? 0) < row.seconds) await db.listening.update(row.day, { pushed: row.seconds });
+      continue;
+    }
+    try {
+      let sent = row.pushed ?? 0;
+      while (row.seconds - sent >= 1) {
+        const chunk = Math.min(14400, Math.floor(row.seconds - sent)); // the server accepts up to 4 hours per report
+        await apiPost('/v1/earshelf/activity', { day: row.day, seconds: chunk, tz: tz() });
+        sent += chunk;
+        await db.listening.update(row.day, { pushed: sent });
+      }
+    } catch (error) {
+      failures.push(`${row.day}: ${error instanceof Error ? error.message : 'send failed'}`);
     }
   }
+  if (failures.length) throw new Error(`Listening time not sent (${failures.length}): ${failures[0]}`);
 }
 
 /** Copies the server's per-day totals (all devices) for roughly the last 13 months. */
@@ -90,9 +104,11 @@ export function syncListening(): Promise<void> {
   running = (async () => {
     try {
       if (!(await signedIn())) return;
-      await pushListening();
-      await flushLearningDays();
+      // Pull (restore) even if sending fails, so Activity still follows the person.
+      let pushError: unknown = null;
+      try { await pushListening(); await flushLearningDays(); } catch (error) { pushError = error; }
       await pullListening();
+      if (pushError) throw pushError;
     } catch (e) {
       reportError(e instanceof Error ? e : new Error(String((e as { message?: string })?.message ?? e)), 'activity-sync');
     } finally { running = null; }
