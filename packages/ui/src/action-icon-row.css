@@ -9,12 +9,15 @@
   --air-accent: var(--acc, var(--color-accent, currentColor));
   --air-on-accent: var(--fg, var(--color-on-accent, #fff));
   --air-bg: var(--bg, var(--color-background, #fff));
-  display: flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box; justify-content: center; align-items: flex-start;
+  display: flex; flex-wrap: nowrap; max-width: 100%; box-sizing: border-box; justify-content: flex-start; align-items: flex-start;
   gap: clamp(2px, 2vw, 14px); margin-top: 16px;
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; padding: 2px 4px 6px; scroll-padding-inline: 4px;
 }
+.action-icon-row::-webkit-scrollbar { display: none; }
 .action-icon-row.is-start { justify-content: flex-start; margin-top: 10px; }
 .action-icon {
-  position: relative; flex: 0 1 64px; min-width: 44px; min-height: 64px;
+  position: relative; flex: 0 0 64px; min-width: 44px; min-height: 64px;
   padding: 4px 2px 2px; border: 0; border-radius: 16px; background: none;
   color: var(--air-ink); display: flex; flex-direction: column; align-items: center; gap: 5px;
   font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
