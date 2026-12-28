@@ -35,6 +35,7 @@ export function Wells() {
   const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], [] as string[]);
+  const listedStarters = useLiveQuery(() => getSetting<string[]>('playlistStarters', []), [], [] as string[]);
   const skins = useWellSkins();
   const [armed, setArmed] = useState<string | null>(null); const press = useRef<number | undefined>(undefined); const held = useRef(false);
   const endPress = () => window.clearTimeout(press.current);
@@ -55,12 +56,17 @@ export function Wells() {
     </div>
   );
   const info = (id: string) => { if (hidden.includes(id)) return null; const m = mine.find((w) => w.id === id); if (m) { const its = items.filter((i) => i.wellId === id); return { name: m.name, n: its.length, mins: estimateItemsMinutes(its) }; } const st = STARTER_WELLS.find((w) => w.id === id); return st ? { name: st.name, n: st.items.length, mins: estimateMinutes(st) } : null; };
-  const pinnedRows = pinned.map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
+  // Once a starter well is claimed — pinned, saved as my well (a copy with this
+  // sourceId), or added to my playlists — it leaves Starter wells so it is never
+  // shown twice. Deleting the copy / removing it from playlists brings it back.
+  const copiedStarters = new Set(mine.map((w) => w.sourceId).filter((x): x is string => !!x));
+  const claimedStarters = new Set([...listedStarters, ...copiedStarters]);
+  const pinnedRows = pinned.filter((id) => !copiedStarters.has(id) || !STARTER_WELLS.some((w) => w.id === id)).map((id) => { const i = info(id); return i ? row(id, i.name, i.n, i.mins, prog.find((p) => p.wellId === id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === id) : null; }).filter(Boolean);
   const animatePinned = pinnedRows.length > 0 && !pinnedEntrancePlayed;
   useEffect(() => { if (pinnedRows.length > 0) pinnedEntrancePlayed = true; }, [pinnedRows.length]);
   // A pinned well is shown once, in Pinned at the top, and leaves the lists below. While choosing wells to act on, every well stays in the list so it can be ticked.
   const yours = sel ? mine : mine.filter((w) => !isPinned(w.id));
-  const starters = STARTER_WELLS.filter((w) => !isPinned(w.id) && !hidden.includes(w.id));
+  const starters = STARTER_WELLS.filter((w) => !isPinned(w.id) && !hidden.includes(w.id) && !claimedStarters.has(w.id));
   return (
     <div className="screen">
       {sel ? (
