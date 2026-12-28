@@ -16,6 +16,7 @@ import { db, type HighlightRow } from '../db';
 import { loadPassage, loadChapter, enabledTranslations, infoOf, type Passage } from '../data';
 import { useTranslation } from '../tr';
 import { award } from '../activity';
+import { forgetBookmarks, forgetHighlights } from '../librarySync';
 import { player } from '../audio';
 import { Icon, PlayGlyph, UpgradeNote } from '../ui';
 import { usePlan } from '../billing';
@@ -109,7 +110,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
           {lastSelected && <div className="wellsgem-selection-tools">
             <ActionIconRow label={selectedKeys.length > 1 ? `${selectedKeys.length} selected verse actions` : `Verse ${v.n} actions`} actions={[
               { key: 'bookmark', label: selectedMarked === selectedKeys.length ? 'Remove bookmarks' : 'Bookmark selected', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={selectedMarked === selectedKeys.length} />, pressed: selectedMarked === selectedKeys.length, active: selectedMarked === selectedKeys.length, onClick: async () => {
-                if (selectedMarked === selectedKeys.length) await db.bookmarks.where('ref').anyOf(selectedKeys).delete();
+                if (selectedMarked === selectedKeys.length) { await forgetBookmarks(selectedKeys); await db.bookmarks.where('ref').anyOf(selectedKeys).delete(); }
                 else { const existing = new Set((await db.bookmarks.where('ref').anyOf(selectedKeys).toArray()).map((item) => item.ref)); for (const key of selectedKeys) if (!existing.has(key)) { await db.bookmarks.add({ id: uid(), ref: key, createdAt: Date.now() }); await award('save_passage', key); } }
               } },
               { key: 'highlight', label: 'Highlight selected verses', caption: 'Highlight', icon: <Icon n="highlighter" s={22} />, pressed: highlightPicker, active: highlightPicker, onClick: () => setHighlightPicker((open) => !open) },
@@ -118,7 +119,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
               { key: 'context', label: 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, onClick: async () => setCtx(await loadChapter(selectionKey)) },
               { key: 'compare', label: 'Compare selected verses', caption: 'Compare', icon: <Icon n="compare" s={22} />, onClick: async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(selectionKey, id) })))); } },
               { key: 'related', label: 'Related passages', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => { setStudyKey(selectionKey); setRelated(true); } },
-              { key: 'delete', label: 'Remove passage from this well', caption: 'Delete', icon: <Trash2 size={22} />, onClick: async () => { const item = wellItem?.id ? wellItem : (wellId ? await db.items.where('wellId').equals(wellId).filter((i) => i.key === k).first() : undefined); if (!item?.id) { nav.toast(wellId ? 'This is a starter well — save it as your well first, then you can delete passages.' : 'Open this passage from one of your wells to delete it from that well.'); return; } if (await askConfirm('Remove this passage from this well?')) { await removeItem(item.id); nav.back(); } } },
+              ...(wellItem?.id ? [{ key: 'delete', label: 'Remove passage from this well', caption: 'Delete', icon: <Trash2 size={22} />, onClick: async () => { if (await askConfirm('Remove this passage from this well?')) { await removeItem(wellItem.id!); nav.back(); } } }] : []),
         { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => { setStudyKey(selectionKey); setOrig(true); } },
             ] as ActionIcon[]} />
             {highlightPicker && <div className="wellsgem-highlight-palette" role="group" aria-label="Highlight colour">
@@ -134,7 +135,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
               ].map((choice) => {
                 const applied = selectedKeys.length > 0 && selectedKeys.every((key) => chapterHighlights.some((item) => item.ref === key && item.color === choice.color));
                 return <button key={choice.label} type="button" className="wellsgem-highlight-swatch" aria-label={applied ? `Remove ${choice.label.toLowerCase()} highlight from selected verses` : `Highlight ${selectedKeys.length} selected verse(s) ${choice.label.toLowerCase()}`} title={applied ? `Remove ${choice.label} highlight` : choice.label} style={{ backgroundColor: choice.color }} onClick={async () => {
-                  if (applied) await db.highlights.where('ref').anyOf(selectedKeys).delete();
+                  if (applied) { await forgetHighlights(selectedKeys); await db.highlights.where('ref').anyOf(selectedKeys).delete(); }
                   else await db.transaction('rw', db.highlights, async () => {
                     for (const key of selectedKeys) {
                       const existing = await db.highlights.where('ref').equals(key).first();
@@ -151,13 +152,13 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
       })}</div>}
       {p && <div><button className="btn primary big" onClick={() => { player.setMode({ silence: false }); player.play([{ key: k, title: p.title, text: p.text }]); nav.go({ t: 'player' }); }}><PlayGlyph />Listen</button></div>}
       <ActionIconRow label="Passage actions" actions={[
-        { key: 'bookmark', label: marked ? 'Remove bookmark' : 'Bookmark', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={!!marked} />, pressed: !!marked, active: !!marked, onClick: async () => { if (marked) await db.bookmarks.where('ref').equals(k).delete(); else { await db.bookmarks.add({ id: uid(), ref: k, createdAt: Date.now() }); await award('save_passage', k); } } },
+        { key: 'bookmark', label: marked ? 'Remove bookmark' : 'Bookmark', caption: 'Bookmark', icon: <Icon n="mark" s={22} fill={!!marked} />, pressed: !!marked, active: !!marked, onClick: async () => { if (marked) { await forgetBookmarks([k]); await db.bookmarks.where('ref').equals(k).delete(); } else { await db.bookmarks.add({ id: uid(), ref: k, createdAt: Date.now() }); await award('save_passage', k); } } },
         { key: 'add', label: 'Add to well', caption: 'Add', icon: <Icon n="plus" s={22} />, onClick: () => nav.save([k]) },
         ...(p ? [{ key: 'memorize', label: 'Memorize', caption: 'Memorize', icon: <Icon n="brain" s={22} />, onClick: () => nav.go({ t: 'memorize', key: k }) }] : []),
         { key: 'context', label: ctx ? 'Hide context' : 'Context', caption: 'Context', icon: <Icon n="layers" s={22} />, pressed: !!ctx, active: !!ctx, onClick: async () => setCtx(ctx ? null : await loadChapter(k)) },
         { key: 'compare', label: 'Compare translations', caption: 'Compare', icon: <Icon n="compare" s={22} />, onClick: async () => { if (!hasFeature(plan, 'translation_compare')) { setCmpLocked(true); return; } const ids = await enabledTranslations(); setCmp(await Promise.all(ids.map(async (id) => ({ info: infoOf(id), p: await loadPassage(k, id) })))); } },
         { key: 'related', label: 'Related passages', caption: 'Related', icon: <Icon n="link" s={22} />, onClick: () => setRelated(true) },
-        { key: 'delete', label: 'Remove passage from this well', caption: 'Delete', icon: <Trash2 size={22} />, onClick: async () => { const item = wellItem?.id ? wellItem : (wellId ? await db.items.where('wellId').equals(wellId).filter((i) => i.key === k).first() : undefined); if (!item?.id) { nav.toast(wellId ? 'This is a starter well — save it as your well first, then you can delete passages.' : 'Open this passage from one of your wells to delete it from that well.'); return; } if (await askConfirm('Remove this passage from this well?')) { await removeItem(item.id); nav.back(); } } },
+        ...(wellItem?.id ? [{ key: 'delete', label: 'Remove passage from this well', caption: 'Delete', icon: <Trash2 size={22} />, onClick: async () => { if (await askConfirm('Remove this passage from this well?')) { await removeItem(wellItem.id!); nav.back(); } } }] : []),
         { key: 'original', label: 'Original languages', caption: 'Original', icon: <Icon n="languages" s={22} />, onClick: () => setOrig(true) },
       ] as ActionIcon[]} />
       <VoiceLine />
