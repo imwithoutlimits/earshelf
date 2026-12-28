@@ -1,7 +1,7 @@
 import { SignIn as SharedSignIn, useSession as useSharedSession, AuthProvider } from "@wells/auth";
 import { authClient } from "./api";
 
-export { AuthContext, useUser, AuthProvider } from "@wells/auth";
+export { AuthContext, useUser, AuthProvider, FinishoraOnboarding } from "@wells/auth";
 export const useSession = () => useSharedSession(authClient);
 
 export function SignIn({ onSkip }: { onSkip?: () => void }) {

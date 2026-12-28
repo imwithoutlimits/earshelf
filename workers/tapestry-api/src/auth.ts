@@ -5,7 +5,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
-import { bearer, magicLink } from "better-auth/plugins";
+import { bearer, emailOTP, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
 import { schema } from "./schema";
 import { accountEmails } from "./emails";
@@ -92,6 +92,40 @@ export function createAuth(env: AuthEnv) {
             const text = await res.text();
             console.error("[auth] Resend error", res.status, text);
             throw new Error("Failed to send magic link email");
+          }
+        },
+      }),
+      // Email one-time code sign-in (the OTP page in @wells/auth).
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 300,
+        sendVerificationOTP: async ({ email, otp }) => {
+          if (!env.RESEND_API_KEY) {
+            console.warn("[auth] RESEND_API_KEY not set — sign-in code not sent for:", email);
+            return;
+          }
+          const from = env.EMAIL_FROM ?? "WellGems <noreply@lehemnetwork.org>";
+          const res = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${env.RESEND_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from,
+              to: email,
+              subject: `Your WellGems sign-in code: ${otp}`,
+              html: `
+                <p>Your WellGems sign-in code is:</p>
+                <p style="font-size:32px;font-weight:700;letter-spacing:6px">${otp}</p>
+                <p>It expires in 5 minutes. If you did not request this, you can ignore this email.</p>
+              `,
+            }),
+          });
+          if (!res.ok) {
+            const text = await res.text();
+            console.error("[auth] Resend error", res.status, text);
+            throw new Error("Failed to send sign-in code email");
           }
         },
       }),
