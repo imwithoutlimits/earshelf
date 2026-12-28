@@ -1,4 +1,4 @@
-import { currentSession } from './api';
+import { sessionUserId } from './api';
 import { dataApiGet, dataApiPut } from './dataApi';
 import { db, getSetting, setSetting } from './db';
 
@@ -15,8 +15,7 @@ export async function removeNotes(ids: string[]) {
 
 /** Two-way merge, note by note: the newest edit wins and deletions stick. The server encrypts what it stores. */
 export async function syncNotes(): Promise<void> {
-  const { session } = await currentSession();
-  const user = session?.user?.id;
+  const user = await sessionUserId();
   if (!user) return;
   // Never copy one person's notes into another account that signs in on the same device.
   const owner = await getSetting<string>('notesOwner', '');

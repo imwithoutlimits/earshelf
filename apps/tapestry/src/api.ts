@@ -14,7 +14,8 @@ export const authClient = createAppAuthClient(
 );
 
 
-async function sessionUserId(): Promise<string | null> {
+/** Signed-in user id, whichever shape this Better Auth version returns ({user} beside {session}, or nested). */
+export async function sessionUserId(): Promise<string | null> {
   try {
     const result: any = await authClient.getSession();
     const data = result?.data ?? result;

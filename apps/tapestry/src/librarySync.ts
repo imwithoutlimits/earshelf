@@ -1,4 +1,4 @@
-import { currentSession } from './api';
+import { sessionUserId } from './api';
 import { dataApiGet, dataApiPut } from './dataApi';
 import { db, getSetting, setSetting } from './db';
 import { emptyLibrary, mergeLibrary, type LibraryBox } from './libraryMerge';
@@ -36,8 +36,7 @@ async function localBox(): Promise<LibraryBox> {
 }
 
 export async function syncLibrary(): Promise<void> {
-  const { session } = await currentSession();
-  const user = session?.user?.id;
+  const user = await sessionUserId();
   if (!user) return;
   // Never copy one person's library into another account that signs in on the same device.
   const owner = await getSetting<string>('libraryOwner', '');
