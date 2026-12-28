@@ -3,7 +3,7 @@
  * baseURL must point at the product Worker (earshelf-api or tapestry-api).
  */
 import { createAuthClient } from "better-auth/react";
-import { magicLinkClient } from "better-auth/client/plugins";
+import { emailOTPClient, magicLinkClient } from "better-auth/client/plugins";
 
 /** Create the auth client for one product. Call once at app startup. */
 export function createAppAuthClient(baseURL: string) {
@@ -31,7 +31,7 @@ export function createAppAuthClient(baseURL: string) {
       refetchInterval: 0,
       refetchOnWindowFocus: true,
     },
-    plugins: [magicLinkClient()],
+    plugins: [magicLinkClient(), emailOTPClient()],
   });
 }
 

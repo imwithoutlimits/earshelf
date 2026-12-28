@@ -58,7 +58,7 @@ function BrandMark({ brand }: { brand: string }) {
   return <div className="auth-mark"><img className="auth-brand-icon" src={isWellGems ? "/icons/wellsgem-icon-512.png" : "/icons/icon-512.png"} alt={isWellGems ? "WellGems" : "Finishora"} width="88" height="88" /></div>;
 }
 
-type Mode = "in" | "up" | "link";
+type Mode = "in" | "up" | "link" | "verify" | "forgot" | "reset";
 
 export function SignIn({
   auth,
@@ -77,18 +77,25 @@ export function SignIn({
   const isWellGems = /wellsgem/i.test(brand);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
 
   const title =
-    mode === "in" ? "Welcome back" : mode === "up" ? "Create your account" : "Email me a link";
+    mode === "in" ? "Welcome back"
+    : mode === "up" ? "Create your account"
+    : mode === "verify" ? "Check your email"
+    : mode === "forgot" ? "Reset your password"
+    : mode === "reset" ? "Choose a new password"
+    : "Email me a link";
   const subtitle =
-    mode === "in"
-      ? "Sign in to continue"
-      : mode === "up"
-        ? "Takes less than a minute"
-        : "No password needed";
+    mode === "in" ? "Sign in to continue"
+    : mode === "up" ? "Takes less than a minute"
+    : mode === "verify" ? "Enter the 6-digit code we just emailed you"
+    : mode === "forgot" ? "We will email you a 6-digit code"
+    : mode === "reset" ? "Enter the code and your new password"
+    : "No password needed";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,16 +106,50 @@ export function SignIn({
     setBusy(true);
     setMsg(null);
     try {
-      if (mode === "link") {
+      if (mode === "verify") {
+        const { error } = await auth.emailOtp.verifyEmail({ email, otp: otp.trim() });
+        if (error) throw new Error(error.message ?? "That code did not work. Check it and try again.");
+        setOtp("");
+        if (password) {
+          const signedIn = await auth.signIn.email({ email, password });
+          if (signedIn.error) { setMode("in"); setMsg({ kind: "ok", text: "Email confirmed. Sign in to continue." }); }
+          // On success the session is picked up by useSession.
+        } else {
+          setMode("in");
+          setMsg({ kind: "ok", text: "Email confirmed. Sign in to continue." });
+        }
+      } else if (mode === "forgot") {
+        // Always the same message, whether or not the account exists.
+        await auth.emailOtp.requestPasswordReset({ email });
+        setOtp(""); setPassword("");
+        setMode("reset");
+        setMsg({ kind: "ok", text: "If that email has an account, a code is on its way." });
+      } else if (mode === "reset") {
+        const { error } = await auth.emailOtp.resetPassword({ email, otp: otp.trim(), password });
+        if (error) throw new Error(error.message ?? "That code did not work. Check it and try again.");
+        setOtp(""); setPassword("");
+        setMode("in");
+        setMsg({ kind: "ok", text: "Password changed. Sign in with your new password." });
+      } else if (mode === "link") {
         const { error } = await auth.signIn.magicLink({ email, callbackURL: window.location.origin });
         if (error) throw new Error(error.message ?? "Could not send link");
         setMsg({ kind: "ok", text: "Check your email for the sign-in link." });
       } else if (mode === "up") {
         const { error } = await auth.signUp.email({ email, password, name: email.split("@")[0] ?? "User", callbackURL: window.location.origin });
         if (error) throw new Error(error.message ?? "Could not create account");
-        setMsg({ kind: "ok", text: "Check your email to confirm your address, then sign in." });
+        setOtp("");
+        setMode("verify");
+        setMsg({ kind: "ok", text: "We emailed you a 6-digit code. It expires in 10 minutes." });
       } else {
         const { error } = await auth.signIn.email({ email, password });
+        if (error && /confirm your email/i.test(error.message ?? "")) {
+          // Account exists but the inbox was never proved: send a fresh code.
+          await auth.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
+          setOtp("");
+          setMode("verify");
+          setMsg({ kind: "ok", text: "Confirm your email first — we just sent you a new code." });
+          return;
+        }
         if (error) throw new Error(error.message ?? "Could not sign in");
         // Session will be picked up by useSession
       }
@@ -135,6 +176,18 @@ export function SignIn({
     }
   }
 
+  async function resendCode() {
+    if (!auth || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      if (mode === "reset") await auth.emailOtp.requestPasswordReset({ email });
+      else await auth.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
+      setMsg({ kind: "ok", text: "A new code is on its way. The old one no longer works." });
+    } catch {
+      setMsg({ kind: "error", text: "Could not send a new code yet. Wait a minute and try again." });
+    } finally { setBusy(false); }
+  }
+
   return (
     <div className={`auth-screen ${isWellGems ? 'auth-screen--wellsgem' : 'auth-screen--earshelf'}`} role={isWellGems ? undefined : 'main'}>
       <div className="auth-layout">
@@ -151,12 +204,12 @@ export function SignIn({
         </section>
         <form className="auth-card auth-card-v2 stack" onSubmit={(e) => void submit(e)}>
           <div className="auth-hero">
-            <p className="auth-form-kicker">{mode === 'up' ? 'GET STARTED' : mode === 'link' ? 'PASSWORDLESS ACCESS' : 'YOUR SPACE IS READY'}</p>
+            <p className="auth-form-kicker">{mode === 'up' ? 'GET STARTED' : mode === 'link' ? 'PASSWORDLESS ACCESS' : mode === 'verify' || mode === 'forgot' || mode === 'reset' ? 'ONE-TIME CODE' : 'YOUR SPACE IS READY'}</p>
             <h1 className="auth-title">{title}</h1>
             <p className="auth-sub">{subtitle}</p>
           </div>
 
-        {google && auth && (
+        {google && auth && (mode === "in" || mode === "up" || mode === "link") && (
           <>
             <button type="button" className="btn auth-google" disabled={busy} onClick={() => void onGoogle()}>
               <GoogleG /> Continue with Google
@@ -182,13 +235,14 @@ export function SignIn({
             required
             placeholder="Email"
             value={email}
+            disabled={mode === "verify" || mode === "reset"}
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
 
-        {mode !== "link" && (
+        {(mode === "in" || mode === "up" || mode === "reset") && (
           <label className="field auth-field">
-            <span className="sr-only">Password</span>
+            <span className="sr-only">{mode === "reset" ? "New password" : "Password"}</span>
             <span className="auth-field-icon" aria-hidden>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="3" y="11" width="18" height="11" rx="2" />
@@ -198,10 +252,10 @@ export function SignIn({
             <input
               className="text-input auth-input"
               type={showPassword ? "text" : "password"}
-              autoComplete={mode === "up" ? "new-password" : "current-password"}
+              autoComplete={mode === "in" ? "current-password" : "new-password"}
               required
               minLength={8}
-              placeholder="Password"
+              placeholder={mode === "reset" ? "New password" : "Password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -213,7 +267,26 @@ export function SignIn({
             >
               {showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 4.8 9 7s-1.2 3.7-3.1 5.1M6.2 6.2C3.5 7.7 3 10.1 3 12c0 2.2 3.8 7 9 7 1.1 0 2.1-.2 3-.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12s3.2-6.5 9.2-6.5 9.2 6.5 9.2 6.5-3.2 6.5-9.2 6.5S2.8 12 2.8 12z" fill="none" stroke="currentColor" strokeWidth="1.8"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8"/></svg>}
             </button>
-            {mode === "up" && <span className="hint">At least 8 characters.</span>}
+            {(mode === "up" || mode === "reset") && <span className="hint">At least 8 characters.</span>}
+          </label>
+        )}
+
+        {(mode === "verify" || mode === "reset") && (
+          <label className="field auth-field">
+            <span className="sr-only">6-digit code</span>
+            <input
+              className="text-input auth-input"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              minLength={6}
+              maxLength={6}
+              pattern="[0-9]{6}"
+              placeholder="6-digit code"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+            />
           </label>
         )}
 
@@ -224,16 +297,21 @@ export function SignIn({
         )}
 
         <button className="btn primary auth-submit" type="submit" disabled={busy}>
-          {busy ? "One moment…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Email me a link"}
+          {busy ? "One moment…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : mode === "verify" ? "Confirm email" : mode === "forgot" ? "Email me a code" : mode === "reset" ? "Change password" : "Email me a link"}
         </button>
 
+        {(mode === "in" || mode === "up" || mode === "link") && (
         <div className="auth-mode-switch" aria-label="Account access">
           <button type="button" className={mode === "in" ? "is-active" : ""} aria-pressed={mode === "in"} onClick={() => setMode("in")}>Sign in</button>
           <button type="button" className={mode === "up" ? "is-active" : ""} aria-pressed={mode === "up"} onClick={() => setMode("up")}>Create account</button>
         </div>
+        )}
         <div className="auth-secondary">
-          {mode !== "link" && <button type="button" className="link-btn" onClick={() => setMode("link")}>Email me a sign-in link</button>}
+          {mode === "in" && <button type="button" className="link-btn" onClick={() => { setMsg(null); setMode("forgot"); }}>Forgot password?</button>}
+          {(mode === "in" || mode === "up") && <button type="button" className="link-btn" onClick={() => setMode("link")}>Email me a sign-in link</button>}
           {mode === "link" && <button type="button" className="link-btn" onClick={() => setMode("in")}>Back to password sign-in</button>}
+          {(mode === "verify" || mode === "reset") && <button type="button" className="link-btn" disabled={busy} onClick={() => void resendCode()}>Resend code</button>}
+          {(mode === "verify" || mode === "forgot" || mode === "reset") && <button type="button" className="link-btn" onClick={() => { setMsg(null); setOtp(""); setMode("in"); }}>Back to sign in</button>}
           {onSkip && <button type="button" className="link-btn auth-device-link" onClick={onSkip}>Continue without an account</button>}
         </div>
         </form>
