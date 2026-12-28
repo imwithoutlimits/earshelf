@@ -142,7 +142,8 @@ export function Home() {
   const listened = Math.min(idx, well.items.length); const upNext = well.items.slice(idx + 1, idx + 3);
   const ref = parseRefKey(well.items[idx]?.key ?? '');
   const listen = async () => {
-    if (pl.playing && pl.queue[0]?.wellId === well.id) { player.toggle(); return; }
+    // Paused part-way counts too: carry on from there instead of starting again.
+    if (pl.queue[0]?.wellId === well.id && (pl.playing || (pl.progress > 0 && pl.progress < 1))) { player.toggle(); return; }
     // Unlock audio synchronously in the tap. Start the passage already on
     // screen immediately; loading the rest of the well must not consume the
     // browser's user-activation window and leave Play appearing unresponsive.
