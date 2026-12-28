@@ -339,7 +339,7 @@ export function wellsgemRoutes({ limit, bad, isAdmin }: Deps): Record<string, Ro
         rest<Array<{ started_at: string; seconds: number; well_name: string | null }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&started_at=gte.${addDays(today, -8)}&select=started_at,seconds,well_name`),
         rest<Array<{ id: string; started_at: string; seconds: number }>>(`listening_sessions?user_id=eq.${c.user.id}&product=eq.${P}&select=id,started_at,seconds&order=started_at.desc&limit=100`).catch(() => []),
         rest<Array<{ badge_id: string; earned_at?: string; awarded_at?: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id,earned_at,awarded_at`)
-          .catch(() => rest<Array<{ badge_id: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id`)),
+          .catch(() => rest<Array<{ badge_id: string; earned_at?: string; awarded_at?: string }>>(`badge_awards?user_id=eq.${c.user.id}&product=eq.${P}&select=badge_id`)),
         rest<Array<{ prefs: unknown }>>(`user_preferences?user_id=eq.${c.user.id}&product=eq.${P}&select=prefs`).catch(() => []),
       ]);
       const weekFrom = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
