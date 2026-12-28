@@ -91,8 +91,9 @@ export async function handleProductRoutes(
             await db.prepare("DELETE FROM playback_progress WHERE user_id = ? AND product = 'earshelf' AND item_id = ?").bind(uid, id).run();
           } else {
             const productScoped = !["documents", "well_items", "document_pronunciations"].includes(table);
-            await db.prepare(`UPDATE ${table} SET deleted_at = datetime('now'), updated_at = ?, sync_data = ? WHERE id = ? AND user_id = ?${productScoped ? " AND product = 'earshelf'" : ""}`)
-              .bind(timestamp, packed, id, uid).run();
+            // A stale delete must not destroy a newer edit made on another device.
+            await db.prepare(`UPDATE ${table} SET deleted_at = datetime('now'), updated_at = ?, sync_data = ? WHERE id = ? AND user_id = ?${productScoped ? " AND product = 'earshelf'" : ""} AND (updated_at IS NULL OR datetime(updated_at) <= datetime(?))`)
+              .bind(timestamp, packed, id, uid, timestamp).run();
           }
           continue;
         }
@@ -124,21 +125,21 @@ export async function handleProductRoutes(
             const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
             if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
           }
-          await db.prepare(`INSERT INTO bookmarks (id,user_id,product,item_type,item_id,label,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,label=excluded.label,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE bookmarks.user_id=excluded.user_id AND bookmarks.product='earshelf'`)
+          await db.prepare(`INSERT INTO bookmarks (id,user_id,product,item_type,item_id,label,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,label=excluded.label,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE bookmarks.user_id=excluded.user_id AND bookmarks.product='earshelf' AND (bookmarks.updated_at IS NULL OR datetime(bookmarks.updated_at) <= datetime(excluded.updated_at)) AND (bookmarks.deleted_at IS NULL OR datetime(bookmarks.deleted_at) <= datetime(excluded.updated_at))`)
             .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.label ?? null,data.created_at ?? timestamp,timestamp,packed).run();
         } else if (table === "highlights") {
           if ((data.item_type ?? "document") === "document") {
             const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
             if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
           }
-          await db.prepare(`INSERT INTO highlights (id,user_id,product,item_type,item_id,color,note,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,color=excluded.color,note=excluded.note,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE highlights.user_id=excluded.user_id AND highlights.product='earshelf'`)
+          await db.prepare(`INSERT INTO highlights (id,user_id,product,item_type,item_id,color,note,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,color=excluded.color,note=excluded.note,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE highlights.user_id=excluded.user_id AND highlights.product='earshelf' AND (highlights.updated_at IS NULL OR datetime(highlights.updated_at) <= datetime(excluded.updated_at)) AND (highlights.deleted_at IS NULL OR datetime(highlights.deleted_at) <= datetime(excluded.updated_at))`)
             .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.color ?? null,data.text ?? null,data.created_at ?? timestamp,timestamp,packed).run();
         } else if (table === "notes") {
           if ((data.item_type ?? "document") === "document") {
             const document = await db.prepare("SELECT id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").bind(data.item_id ?? "", uid).first();
             if (!document) return json({ error: "conflict", message: "The target document does not belong to this account." }, 409, cors);
           }
-          await db.prepare(`INSERT INTO notes (id,user_id,product,item_type,item_id,body,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,body=excluded.body,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE notes.user_id=excluded.user_id AND notes.product='earshelf'`)
+          await db.prepare(`INSERT INTO notes (id,user_id,product,item_type,item_id,body,created_at,updated_at,sync_data) VALUES (?,?,'earshelf',?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET item_type=excluded.item_type,item_id=excluded.item_id,body=excluded.body,updated_at=excluded.updated_at,sync_data=excluded.sync_data,deleted_at=NULL WHERE notes.user_id=excluded.user_id AND notes.product='earshelf' AND (notes.updated_at IS NULL OR datetime(notes.updated_at) <= datetime(excluded.updated_at)) AND (notes.deleted_at IS NULL OR datetime(notes.deleted_at) <= datetime(excluded.updated_at))`)
             .bind(id,uid,data.item_type ?? "document",data.item_id ?? "",data.body ?? "",data.created_at ?? timestamp,timestamp,packed).run();
         } else if (table === "review_cards") {
           const documentId = data.item_id ?? data.document_id;

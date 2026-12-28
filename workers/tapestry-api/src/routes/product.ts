@@ -234,13 +234,27 @@ export async function handleProductRoutes(
     const body = (await request.json()) as Json;
     const text = JSON.stringify(body.box);
     if (!text || text.length > privateBox.cap) return json({ error: "too_large", message: `Your ${privateBox.label} is too large to sync.` }, 413, cors);
+    // Shrink guard: a stale or empty device must never silently drop notes that are
+    // already stored. Notes may only leave the box via a deletion tombstone.
+    if (privateBox.key === "privateNotes" && prefs.privateNotes) {
+      const incoming = body.box as { items?: Array<{ id?: string }>; deleted?: Record<string, number> };
+      const keep = new Set((incoming.items ?? []).map((n) => n.id));
+      const rawOld = Uint8Array.from(atob(prefs.privateNotes), (c) => c.charCodeAt(0));
+      const oldBox = JSON.parse(new TextDecoder().decode(
+        await crypto.subtle.decrypt({ name: "AES-GCM", iv: rawOld.slice(0, 12), additionalData: aad }, key, rawOld.slice(12))
+      )) as { items?: Array<{ id?: string }> };
+      const lost = (oldBox.items ?? []).filter((n) => n.id && !keep.has(n.id) && !(incoming.deleted && n.id in incoming.deleted));
+      if (lost.length) return json({ error: "would_lose_notes", message: "This copy is missing notes already saved to your account, so it was not stored. Sync again to merge them." }, 409, cors);
+    }
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, new TextEncoder().encode(text)));
     let binary = "";
     for (const b of [...iv, ...data]) binary += String.fromCharCode(b);
-    prefs[privateBox.key] = btoa(binary);
-    await sharedDb.prepare(`INSERT INTO user_preferences (user_id, product, prefs, updated_at) VALUES (?, 'tapestry', ?, datetime('now'))
-      ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`).bind(uid, JSON.stringify(prefs)).run();
+    // Atomic json_set into the existing row: writing the whole prefs object back from a
+    // copy read earlier could erase the other private box or settings saved meanwhile.
+    await sharedDb.prepare(`INSERT INTO user_preferences (user_id, product, prefs, updated_at) VALUES (?, 'tapestry', json_object(?, ?), datetime('now'))
+      ON CONFLICT(user_id, product) DO UPDATE SET prefs = json_set(user_preferences.prefs, '$.' || ?, ?), updated_at = datetime('now')`)
+      .bind(uid, privateBox.key, btoa(binary), privateBox.key, btoa(binary)).run();
     return json({ ok: true }, 200, cors);
   }
 
@@ -249,17 +263,33 @@ export async function handleProductRoutes(
       .prepare(`SELECT prefs FROM user_preferences WHERE user_id = ? AND product = 'tapestry'`)
       .bind(uid)
       .first<{ prefs: string }>();
-    return json({ prefs: row ? JSON.parse(row.prefs || "{}") : {} }, 200, cors);
+    const prefs = row ? JSON.parse(row.prefs || "{}") : {};
+    // The encrypted private boxes are not settings: never hand them to the settings
+    // sync, whose whole-object write could otherwise carry a stale copy back over
+    // newer notes (or drop them entirely) and wipe the only server copy.
+    delete prefs.privateNotes;
+    delete prefs.privateLibrary;
+    return json({ prefs }, 200, cors);
   }
 
   if (path === "/v1/preferences" && request.method === "PUT") {
     const body = (await request.json()) as Json;
-    const prefs = JSON.stringify(body.prefs ?? body);
+    const incoming = { ...((body.prefs ?? body) as Json) };
+    delete incoming.privateNotes;
+    delete incoming.privateLibrary;
+    const prefs = JSON.stringify(incoming);
+    // Preserve the private boxes already stored, atomically, whatever the client sent.
     await sharedDb
       .prepare(
         `INSERT INTO user_preferences (user_id, product, prefs, updated_at)
          VALUES (?, 'tapestry', ?, datetime('now'))
-         ON CONFLICT(user_id, product) DO UPDATE SET prefs = excluded.prefs, updated_at = datetime('now')`
+         ON CONFLICT(user_id, product) DO UPDATE SET prefs = json_remove(
+           json_set(excluded.prefs,
+             '$.privateNotes', json_extract(user_preferences.prefs, '$.privateNotes'),
+             '$.privateLibrary', json_extract(user_preferences.prefs, '$.privateLibrary')),
+           CASE WHEN json_extract(user_preferences.prefs, '$.privateNotes') IS NULL THEN '$.privateNotes' ELSE '$.privateNotes_keep' END,
+           CASE WHEN json_extract(user_preferences.prefs, '$.privateLibrary') IS NULL THEN '$.privateLibrary' ELSE '$.privateLibrary_keep' END),
+           updated_at = datetime('now')`
       )
       .bind(uid, prefs)
       .run();

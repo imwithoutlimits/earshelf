@@ -1,6 +1,7 @@
 import { startSocial } from '@wells/ui';
 import { dataApiGet, dataApiPost, dataApiPut } from './dataApi';
 import { db } from './db';
+import { notesChanged } from './notesSync';
 import '@wells/design-tokens/tokens.css';
 import '@wells/design-tokens/motion.css';
 import { StrictMode } from 'react';
@@ -30,5 +31,5 @@ startSocial({
   get: () => dataApiGet('/v1/social/me'),
   put: (b) => dataApiPut('/v1/social/me', b),
   post: (path, b) => dataApiPost(path, b),
-  accept: async (s) => { const now = Date.now(); await db.notes.add({ id: crypto.randomUUID(), ref: s.ref || 'JHN.1.1', body: `From @${s.from}:\n${s.body}`, createdAt: now, updatedAt: now }); },
+  accept: async (s) => { const now = Date.now(); await db.notes.add({ id: crypto.randomUUID(), ref: s.ref || 'JHN.1.1', body: `From @${s.from}:\n${s.body}`, createdAt: now, updatedAt: now }); notesChanged(); },
 });
