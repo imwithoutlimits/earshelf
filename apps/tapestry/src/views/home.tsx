@@ -202,9 +202,9 @@ export function Home() {
       {upNext.length > 0 && <div style={{ marginTop: 18 }}><div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Up next in this well</div>{upNext.map((it, k) => { const r = parseRefKey(it.key); return <button key={it.key} className="item" onClick={() => nav.go({ t: 'passage', key: it.key, wellId: well.id })}><span className="no">{String(idx + k + 2).padStart(2, '0')}</span><span className="t grow">{r ? formatReference(r) : it.key}</span></button>; })}</div>}
       {reminder && (
         <div className="sec" role="status" style={{ marginTop: 18 }}>
-          <p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p>{reminder.saved && <p className="sm mut" style={{ marginTop: 4 }}>Saved here on Home for when you are ready.</p>}
+          <p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p>{reminder.saved && <p className="sm mut" style={{ marginTop: 4 }}>Saved here on Home and in Wells for when you are ready.</p>}
           <div className="row" style={{ marginTop: 10, gap: 8 }}>
-            <button className="btn primary" onClick={() => { reminder.open(); if (reminder.category === 'journey') nav.go({ t: 'journeys' }); else if (reminder.category === 'memorize') void db.memo.toArray().then((m) => { const d = dueRecall(m)[0]; if (d) nav.go({ t: 'memorize', key: d.ref }); }); }}>{REMINDER_COPY[reminder.category].action}</button>
+            <button className="btn primary" onClick={() => { reminder.open(); if (reminder.category === 'daily' && one) nav.go({ t: 'passage', key: one.key, wellId: well.id }); else if (reminder.category === 'journey') nav.go({ t: 'journeys' }); else if (reminder.category === 'memorize') void db.memo.toArray().then((m) => { const d = dueRecall(m)[0]; if (d) nav.go({ t: 'memorize', key: d.ref }); }); }}>{REMINDER_COPY[reminder.category].action}</button>
             <button className="btn" onClick={reminder.dismiss}>Not now</button>
           </div>
         </div>
@@ -263,7 +263,7 @@ export function Home() {
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
         <div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Pinned wells</div>
         {pins.length === 0 && <p className="sm mut">Pin a well in the Wells tab and it will be here, one tap away.</p>}
-        {pins.map((w) => <button key={w.id} className="item" onClick={() => nav.go({ t: 'well', id: w.id })}><span className="no" aria-hidden><Icon n="pin" s={18} /></span><span className="t grow">{w.name}</span><span className="sm mut">{w.items.length} passages</span></button>)}
+        {pins.map((w) => <button key={w.id} className="item" onClick={() => nav.go({ t: 'well', id: w.id })}><span className="no" aria-hidden><Icon n="pin" s={18} /></span><span className="t grow">{w.name}</span><span className="sm mut" style={{ paddingRight: 14, flex: 'none' }}>{w.items.length} passages</span></button>)}
       </div>
     </div>
   );

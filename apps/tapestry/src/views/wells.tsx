@@ -1,4 +1,4 @@
-import { Download } from 'lucide-react';
+import { Download, Pencil, Trash2 } from 'lucide-react';
 import { askConfirm } from '@wells/ui';
 import { WellIllustration } from '../components/WellIllustration';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -11,7 +11,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { api, currentSession } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, renameWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, renameWell, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -22,6 +22,8 @@ import { sharedTransitionName, startReorder } from '@wells/ui';
 import { enqueueWell } from './home';
 import { AddPassageSheet } from './addPassage';
 import { usePinned } from '../pins';
+import { useDueReminder } from '../reminders';
+import { REMINDER_COPY } from '@wells/core';
 
 function MiniStars({ n, done }: { n: number; done: number }) {
   const k = Math.max(2, Math.min(n, 9)); const pts = Array.from({ length: k }, (_, i) => [4 + (i * 56) / (k - 1), 8 + ((i * 17 + 7) % 5) * 5]);
@@ -30,9 +32,8 @@ function MiniStars({ n, done }: { n: number; done: number }) {
 let pinnedEntrancePlayed = false;
 
 export function Wells() {
-  const nav = useNav(); const pl = usePlayer(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
+  const nav = useNav(); const pl = usePlayer(); const reminder = useDueReminder(); const [draft, setDraft] = useState(false); const { pinned, isPinned, toggle } = usePinned();
   
-  const [sel, setSel] = useState<Set<string> | null>(null); useBackLayer(sel !== null, () => setSel(null));
   const mine = useLiveQuery(() => db.wells.filter((w) => !w.deleted).toArray(), [], []); const items = useLiveQuery(() => db.items.toArray(), [], []); const prog = useLiveQuery(() => db.progress.toArray(), [], []);
   const hidden = useLiveQuery(() => getSetting<string[]>('hiddenStarters', []), [], [] as string[]);
   const listedStarters = useLiveQuery(() => getSetting<string[]>('playlistStarters', []), [], [] as string[]);
@@ -65,26 +66,22 @@ export function Wells() {
   const animatePinned = pinnedRows.length > 0 && !pinnedEntrancePlayed;
   useEffect(() => { if (pinnedRows.length > 0) pinnedEntrancePlayed = true; }, [pinnedRows.length]);
   // A pinned well is shown once, in Pinned at the top, and leaves the lists below. While choosing wells to act on, every well stays in the list so it can be ticked.
-  const yours = sel ? mine : mine.filter((w) => !isPinned(w.id));
+  const yours = mine.filter((w) => !isPinned(w.id));
   const starters = STARTER_WELLS.filter((w) => !isPinned(w.id) && !hidden.includes(w.id) && !claimedStarters.has(w.id));
   return (
     <div className="screen">
-      {sel ? (
-        <div className="row between" role="toolbar" aria-label="Selected wells"><button className="btn" onClick={() => setSel(null)}>Cancel</button><span className="b" role="status">{sel.size} selected</span><span className="row" style={{ gap: 8 }}><button className="btn" onClick={() => setSel(sel.size === mine.length ? new Set() : new Set(mine.map((w) => w.id)))}>{sel.size === mine.length ? 'Clear' : 'All'}</button><button className="btn primary" disabled={sel.size === 0} onClick={async () => { if (await askConfirm(`Delete ${sel.size} ${sel.size === 1 ? 'well' : 'wells'}? The passages stay in your other wells.`)) void deleteWells([...sel]).then(() => { nav.toast(`Deleted ${sel.size}`); setSel(null); }); }}>Delete</button></span></div>
-      ) : (
-        <div className="row between"><h1 className="sr-only">Wells</h1><span className="row" style={{ gap: 8 }}>{mine.length > 0 && <button className="btn" onClick={() => setSel(new Set())}>Select</button>}<button className="btn" onClick={nav.newWell}><Icon n="plus" s={20} />New well</button></span></div>
-      )}
-      {!sel && duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
-      {!sel && pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div><div className={animatePinned ? 'wells-stagger' : undefined}>{pinnedRows}</div></>}
-      {!sel && <NotesSection />}
+      <div className="row" style={{ justifyContent: 'flex-end', padding: '4px 2px 0' }}><h1 className="sr-only">Wells</h1><button className="icon-btn plain" aria-label="Create well" title="Create well" onClick={nav.newWell} style={{ width: 44, height: 44 }}><Icon n="plus" s={26} /></button></div>
+      {reminder && <div className="sec" role="status" style={{ marginTop: 12 }}><p className="b" style={{ fontSize: 15 }}>{REMINDER_COPY[reminder.category].text}</p><p className="sm mut" style={{ marginTop: 4 }}>Saved here in Wells and on Home until you open it.</p><div className="row" style={{ marginTop: 10, gap: 8 }}><button className="btn primary" onClick={() => nav.tab('home')}>Open on Home</button><button className="btn" onClick={reminder.dismiss}>Not now</button></div></div>}
+      {duplicateWellGroups(mine).length > 0 && <div className="sec row"><div className="grow"><div className="sm tx b">Repeated wells</div><div className="sm mut">{duplicateWellGroups(mine).reduce((n, g) => n + g.length - 1, 0)} wells share a name with another. Join them into one, keeping every passage.</div></div><button className="btn primary" onClick={() => void mergeDuplicateWells().then((n) => nav.toast(`Joined ${n} repeated ${n === 1 ? 'well' : 'wells'}`))}>Join</button></div>}
+      {pinnedRows.length > 0 && <><div className="label" style={{ margin: '18px 0 4px' }}>Pinned</div><div className={animatePinned ? 'wells-stagger' : undefined}>{pinnedRows}</div></>}
+      <NotesSection />
       {(yours.length > 0 || mine.length === 0) && <div className="label" style={{ margin: '18px 0 4px' }}>Yours</div>}
       {mine.length === 0 && <p className="mut sec">No wells of your own yet. Save a passage from search, copy a starter well, or make one from a feeling.</p>}
-      {sel && yours.map((w) => { const on = sel.has(w.id); const n = items.filter((i) => i.wellId === w.id).length; return <button key={w.id} className="item" aria-pressed={on} style={{ width: '100%', textAlign: 'left', alignItems: 'center', outline: on ? '2px solid var(--acc)' : 'none' }} onClick={() => setSel((c) => { const x = new Set(c); if (x.has(w.id)) x.delete(w.id); else x.add(w.id); return x; })}><input type="checkbox" checked={on} readOnly tabIndex={-1} aria-hidden style={{ width: 22, height: 22 }} /><div className="grow"><div className="well-name">{w.name}</div><div className="sm mut">{n} passages</div></div></button>; })}
-      {!sel && yours.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, estimateItemsMinutes(its), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
+      {yours.map((w) => { const its = items.filter((i) => i.wellId === w.id); return row(w.id, w.name, its.length, estimateItemsMinutes(its), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id); })}
       <div className="sec row"><div className="grow"><div className="sm tx b">Suggested by AI</div><div className="well-name">Make a well from a feeling</div><div className="sm mut">Describe what you need. You review every passage.</div></div><button className="btn primary" onClick={() => setDraft(true)}>Start</button></div>
       {starters.length > 0 && <div className="label" style={{ margin: '18px 0 4px' }}>Starter wells</div>}
       {starters.map((w) => row(w.id, w.name, w.items.length, estimateMinutes(w), prog.find((p) => p.wellId === w.id)?.index ?? 0, pl.playing && pl.queue[0]?.wellId === w.id))}
-      {!sel && hidden.length > 0 && <button className="btn" onClick={() => void setSetting('hiddenStarters', [])}>Restore removed starter wells</button>}
+      {hidden.length > 0 && <button className="btn" onClick={() => void setSetting('hiddenStarters', [])}>Restore removed starter wells</button>}
       {draft && <DraftSheet onClose={() => setDraft(false)} />}
     </div>
   );
@@ -111,7 +108,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
   );
 }
 export function WellDetail({ id }: { id: string }) {
-  const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
+  const nav = useNav(); const pl = usePlayer(); const reminder = useDueReminder(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
   const skins = useWellSkins(); const [look, setLook] = useState(false); const [renaming, setRenaming] = useState<string | null>(null);
   const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
@@ -156,11 +153,9 @@ export function WellDetail({ id }: { id: string }) {
   };
   return (
     <div className="screen">
-      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (await askConfirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
+      <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button></span></div>
       <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div>
-      {!w.starter && (renaming === null
-        ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setRenaming(w.name)}>Rename well</button>
-        : <div className="row" style={{ marginTop: 8, gap: 8 }}><input className="text-input grow" aria-label="Well name" value={renaming} autoFocus maxLength={80} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /><button className="btn primary" disabled={!renaming.trim()} onClick={async () => { const n = await renameWell(id, renaming); if (n) { setW({ ...w, name: n }); nav.toast(`Renamed to ${n}`); } setRenaming(null); }}>Save name</button><button className="btn" onClick={() => setRenaming(null)}>Cancel</button></div>)}<p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
+      {!w.starter && renaming !== null && (<div className="row" style={{ marginTop: 8, gap: 8 }}><input className="text-input grow" aria-label="Well name" value={renaming} autoFocus maxLength={80} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /><button className="btn primary" disabled={!renaming.trim()} onClick={async () => { const n = await renameWell(id, renaming); if (n) { setW({ ...w, name: n }); nav.toast(`Renamed to ${n}`); } setRenaming(null); }}>Save name</button><button className="btn" onClick={() => setRenaming(null)}>Cancel</button></div>)}<p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
         <button className="btn primary big" onClick={() => void listen()}>{playing ? <PauseGlyph /> : <PlayGlyph />}{playing ? 'Pause' : 'Listen to this well'}</button>      
@@ -184,6 +179,8 @@ export function WellDetail({ id }: { id: string }) {
         ...(w.items.length > 0 ? [{ key: 'study', label: 'Study guide', caption: 'Study', icon: <Icon n="book" s={22} />, onClick: () => setGuide(true) }] : []),
         ...(!w.starter && !pick && w.items.length > 1 ? [{ key: 'select', label: 'Select passages to remove', caption: 'Select', icon: <Icon n="list-checks" s={22} />, pressed: false, onClick: () => setPick(new Set()) }] : []),
         ...(w.starter ? [{ key: 'save', label: 'Save as my well', caption: 'Save', icon: <Icon n="mark" s={22} />, onClick: async () => { const n = await copyStarter(id); if (n) { nav.toast('Saved to your wells'); nav.go({ t: 'well', id: n }); } } }] : []),
+        ...(!w.starter ? [{ key: 'rename', label: 'Rename well', caption: 'Rename', icon: <Pencil size={22} />, onClick: () => setRenaming(w.name) }] : []),
+        ...(!w.starter ? [{ key: 'delete', label: 'Delete well', caption: 'Delete', icon: <Trash2 size={22} />, onClick: async () => { if (await askConfirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } } }] : []),
         { key: 'look', label: 'Change colour', caption: 'Look', icon: <Palette size={22} />, onClick: () => setLook((v) => !v) },
       ] as ActionIcon[]} />
       {look && <Swatches value={skins[id]} onPick={(n) => void setWellSkin(id, n)} />}
@@ -196,7 +193,6 @@ export function WellDetail({ id }: { id: string }) {
           <button style={{ all: 'unset', cursor: 'pointer', flex: 1, display: 'flex', gap: 14 }} onClick={(e) => { if (pick && it.id) setPick((c) => { const x = new Set(c); if (x.has(it.id!)) x.delete(it.id!); else x.add(it.id!); return x; }); else { const title = e.currentTarget.querySelector('.t') as HTMLElement | null; if (title) title.style.viewTransitionName = sharedTransitionName('passage-title', it.key); nav.go({ t: 'passage', key: it.key, wellId: id }); } }}><span className="no" style={{ fontWeight: 700, color: 'var(--mut)', width: 28 }}>{String(i + 1).padStart(2, '0')}</span><span><span className="t">{r ? formatReference(r) : it.key}</span>{it.link && <span className="sm tx" style={{ display: 'block' }}>{LINK_LABEL[it.link as keyof typeof LINK_LABEL]}</span>}{it.note && <span className="sm mut" style={{ display: 'block' }}>{it.note}</span>}</span></button>
           {!w.starter && it.id && !pick && <span className="row" style={{ gap: 0 }}>
             <button className="icon-btn plain" aria-label={`Drag to reposition ${r ? formatReference(r) : it.key}`} title="Drag to reposition" onPointerDown={(event) => startReorder(event, event.currentTarget.closest<HTMLElement>('[data-well-item]'), (from, to) => { const target = w.items[to]?.id; if (w.items[from]?.id && target) void moveItemTo(id, it.id!, target); })} style={{ touchAction: 'none', cursor: 'grab', opacity: 0.65 }}><Icon n="grip-vertical" s={20} /></button>
-            <button className="icon-btn plain" aria-label={`Delete ${r ? formatReference(r) : 'passage'} from this well`} title="Remove passage from this Well" onClick={async () => { if (await askConfirm(`Remove ${r ? formatReference(r) : it.key} from “${w.name}”?`)) void removeItem(it.id!); }}><Icon n="trash" s={20} /></button>
           </span>}
         </div>); })}</div>
       {add && <AddPassageSheet wellId={id} wellName={w.name} have={w.items.map((i) => i.key)} onClose={() => setAdd(false)} />}
@@ -327,8 +323,10 @@ export function NewWellSheet({ onClose }: { onClose: () => void }) {
   const nav = useNav(); const [name, setName] = useState('');
   return (
     <Sheet label="New well" onClose={onClose}>
-      <h2>New well</h2><label className="field">Name<input className="text-input" placeholder="For example: Verses for courage" value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <button className="btn primary big" disabled={!name.trim()} onClick={async () => { const id = await createWell(name); onClose(); nav.go({ t: 'well', id }); }}>Create well</button>
+      <div style={{ minHeight: 'min(62dvh, 560px)', display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <h2>New well</h2><label className="field">Name<input className="text-input" autoFocus placeholder="For example: Verses for courage" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <button className="btn primary big" style={{ marginTop: 'auto', minHeight: 56 }} disabled={!name.trim()} onClick={async () => { const id = await createWell(name); onClose(); nav.go({ t: 'well', id }); }}>Create well</button>
+      </div>
     </Sheet>
   );
 }
