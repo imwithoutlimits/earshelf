@@ -9,7 +9,7 @@
   --air-accent: var(--acc, var(--color-accent, currentColor));
   --air-on-accent: var(--fg, var(--color-on-accent, #fff));
   --air-bg: var(--bg, var(--color-background, #fff));
-  display: flex; flex-wrap: nowrap; justify-content: center; align-items: flex-start;
+  display: flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box; justify-content: center; align-items: flex-start;
   gap: clamp(2px, 2vw, 14px); margin-top: 16px;
 }
 .action-icon-row.is-start { justify-content: flex-start; margin-top: 10px; }
