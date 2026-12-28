@@ -37,6 +37,10 @@ export function makePlanStore(opts: PlanStoreOptions): PlanStore {
 
   async function refresh() {
     const auth = await opts.getSession();
+    // A transient session-check failure must not strip a signed-in person's
+    // paid plan (natural voice fell back to device voice). Only an explicit
+    // signed-out answer clears entitlement.
+    if ((auth as { error?: unknown })?.error && uid) return;
     const nextUid = auth.data?.user?.id ?? '';
     if (!nextUid) {
       const changed = !!uid || snapshot.plan !== 'free' || snapshot.trial.status !== 'none';
@@ -47,6 +51,12 @@ export function makePlanStore(opts: PlanStoreOptions): PlanStore {
       return;
     }
     uid = nextUid;
+    // Restore this same user's cached plan immediately so paid features stay
+    // on while the server re-check runs; never another account's cache.
+    try {
+      const cached = JSON.parse(storage?.getItem(key) ?? 'null');
+      if (cached?.uid === uid && cached.info?.plan && !same(snapshot, cached.info)) { snapshot = cached.info; emit(); }
+    } catch { /* ignore */ }
     // The API uses the Better Auth bearer token and owns trial initialization and entitlement resolution.
     const info = await opts.getPlan();
     if (!info || !info.trial || !info.plan) throw new Error('The billing API returned an invalid plan response.');

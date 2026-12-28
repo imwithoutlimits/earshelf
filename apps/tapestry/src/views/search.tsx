@@ -50,7 +50,7 @@ export function Search() {
   const single = (key: string) => { const r = parseRefKey(key); return !!r && r.verseStart !== undefined && (r.verseEnd === undefined || r.verseEnd === r.verseStart); };
   const hits = (res?.hits ?? []).filter((h) => (!book || h.key.startsWith(`${book}.`)) && (!length || (length === 'one') === single(h.key)));
   return (
-    <div className="stack" style={{ height: '100%' }}>
+    <div className="stack" style={{ height: '100%', paddingTop: 'calc(env(safe-area-inset-top, 0px) + 58px)' }}>
       <div className="row" style={{ position: 'sticky', top: 0, zIndex: 3, background: 'var(--bg)', flex: 'none', padding: '10px 16px' }}>
         <div className="grow row" style={{ minHeight: 48, borderRadius: 99, border: '1.5px solid var(--ink)', padding: '0 14px' }}><span className="mut"><Icon n="search" s={20} /></span>
           <input ref={ref} className="grow" style={{ all: 'unset', flex: 1, minHeight: 44, fontSize: 16 }} aria-label="Search or ask in your own words" placeholder="Search or ask in your own words" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) setRes(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} enterKeyHint="search" />

@@ -17,7 +17,7 @@ const localDate = (ms: number, tz: string) => localParts(ms, tz).date;
  * The one reminder to show on Home right now, or null. Everything the person has already done today, or that has nothing to remind
  * about (no journey under way, nothing to review), is left out by the rules in @wells/core. Shown inside the app: no phone push yet.
  */
-export function useDueReminder(): { category: ReminderCategory; dismiss: () => void } | null {
+export function useDueReminder(): { category: ReminderCategory; dismiss: () => void; open: () => void; saved: boolean } | null {
   const prefs = useReminderPrefs(); const jstate = useJourneys(); const defs = useVisibleJourneys();
   const [tick, setTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60_000); return () => clearInterval(t); }, []);
@@ -25,7 +25,8 @@ export function useDueReminder(): { category: ReminderCategory; dismiss: () => v
     const memos = await db.memo.toArray();
     const listened = (await db.listens.where('day').equals(today()).count()) > 0;
     const shown = (await getSetting<{ date: string; categories: ReminderCategory[] } | null>('reminderShown', null)) ?? null;
-    return { memos, listened, shown };
+    const nest = (await getSetting<{ category: ReminderCategory; date: string } | null>('reminderNest', null)) ?? null;
+    return { memos, listened, shown, nest };
   }, [tick], null);
   if (!facts) return null;
   const now = Date.now();
@@ -41,6 +42,15 @@ export function useDueReminder(): { category: ReminderCategory; dismiss: () => v
     available: { daily: true, journey: journeyOpen, memorize: memoDue, weekly: true },
     shown: facts.shown ?? { date: '', categories: [] },
   })[0];
-  if (!due) return null;
-  return { category: due, dismiss: () => void setSetting('reminderShown', markShown(facts.shown, due, Date.now(), prefs.tz)) };
+  // Nest it: once due, it stays retrievable on Home until opened, even if the
+  // person was on another tab or puts it off with "Not now".
+  const category = due ?? facts.nest?.category;
+  if (!category) return null;
+  if (due && facts.nest?.category !== due) void setSetting('reminderNest', { category: due, date: localDate(now, tz) });
+  return {
+    category,
+    saved: !due,
+    dismiss: () => { void setSetting('reminderNest', { category, date: localDate(now, tz) }); void setSetting('reminderShown', markShown(facts.shown, category, Date.now(), prefs.tz)); },
+    open: () => { void setSetting('reminderNest', null); void setSetting('reminderShown', markShown(facts.shown, category, Date.now(), prefs.tz)); },
+  };
 }

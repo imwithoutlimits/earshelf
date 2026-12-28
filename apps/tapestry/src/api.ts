@@ -222,12 +222,16 @@ export async function apiBlob(path: string, init: Record<string, any> = {}): Pro
   return apiDownload(path, init);
 }
 
+let lastGoodSession: any = null;
 export async function currentSession(): Promise<any> {
   try {
-    const result = await authClient.getSession();
+    const result: any = await authClient.getSession();
+    if (result?.data?.session) { lastGoodSession = result.data; return result.data; }
+    // Transient empty/error reads keep the persisted sign-in; only sign-out clears it.
+    if (lastGoodSession && (result?.error || !result?.data)) return lastGoodSession;
     return result?.data ?? { session: null, user: null };
   } catch {
-    return { session: null, user: null };
+    return lastGoodSession ?? { session: null, user: null };
   }
 }
 
@@ -240,6 +244,7 @@ export const planStoreClient = {
 };
 
 export async function signOutUser() {
+  lastGoodSession = null;
   await forceSignOut(authClient, "tapestry");
 }
 

@@ -70,3 +70,13 @@ test('a plan with no real features behind it is not on sale', () => {
   assert.deepEqual([...SELLABLE.tapestry], ['plus', 'pro']);
   for (const app of ['earshelf', 'tapestry'] as const) for (const plan of SELLABLE[app]) assert.ok(PITCH[app][plan].lines.filter((line) => !line.soon && !/^Everything in/.test(line.text)).length >= 2, `${app} ${plan} needs real features`);
 });
+
+test('transient session error preserves paid plan; cached plan restores for same user', async () => {
+  const storage = memory();
+  let mode: 'in' | 'error' = 'in';
+  const store = makePlanStore({ product: 'tapestry', storage, getSession: async () => mode === 'in' ? ({ data: { user: { id: 'u1' } } }) : ({ data: null, error: new Error('network') } as any), getPlan: async () => paid as any });
+  await store.refresh(); assert.equal(store.get().plan, 'pro');
+  mode = 'error'; await store.refresh(); assert.equal(store.get().plan, 'pro');
+  const store2 = makePlanStore({ product: 'tapestry', storage, getSession: async () => ({ data: { user: { id: 'u1' } } }), getPlan: async () => { throw new Error('offline'); } });
+  await assert.rejects(store2.refresh()); assert.equal(store2.get().plan, 'pro');
+});
