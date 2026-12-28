@@ -10,7 +10,7 @@ import { AmbientHost } from './views/ambient';
 import { db, getSetting, setSetting } from './db';
 import { flush, setToast } from './activity';
 import { usePlayer } from './audio';
-import { Icon, Seg } from './ui';
+import { Icon } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
 import { applyJourneyPreviewParam } from './journeys';
 import { startPrefsSync } from './sync';
