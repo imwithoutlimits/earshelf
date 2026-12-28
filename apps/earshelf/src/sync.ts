@@ -158,7 +158,7 @@ async function pushRecord(table: string, recordId: string, deleted: boolean) {
     if (row && await isLocalOnlyDoc(row.docId)) return;
     data = row ? { item_type: 'document', item_id: row.docId, utterance_index: row.index, total: row.total, completed: row.completed, device_id: deviceId() } : {};
   } else if (table === 'annotations') {
-    const row = deleted ? undefined : await db.annotations.get(recordId);
+    const row = await db.annotations.get(recordId); // keep timestamps on deletes too, so the server can reject a stale delete
     if (row && await isLocalOnlyDoc(row.docId)) return;
     const kind = row?.kind ?? annotationKinds.get(recordId) ?? 'note';
     const remoteTable = kind === 'bookmark' ? 'bookmarks' : kind === 'highlight' ? 'highlights' : 'notes';
@@ -329,6 +329,10 @@ export async function pull() {
     for (const [rows, kind] of [[bookmarks, 'bookmark'], [highlights, 'highlight'], [notes, 'note']] as const) {
       for (const remote of rows) {
         const r = fromRemote<Row>(remote); if (pending.has(`annotations:${r.id}`)) continue;
+        // Never let an older server copy (or an older tombstone) overwrite a newer local note.
+        const localAnn = await db.annotations.get(r.id);
+        const remoteAt = ms(r.updated_at) ?? 0;
+        if (localAnn && localAnn.updatedAt > remoteAt) continue;
         if (r.deleted_at) { await db.annotations.delete(r.id); continue; }
         await db.annotations.put({ id: r.id, docId: r.item_id, kind, blockId: r.locator?.blockId ?? '', utteranceIndex: r.locator?.utteranceIndex ?? 0, text: r.locator?.text ?? r.text ?? r.label ?? '', body: kind === 'note' ? r.body : undefined, createdAt: ms(r.created_at) ?? Date.now(), updatedAt: ms(r.updated_at) ?? Date.now(), deletedAt: ms(r.deleted_at) });
       }

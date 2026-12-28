@@ -7,6 +7,7 @@ import { LiveWave } from '../livewave';
 import { useNav } from '../nav';
 import { useTranslation } from '../tr';
 import { db } from '../db';
+import { notesChanged } from '../notesSync';
 import { uid } from '@wells/offline';
 import { award } from '../activity';
 import { forgetBookmarks } from '../librarySync';
@@ -115,7 +116,7 @@ export function PlayerView() {
     const body = draft.trim();
     if (!body || !reflecting) return;
     const now = Date.now();
-    const noteId = uid(); await db.notes.add({ id: noteId, ref: reflecting.key, body, createdAt: now, updatedAt: now });
+    const noteId = uid(); await db.notes.add({ id: noteId, ref: reflecting.key, body, createdAt: now, updatedAt: now }); notesChanged();
     await fileNote(noteId, folder);
     await award('write_note', reflecting.key);
     nav.toast('Reflection saved');

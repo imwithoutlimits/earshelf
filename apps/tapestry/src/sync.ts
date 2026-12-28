@@ -28,6 +28,18 @@ export async function syncPrefs(): Promise<void> {
     // Better Auth returns { session, user } side by side; session.user does not exist,
     // so reading the id from there silently disabled every sync below.
     if (!(await sessionUserId())) return;
+    try { await syncPrefsSettings(); } catch { /* settings failed: notes/library/activity below must still sync */ }
+    // Separate, so a settings or notes problem never stops the rest from syncing.
+    await syncNotes().catch(() => {});
+    // Wells, passages, bookmarks, highlights, memorisation and progress follow the same way.
+    await syncLibrary().catch(() => {});
+    // Thread/XP/listening totals come back too, so a fresh install does not start at zero.
+    await pullActivity().catch(() => {});
+  } catch { /* offline or not signed in: tried again later */ }
+  finally { running = false; }
+}
+
+async function syncPrefsSettings(): Promise<void> {
     const { prefs: cloudPrefsRaw } = await dataApiGet<{ prefs: Record<string, unknown> | null }>('/v1/preferences');
     const cloudPrefs = cloudPrefsRaw ?? null;
     // Take what is newer from the cloud (checked against the device right now, so a change made while loading is never undone).
@@ -37,14 +49,6 @@ export async function syncPrefs(): Promise<void> {
     // Send what is newer on this device.
     const merged = mergePrefsForPush(SYNCED_SETTINGS, await localPrefs(), cloudPrefs);
     if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await dataApiPut('/v1/preferences', { prefs: merged });
-    // Separate, so a notes problem never stops the other settings from syncing. Runs after them so the two writes do not overlap.
-    await syncNotes().catch(() => {});
-    // Wells, passages, bookmarks, highlights, memorisation and progress follow the same way.
-    await syncLibrary().catch(() => {});
-    // Thread/XP/listening totals come back too, so a fresh install does not start at zero.
-    await pullActivity().catch(() => {});
-  } catch { /* offline or not signed in: tried again later */ }
-  finally { running = false; }
 }
 
 /** Starts syncing. Call once, when the app starts. */
