@@ -117,12 +117,18 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
-    void startSync(session);
+    // Restore first, then create default wells only if the account has none.
+    // Creating them on mount (before pull) minted a fresh set of default wells
+    // with new ids on every fresh install, duplicating them in the account.
+    void startSync(session).then(async () => { await ensureDefaultWells(); void syncNow(false); });
     return () => stopSync();
   }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    void ensureDefaultWells();
+    if (ready && !session && localOnly) void ensureDefaultWells();
+  }, [ready, session?.user.id, localOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
     void getSetting<string | null>('voiceURI', null).then((v) => player.setVoice(v));
   }, []);
 

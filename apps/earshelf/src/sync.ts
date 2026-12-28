@@ -127,6 +127,12 @@ async function localPrefs(): Promise<Map<string, LocalPref>> {
   return result;
 }
 
+async function isLocalOnlyDoc(docId: string | undefined): Promise<boolean> {
+  if (!docId) return false;
+  if (docId.startsWith('sample-')) return true;
+  return (await db.docs.get(docId))?.ephemeral === true;
+}
+
 async function pushRecord(table: string, recordId: string, deleted: boolean) {
   if (table === 'documents') return pushDocument(recordId, deleted);
   if (table === 'user_preferences') {
@@ -144,13 +150,16 @@ async function pushRecord(table: string, recordId: string, deleted: boolean) {
     data = row ? { name: row.name, kind: row.kind, smart_rule: row.rule ? { rule: row.rule } : null, voice_id: row.voiceProfile ?? null, created_at: iso(row.createdAt) } : {};
   } else if (table === 'well_items') {
     const row = deleted ? undefined : await db.wellItems.get(recordId);
+    if (row && await isLocalOnlyDoc(row.docId)) return; // sample/ephemeral docs never exist server-side; pushing would 409 forever
     if (row && !(await db.wells.get(row.wellId))) throw new Error(`Well ${row.wellId} must sync before its items.`);
     data = row ? { well_id: row.wellId, item_type: 'document', item_id: row.docId, position: row.position } : {};
   } else if (table === 'playback_progress') {
     const row = deleted ? undefined : await db.progress.get(recordId);
+    if (row && await isLocalOnlyDoc(row.docId)) return;
     data = row ? { item_type: 'document', item_id: row.docId, utterance_index: row.index, total: row.total, completed: row.completed, device_id: deviceId() } : {};
   } else if (table === 'annotations') {
     const row = deleted ? undefined : await db.annotations.get(recordId);
+    if (row && await isLocalOnlyDoc(row.docId)) return;
     const kind = row?.kind ?? annotationKinds.get(recordId) ?? 'note';
     const remoteTable = kind === 'bookmark' ? 'bookmarks' : kind === 'highlight' ? 'highlights' : 'notes';
     data = row ? { item_type: 'document', item_id: row.docId, locator: { blockId: row.blockId, utteranceIndex: row.utteranceIndex, text: row.text }, label: kind === 'bookmark' ? row.text : null, text: kind === 'highlight' ? row.text : null, body: row.body ?? '', created_at: iso(row.createdAt), updated_at: iso(row.updatedAt), deleted_at: iso(row.deletedAt) } : {};
@@ -158,9 +167,11 @@ async function pushRecord(table: string, recordId: string, deleted: boolean) {
     return;
   } else if (table === 'review_cards') {
     const row = deleted ? undefined : await db.cards.get(recordId);
+    if (row && await isLocalOnlyDoc(row.docId)) return;
     data = row ? { item_type: 'document', item_id: row.docId ?? '', document_id: row.docId ?? null, front: row.front, back: row.back, block_ref: row.blockId ?? null, ease: row.ease, interval_days: row.intervalDays, reps: row.reps, lapses: row.lapses, due_at: iso(row.dueAt), created_at: iso(row.createdAt), updated_at: iso(row.updatedAt), deleted_at: iso(row.deletedAt) } : {};
   } else if (table === 'document_pronunciations') {
     const row = deleted ? undefined : await db.pron.get(recordId);
+    if (row && await isLocalOnlyDoc(row.docId)) return;
     data = row ? { document_id: row.docId ?? '', word: row.term, ipa: null, respelling: row.say } : {};
   } else {
     throw new Error(`Unsupported sync table: ${table}`);
@@ -196,6 +207,9 @@ export async function push() {
 function fromRemote<T>(row: Row): T {
   const stored = row.sync_data ? json<Row>(JSON.parse(row.sync_data)) : {};
   const merged: Row = { ...stored, ...row, sync_data: undefined };
+  // Columns the sync writer never sets (e.g. source_name) come back null and must not
+  // erase the value preserved in sync_data, or a fresh device loses it on restore.
+  for (const [key, value] of Object.entries(stored)) if ((merged[key] === null || merged[key] === undefined) && value !== null && value !== undefined) merged[key] = value;
   if (typeof merged.smart_rule === 'string') { try { merged.smart_rule = JSON.parse(merged.smart_rule); } catch { /* preserve legacy value */ } }
   if (typeof merged.tags === 'string') { try { merged.tags = JSON.parse(merged.tags); } catch { merged.tags = []; } }
   return merged as T;
@@ -211,8 +225,10 @@ async function pullTable(table: string): Promise<Row[]> {
   }
 }
 
-async function applyDocuments(rows: Row[], pending: Set<string>) {
+async function applyDocuments(rows: Row[], pending: Set<string>): Promise<string[]> {
+  const failures: string[] = [];
   for (const remote of rows) {
+   try {
     const r = fromRemote<Row>(remote);
     if (pending.has(`documents:${r.id}`)) continue;
     if (r.deleted_at) {
@@ -223,8 +239,19 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
       });
       continue;
     }
-    if ((await db.docs.get(r.id)) && (await getSetting(`sync:doc:${r.id}`, '')) === r.updated_at) continue;
-    if (!r.content_path) continue;
+    const existing = await db.docs.get(r.id);
+    if (existing && (await getSetting(`sync:doc:${r.id}`, '')) === r.updated_at) {
+      // Content is current, but metadata-only changes (lastPlayedAt, tags) do not bump
+      // updated_at; apply them so Continue/history and tags follow the person.
+      await db.docs.update(r.id, {
+        title: r.title ?? existing.title, author: r.author ?? existing.author,
+        tags: Array.isArray(r.tags) ? r.tags : existing.tags,
+        readingMode: r.reading_mode ?? existing.readingMode,
+        lastPlayedAt: ms(r.last_played_at) ?? existing.lastPlayedAt,
+      });
+      continue;
+    }
+    if (!r.content_path) { if (!existing) failures.push(`document ${r.id}: no content_path on server`); continue; }
     const wasSuppressed = suppress;
     suppress = false;
     let blob: Blob;
@@ -255,21 +282,35 @@ async function applyDocuments(rows: Row[], pending: Set<string>) {
     });
     pushedContent.set(r.id, doc.updatedAt);
     await setSetting(`sync:doc:${r.id}`, r.updated_at);
+   } catch (error) {
+     // One missing/corrupt payload must not block restoring the rest of the library.
+     failures.push(`document ${r.id}: ${error instanceof Error ? error.message : 'download failed'}`);
+   }
   }
+  return failures;
 }
 
 export async function pull() {
   if (!uid) return;
+  // Fetch each table independently: one failing endpoint must not discard the rest
+  // of the restore (previously Promise.all made pull all-or-nothing).
+  const failures: string[] = [];
+  const grab = async <T,>(label: string, run: () => Promise<T>, fallback: T): Promise<T> => {
+    try { return await run(); } catch (error) { failures.push(`${label}: ${error instanceof Error ? error.message : 'request failed'}`); return fallback; }
+  };
   const [documents, wells, wellItems, playback, bookmarks, highlights, notes, cards, pronunciations, preferences, entitlement] = await Promise.all([
-    pullTable('documents'), pullTable('wells'), pullTable('well_items'), pullTable('playback_progress'),
-    pullTable('bookmarks'), pullTable('highlights'), pullTable('notes'), pullTable('review_cards'),
-    pullTable('document_pronunciations'), apiGet<{ prefs: Row }>('/v1/preferences'),
-    apiGet<{ plan: Plan; active: boolean; expires_at: string | null }>('/v1/entitlements'),
+    grab('documents', () => pullTable('documents'), [] as Row[]), grab('wells', () => pullTable('wells'), [] as Row[]),
+    grab('well_items', () => pullTable('well_items'), [] as Row[]), grab('playback_progress', () => pullTable('playback_progress'), [] as Row[]),
+    grab('bookmarks', () => pullTable('bookmarks'), [] as Row[]), grab('highlights', () => pullTable('highlights'), [] as Row[]),
+    grab('notes', () => pullTable('notes'), [] as Row[]), grab('review_cards', () => pullTable('review_cards'), [] as Row[]),
+    grab('document_pronunciations', () => pullTable('document_pronunciations'), [] as Row[]),
+    grab('preferences', () => apiGet<{ prefs: Row }>('/v1/preferences'), { prefs: {} as Row }),
+    grab('entitlements', () => apiGet<{ plan: Plan; active: boolean; expires_at: string | null }>('/v1/entitlements'), null as { plan: Plan; active: boolean; expires_at: string | null } | null),
   ]);
   const pending = new Set((await db.outbox.toArray()).map(row => `${canon(row.table)}:${row.recordId}`));
   suppress = true;
   try {
-    await applyDocuments(documents, pending);
+    failures.push(...await applyDocuments(documents, pending));
     for (const remote of wells) {
       const r = fromRemote<Row>(remote); if (pending.has(`wells:${r.id}`)) continue;
       if (r.deleted_at) { await db.wells.delete(r.id); await db.wellItems.where('wellId').equals(r.id).delete(); }
@@ -302,9 +343,12 @@ export async function pull() {
       if (r.deleted_at) await db.pron.delete(r.id); else await db.pron.put({ id: r.id, term: r.word, say: r.respelling ?? r.ipa ?? '', docId: r.document_id || undefined });
     }
     for (const item of prefsToApply(SYNCED_SETTINGS, await localPrefs(), preferences.prefs ?? {})) await db.settings.put({ key: item.key, value: item.value, updatedAt: item.updatedAt });
-    const valid = entitlement.active && (!entitlement.expires_at || Date.parse(entitlement.expires_at) > Date.now());
-    await db.settings.put({ key: 'plan', value: valid ? entitlement.plan : 'free' });
+    if (entitlement) {
+      const valid = entitlement.active && (!entitlement.expires_at || Date.parse(entitlement.expires_at) > Date.now());
+      await db.settings.put({ key: 'plan', value: valid ? entitlement.plan : 'free' });
+    }
   } finally { suppress = false; }
+  if (failures.length) throw new Error(`Restore incomplete (${failures.length}): ${failures[0]}`);
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -327,9 +371,13 @@ export function syncNow(fullPull = true): Promise<void> {
   run = (async () => {
     setStatus({ ...statusStore.get(), state: 'syncing' });
     try {
-      await push();
+      // A stuck outbox item must never block restoring the account library:
+      // push first, but pull regardless, then surface the push error.
+      let pushError: unknown = null;
+      try { await push(); } catch (error) { pushError = error; }
       if (fullPull) await pull();
       void syncListening();
+      if (pushError) throw pushError;
       // A stopped or superseded sync must not overwrite the current UI state.
       if (generation === syncGeneration && uid) setStatus({ state: 'idle', lastSyncedAt: Date.now() });
     } catch (error) {
