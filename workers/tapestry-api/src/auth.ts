@@ -22,6 +22,60 @@ export type AuthEnv = {
   EMAIL_FROM?: string;
 };
 
+
+/**
+ * Email one-time codes (sign-up verification + password reset) via Resend.
+ * Codes are 6 digits, expire in 10 minutes, allow 3 attempts, and are stored
+ * hashed (never plain) in Better Auth's verification table. Sending is
+ * fire-and-forget through the Worker's background tasks: failures are logged
+ * by status only, never with the code, and callers always see success so the
+ * endpoints cannot be used to probe whether an account exists.
+ * disableSignUp keeps sign-in codes from silently creating passwordless
+ * accounts: sign-up stays email + password, then the code proves the inbox.
+ */
+function emailOtpPlugin(env: AuthEnv, brand: "Finishora" | "WellGems") {
+  return emailOTP({
+    otpLength: 6,
+    expiresIn: 600,
+    allowedAttempts: 3,
+    storeOTP: "hashed",
+    sendVerificationOnSignUp: true,
+    disableSignUp: true,
+    sendVerificationOTP: async ({ email, otp, type }) => {
+      if (!env.RESEND_API_KEY) {
+        console.warn("[auth] RESEND_API_KEY not set — email code not sent");
+        return;
+      }
+      const subject =
+        type === "forget-password"
+          ? `Your ${brand} password reset code`
+          : type === "sign-in"
+            ? `Your ${brand} sign-in code`
+            : `Confirm your ${brand} email`;
+      const action =
+        type === "forget-password"
+          ? "reset your password"
+          : type === "sign-in"
+            ? "sign in"
+            : "confirm your email address";
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: env.EMAIL_FROM ?? `${brand} <noreply@lehemnetwork.org>`,
+          to: email,
+          subject,
+          text: `Your ${brand} code is ${otp}.\n\nEnter it in the app to ${action}. It expires in 10 minutes and can be used once.\n\nIf you did not ask for this, ignore this email — nobody can use the code without your inbox.`,
+        }),
+      }).catch(() => null);
+      if (!res?.ok) console.error("[auth] Resend email-code send failed", res?.status);
+    },
+  });
+}
+
 export function createAuth(env: AuthEnv) {
   const authBaseUrl = (env.BETTER_AUTH_URL || env.VITE_AUTH_URL || '').trim().replace(/\/$/, '');
   if (!authBaseUrl) throw new Error('Missing BETTER_AUTH_URL (or VITE_AUTH_URL compatibility alias).');
@@ -64,6 +118,7 @@ export function createAuth(env: AuthEnv) {
     plugins: [
       // Enables the Coolify API to validate WellGems Better Auth sessions using bearer tokens.
       bearer(),
+      emailOtpPlugin(env, "WellGems"),
       magicLink({
         sendMagicLink: async ({ email, url }) => {
           if (!env.RESEND_API_KEY) {
@@ -92,40 +147,6 @@ export function createAuth(env: AuthEnv) {
             const text = await res.text();
             console.error("[auth] Resend error", res.status, text);
             throw new Error("Failed to send magic link email");
-          }
-        },
-      }),
-      // Email one-time code sign-in (the OTP page in @wells/auth).
-      emailOTP({
-        otpLength: 6,
-        expiresIn: 300,
-        sendVerificationOTP: async ({ email, otp }) => {
-          if (!env.RESEND_API_KEY) {
-            console.warn("[auth] RESEND_API_KEY not set — sign-in code not sent for:", email);
-            return;
-          }
-          const from = env.EMAIL_FROM ?? "WellGems <noreply@lehemnetwork.org>";
-          const res = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${env.RESEND_API_KEY}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              from,
-              to: email,
-              subject: `Your WellGems sign-in code: ${otp}`,
-              html: `
-                <p>Your WellGems sign-in code is:</p>
-                <p style="font-size:32px;font-weight:700;letter-spacing:6px">${otp}</p>
-                <p>It expires in 5 minutes. If you did not request this, you can ignore this email.</p>
-              `,
-            }),
-          });
-          if (!res.ok) {
-            const text = await res.text();
-            console.error("[auth] Resend error", res.status, text);
-            throw new Error("Failed to send sign-in code email");
           }
         },
       }),
