@@ -174,7 +174,9 @@ function AmbienceArt({ wellGems }: { wellGems: boolean }) {
   );
 }
 
-type Mode = "in" | "up";
+type Mode = "in" | "up" | "forgot";
+/** What the code on the OTP screen is for. */
+type OtpPurpose = "sign-in" | "verify" | "reset";
 type Step = "choice" | "form" | "otp";
 const OTP_LENGTH = 6;
 const RESEND_SECONDS = 30;
@@ -202,6 +204,7 @@ export function SignIn({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
   const [code, setCode] = useState<string[]>(Array(OTP_LENGTH).fill(""));
+  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>("sign-in");
   const [resendIn, setResendIn] = useState(0);
   const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -230,12 +233,37 @@ export function SignIn({
     setBusy(true);
     setMsg(null);
     try {
-      if (mode === "up") {
+      if (mode === "forgot") {
+        // Always the same message, whether or not the account exists.
+        await auth.emailOtp.requestPasswordReset({ email: email.trim() });
+        setPassword("");
+        setCode(Array(OTP_LENGTH).fill(""));
+        setOtpPurpose("reset");
+        setResendIn(RESEND_SECONDS);
+        setStep("otp");
+        setMsg({ kind: "ok", text: "If that email has an account, a code is on its way." });
+      } else if (mode === "up") {
         const { error } = await auth.signUp.email({ email, password, name: email.split("@")[0] ?? "User", callbackURL: window.location.origin });
         if (error) throw new Error(error.message ?? "Could not create account");
-        setMsg({ kind: "ok", text: "Check your email to confirm your address, then sign in." });
+        // Sign-up emails a 6-digit code (emailOTP plugin); confirm it here,
+        // then sign in with the password just chosen.
+        setCode(Array(OTP_LENGTH).fill(""));
+        setOtpPurpose("verify");
+        setResendIn(RESEND_SECONDS);
+        setStep("otp");
+        setMsg({ kind: "ok", text: "We emailed you a 6-digit code. It expires in 10 minutes." });
       } else {
         const { error } = await auth.signIn.email({ email, password });
+        if (error && /confirm your email/i.test(error.message ?? "")) {
+          // Account exists but the inbox was never proved: send a fresh code.
+          await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "email-verification" });
+          setCode(Array(OTP_LENGTH).fill(""));
+          setOtpPurpose("verify");
+          setResendIn(RESEND_SECONDS);
+          setStep("otp");
+          setMsg({ kind: "ok", text: "Confirm your email first — we just sent you a new code." });
+          return;
+        }
         if (error) throw new Error(error.message ?? "Could not sign in");
         // Session will be picked up by useSession
       }
@@ -276,6 +304,7 @@ export function SignIn({
     try {
       const { error } = await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "sign-in" });
       if (error) throw new Error(error.message ?? "Could not send the code");
+      setOtpPurpose("sign-in");
       setCode(Array(OTP_LENGTH).fill(""));
       setResendIn(RESEND_SECONDS);
       setStep("otp");
@@ -305,6 +334,24 @@ export function SignIn({
     }
   }
 
+  async function resendCode() {
+    if (!auth || busy) return;
+    if (otpPurpose === "sign-in") return sendCode();
+    setBusy(true);
+    setMsg(null);
+    try {
+      if (otpPurpose === "reset") await auth.emailOtp.requestPasswordReset({ email: email.trim() });
+      else await auth.emailOtp.sendVerificationOtp({ email: email.trim(), type: "email-verification" });
+      setCode(Array(OTP_LENGTH).fill(""));
+      setResendIn(RESEND_SECONDS);
+      setMsg({ kind: "ok", text: "A new code is on its way. The old one no longer works." });
+    } catch {
+      setMsg({ kind: "error", text: "Could not send a new code yet. Wait a minute and try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function verifyCode(e: React.FormEvent) {
     e.preventDefault();
     const otp = code.join("");
@@ -315,6 +362,29 @@ export function SignIn({
     setBusy(true);
     setMsg(null);
     try {
+      if (otpPurpose === "verify") {
+        const { error } = await auth.emailOtp.verifyEmail({ email: email.trim(), otp });
+        if (error) throw new Error(error.message ?? "That code did not work. Check it and try again.");
+        setCode(Array(OTP_LENGTH).fill(""));
+        if (password) {
+          const signedIn = await auth.signIn.email({ email: email.trim(), password });
+          if (!signedIn.error) return; // Session will be picked up by useSession
+        }
+        setMode("in");
+        setStep("form");
+        setMsg({ kind: "ok", text: "Email confirmed. Sign in to continue." });
+        return;
+      }
+      if (otpPurpose === "reset") {
+        const { error } = await auth.emailOtp.resetPassword({ email: email.trim(), otp, password });
+        if (error) throw new Error(error.message ?? "That code did not work. Check it and try again.");
+        setCode(Array(OTP_LENGTH).fill(""));
+        setPassword("");
+        setMode("in");
+        setStep("form");
+        setMsg({ kind: "ok", text: "Password changed. Sign in with your new password." });
+        return;
+      }
       const { error } = await auth.signIn.emailOtp({ email: email.trim(), otp });
       if (error) throw new Error(error.message ?? "That code did not work");
       // Session will be picked up by useSession
@@ -398,10 +468,10 @@ export function SignIn({
             <button type="button" className="auth-back" onClick={() => go("choice")} aria-label="Back">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
-            <h1 className="auth-title">{mode === "in" ? "Welcome back" : "Create your account"}</h1>
-            <p className="auth-sub">{mode === "in" ? `Sign in to continue to ${appName}` : "Takes less than a minute"}</p>
+            <h1 className="auth-title">{mode === "in" ? "Welcome back" : mode === "forgot" ? "Reset your password" : "Create your account"}</h1>
+            <p className="auth-sub">{mode === "in" ? `Sign in to continue to ${appName}` : mode === "forgot" ? "We will email you a 6-digit code" : "Takes less than a minute"}</p>
 
-            {google && auth && (
+            {google && auth && mode !== "forgot" && (
               <>
                 <button type="button" className="auth-btn auth-btn--google" disabled={busy} onClick={() => void onGoogle()}>
                   <GoogleG /> Continue with Google
@@ -423,6 +493,7 @@ export function SignIn({
               />
             </label>
 
+            {mode !== "forgot" && (
             <label className="auth-field">
               <span className="auth-label">Password</span>
               <span className="auth-password">
@@ -447,28 +518,42 @@ export function SignIn({
               </span>
               {mode === "up" && <span className="auth-hint">At least 8 characters.</span>}
             </label>
+            )}
 
             {message}
 
             <button className="auth-btn auth-btn--primary auth-submit" type="submit" disabled={busy}>
-              {busy ? "One moment…" : mode === "in" ? "Sign in" : "Create account"}
+              {busy ? "One moment…" : mode === "in" ? "Sign in" : mode === "forgot" ? "Email me a code" : "Create account"}
             </button>
 
-            <div className="auth-secondary">
-              <button type="button" className="auth-link" disabled={busy} onClick={() => void sendCode()}>
-                Email me a code instead
-              </button>
-              <button type="button" className="auth-link" disabled={busy} onClick={() => void sendLink()}>
-                Email me a sign-in link
-              </button>
-            </div>
-            <p className="auth-switch">
-              {mode === "in" ? (
-                <>New to {appName}? <button type="button" className="auth-link auth-link--strong" onClick={() => go("form", "up")}>Sign up</button></>
-              ) : (
-                <>Already have an account? <button type="button" className="auth-link auth-link--strong" onClick={() => go("form", "in")}>Sign in</button></>
-              )}
-            </p>
+            {mode === "forgot" ? (
+              <p className="auth-switch">
+                Remembered it? <button type="button" className="auth-link auth-link--strong" onClick={() => go("form", "in")}>Back to sign in</button>
+              </p>
+            ) : (
+              <>
+                <div className="auth-secondary">
+                  <button type="button" className="auth-link" disabled={busy} onClick={() => void sendCode()}>
+                    Email me a code instead
+                  </button>
+                  <button type="button" className="auth-link" disabled={busy} onClick={() => void sendLink()}>
+                    Email me a sign-in link
+                  </button>
+                  {mode === "in" && (
+                    <button type="button" className="auth-link" disabled={busy} onClick={() => go("form", "forgot")}>
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <p className="auth-switch">
+                  {mode === "in" ? (
+                    <>New to {appName}? <button type="button" className="auth-link auth-link--strong" onClick={() => go("form", "up")}>Sign up</button></>
+                  ) : (
+                    <>Already have an account? <button type="button" className="auth-link auth-link--strong" onClick={() => go("form", "in")}>Sign in</button></>
+                  )}
+                </p>
+              </>
+            )}
             {onSkip && (
               <button type="button" className="auth-link auth-skip" onClick={onSkip}>
                 Continue without an account
@@ -482,12 +567,16 @@ export function SignIn({
             <button type="button" className="auth-back" onClick={() => go("form")} aria-label="Back">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
-            <h1 className="auth-title">Check your email</h1>
+            <h1 className="auth-title">{otpPurpose === "reset" ? "Choose a new password" : "Check your email"}</h1>
             <p className="auth-sub">
-              We sent a {OTP_LENGTH}-digit code to <strong>{email.trim()}</strong>. It expires in 5 minutes.
+              {otpPurpose === "reset" ? (
+                <>Enter the {OTP_LENGTH}-digit code we emailed to <strong>{email.trim()}</strong> and your new password. The code expires in 10 minutes.</>
+              ) : (
+                <>We sent a {OTP_LENGTH}-digit code to <strong>{email.trim()}</strong>. It expires in 10 minutes.</>
+              )}
             </p>
 
-            <div className="auth-code" role="group" aria-label={`${OTP_LENGTH}-digit sign-in code`}>
+            <div className="auth-code" role="group" aria-label={`${OTP_LENGTH}-digit code`}>
               {code.map((digit, i) => (
                 <input
                   key={i}
@@ -506,10 +595,37 @@ export function SignIn({
               ))}
             </div>
 
+            {otpPurpose === "reset" && (
+              <label className="auth-field">
+                <span className="auth-label">New password</span>
+                <span className="auth-password">
+                  <input
+                    className="auth-input"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    placeholder="New password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="auth-eye"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 4.8 9 7s-1.2 3.7-3.1 5.1M6.2 6.2C3.5 7.7 3 10.1 3 12c0 2.2 3.8 7 9 7 1.1 0 2.1-.2 3-.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.8 12s3.2-6.5 9.2-6.5 9.2 6.5 9.2 6.5-3.2 6.5-9.2 6.5S2.8 12 2.8 12z" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>}
+                  </button>
+                </span>
+                <span className="auth-hint">At least 8 characters.</span>
+              </label>
+            )}
+
             {message}
 
-            <button className="auth-btn auth-btn--primary auth-submit" type="submit" disabled={busy || code.join("").length < OTP_LENGTH}>
-              {busy ? "Checking…" : "Verify and sign in"}
+            <button className="auth-btn auth-btn--primary auth-submit" type="submit" disabled={busy || code.join("").length < OTP_LENGTH || (otpPurpose === "reset" && password.length < 8)}>
+              {busy ? "Checking…" : otpPurpose === "verify" ? "Confirm email" : otpPurpose === "reset" ? "Change password" : "Verify and sign in"}
             </button>
 
             <p className="auth-switch">
@@ -517,13 +633,13 @@ export function SignIn({
               {resendIn > 0 ? (
                 <span className="auth-hint">Resend in {resendIn}s</span>
               ) : (
-                <button type="button" className="auth-link auth-link--strong" disabled={busy} onClick={() => void sendCode()}>
+                <button type="button" className="auth-link auth-link--strong" disabled={busy} onClick={() => void resendCode()}>
                   Resend code
                 </button>
               )}
             </p>
-            <button type="button" className="auth-link" onClick={() => go("form")}>
-              Use a different email
+            <button type="button" className="auth-link" onClick={() => go("form", otpPurpose === "sign-in" ? undefined : "in")}>
+              {otpPurpose === "sign-in" ? "Use a different email" : "Back to sign in"}
             </button>
           </form>
         )}
