@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState, useCallback } from 'react';
 import { isThemeChoice, readThemeMirror, writeThemeMirror } from './themeMirror';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Sheet, PlanHost, useBackLayer, withViewTransition } from '@wells/ui';
-import { AuthContext, useSession } from '@wells/auth';
+import { AuthContext, SignIn, useSession, WellGemsOnboarding } from '@wells/auth';
 import { authClient } from './api';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { AmbientHost } from './views/ambient';
@@ -54,23 +54,37 @@ const JourneysScreen = lazy(() => lazyRetry(() => import('./views/journeys').the
 const JourneyDetail = lazy(() => lazyRetry(() => import('./views/journeys').then((m) => ({ default: m.JourneyDetail })))) ;
 const JourneyDayView = lazy(() => lazyRetry(() => import('./views/journeys').then((m) => ({ default: m.JourneyDayView })))) ;
 const ViewFallback = () => <div className="wellsgem-view-loading" role="status" aria-label="Loading" />;
-import { CHIP_TO_WELL, TOPIC_CHIPS } from '@wells/scripture';
 
 type Tab = 'home' | 'wells' | 'activity' | 'profile';
 const TABS: Array<[Tab, string]> = [['home', 'Home'], ['wells', 'Wells'], ['activity', 'Activity'], ['profile', 'Profile']];
 
 function Onboarding({ onDone }: { onDone: () => void }) {
-  const [topic, setTopic] = useState<string>('Courage'); const [mins, setMins] = useState<'3' | '5' | '10'>('5'); const [reflect, setReflect] = useState<'scripture' | 'reflect'>('reflect');
+  const [signIn, setSignIn] = useState(false);
+  const finish = async () => { await setSetting('onboarded', true); onDone(); };
+  if (signIn) return <Sheet label="Sign in" onClose={() => void finish()}><SignIn auth={authClient} brand="WellGems" blurb="Back up your Wells, notes and thread across devices." onSkip={() => void finish()} google={import.meta.env.VITE_GOOGLE_SIGNIN !== 'off'} /></Sheet>;
   return (
-    <Sheet label="Welcome to WellGems" className="wellsgem-onboarding" onClose={() => void setSetting('onboarded', true)}>
-      <p className="label">A QUIET PLACE TO RETURN TO SCRIPTURE</p>
-      <h2>Return to the text.</h2>
-      <p className="mut">Choose a theme and a little time. We’ll prepare a place to begin; you can change everything later.</p>
-      <div className="pills">{TOPIC_CHIPS.map((t) => <button key={t} className="pill" aria-pressed={topic === t} onClick={() => setTopic(t)}>{t}</button>)}</div>
-      <div><div className="label" style={{ marginBottom: 6 }}>How long do you usually have?</div><Seg label="Listening time" value={mins} onChange={setMins} options={[['3', '3 min'], ['5', '5 min'], ['10', '10 min']]} /></div>
-      <div><div className="label" style={{ marginBottom: 6 }}>After each passage</div><Seg label="After the passage" value={reflect} onChange={setReflect} options={[['scripture', 'Scripture only'], ['reflect', 'Add a reflection']]} /></div>
-      <p className="sm mut">Scripture text starts as the World English Bible. You can change translation in Profile. No account is needed to start.</p>
-      <button className="btn primary big" onClick={async () => { await setSetting('currentWell', CHIP_TO_WELL[topic]); await setSetting('listenMinutes', Number(mins)); await setSetting('after', reflect); await setSetting('onboarded', true); onDone(); }}>Start listening</button>
+    <Sheet label="Welcome to WellGems" className="wellsgem-onboarding" onClose={() => void finish()}>
+      <WellGemsOnboarding
+        onPinWells={(ids) => { void setSetting('pinnedWells', ids); if (ids[0]) void setSetting('currentWell', ids[0]); }}
+        onRhythm={(days, remindAt) => {
+          void setSetting('targetDays', days); void setSetting('pendingTargetDays', days);
+          void import('./api').then(({ api }) => api.apiPost('/v1/tapestry/target', { days })).then(() => db.settings.delete('pendingTargetDays')).catch(() => {});
+          if (remindAt) void import('./reminders').then(({ saveReminderPrefs, deviceZone }) => import('@wells/core').then(({ DEFAULT_REMINDERS }) =>
+            saveReminderPrefs({ ...DEFAULT_REMINDERS, tz: deviceZone(), categories: { ...DEFAULT_REMINDERS.categories, daily: { enabled: true, times: [remindAt], days: [0,1,2,3,4,5,6] } } })));
+        }}
+        onFirstListen={(wellId) => {
+          void (async () => {
+            const [{ wellView, loadPassage }, { player, unlockAudio }] = await Promise.all([import('./data'), import('./audio')]);
+            unlockAudio();
+            const w = await wellView(wellId); if (!w?.items[0]) return;
+            const passage = await loadPassage(w.items[0].key);
+            player.play([{ key: passage.key, title: passage.title, text: passage.text, wellId: w.id, wellName: w.name, index: 0 }]);
+          })();
+        }}
+        onSync={() => setSignIn(true)}
+        onSignIn={() => setSignIn(true)}
+        onDone={() => void finish()}
+      />
     </Sheet>
   );
 }

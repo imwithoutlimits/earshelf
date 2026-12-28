@@ -1,0 +1,27 @@
+.ob-screen{--ob-primary:#0a37b6;--ob-deep:#071247;--ob-accent:#f7bb1c;--ob-bg:#f7f9ff;--ob-ink:#071247;--ob-muted:#4a5578;min-height:100dvh;box-sizing:border-box;padding:max(24px,env(safe-area-inset-top)) 22px max(28px,env(safe-area-inset-bottom));background:var(--ob-bg);color:var(--ob-ink);display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.ob-screen--wellgems{--ob-primary:#6b1e3f;--ob-deep:#160d13;--ob-accent:#e8ae3e;--ob-bg:#160d13;--ob-ink:#fdf9f2;--ob-muted:#d8c3cc;background:radial-gradient(120% 70% at 50% 0%,#3a1226 0%,var(--ob-deep) 60%)}
+.ob-screen h1{margin:0;font-size:1.9rem;line-height:1.15;letter-spacing:-.02em;max-width:22ch}
+.ob-screen--wellgems h1{font-family:Newsreader,Georgia,serif;font-weight:600}
+.ob-sub{margin:0;color:var(--ob-muted);line-height:1.55;max-width:36ch}
+.ob-wordmark{font-size:1.5rem;font-weight:800;margin:8px 0 0}
+.ob-screen--wellgems .ob-wordmark{font-family:Newsreader,Georgia,serif}
+.ob-constellation{color:var(--ob-accent);letter-spacing:.6em;line-height:2}
+.ob-shelf{color:var(--ob-primary);font-size:1.6rem;letter-spacing:.3em}
+.ob-dots{display:flex;gap:8px}.ob-dot{width:8px;height:8px;border-radius:50%;background:var(--ob-muted);opacity:.4}.ob-dot--on{background:var(--ob-accent);opacity:1;width:22px;border-radius:99px}
+.ob-cta{width:100%;max-width:420px;min-height:56px;border:0;border-radius:99px;background:var(--ob-accent);color:var(--ob-deep);font:inherit;font-weight:800;cursor:pointer;margin-top:auto}
+.ob-screen--finishora .ob-cta{background:var(--ob-primary);color:#fff}
+.ob-cta:disabled{opacity:.5}
+.ob-link{background:none;border:0;color:var(--ob-accent);font:inherit;font-weight:700;cursor:pointer;padding:10px}
+.ob-screen--finishora .ob-link{color:var(--ob-primary)}
+.ob-cards{display:flex;flex-direction:column;gap:10px;width:100%;max-width:440px;overflow-y:auto}
+.ob-card{display:flex;flex-direction:column;gap:3px;text-align:left;padding:15px 17px;border-radius:18px;border:1.5px solid color-mix(in srgb,var(--ob-muted) 45%,transparent);background:color-mix(in srgb,var(--ob-bg) 82%,#fff);color:var(--ob-ink);font:inherit;cursor:pointer}
+.ob-screen--wellgems .ob-card{background:#241019}
+.ob-card span{color:var(--ob-muted);font-size:.9rem;line-height:1.45}
+.ob-card em{color:var(--ob-accent);font-style:normal;font-weight:800;font-size:.82rem}
+.ob-screen--finishora .ob-card em{color:var(--ob-primary)}
+.ob-card--on{border-color:var(--ob-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--ob-accent) 55%,transparent)}
+.ob-pills{display:flex;gap:9px;flex-wrap:wrap;justify-content:center}
+.ob-pill{min-height:48px;padding:0 18px;border-radius:99px;border:1.5px solid var(--ob-muted);background:none;color:var(--ob-ink);font:inherit;font-weight:700;cursor:pointer}
+.ob-pill--on{background:var(--ob-accent);border-color:var(--ob-accent);color:var(--ob-deep)}
+.ob-screen--finishora .ob-pill--on{background:var(--ob-primary);border-color:var(--ob-primary);color:#fff}
+.ob-toggle{display:flex;gap:10px;align-items:center;color:var(--ob-muted);font-weight:600}

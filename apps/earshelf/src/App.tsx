@@ -8,7 +8,7 @@ import { WellsIcon } from './components/WellsIcon';
 import { openBillingPortal, planStore, startCheckout } from './billing';
 import { ResumeLoader } from './components/ResumeLoader';
 import { db, ensureDefaultWells, getSetting, setSetting } from './db';
-import { AuthContext, SignIn, useSession } from './auth';
+import { AuthContext, FinishoraOnboarding, SignIn, useSession } from './auth';
 import { startSync, stopSync, syncNow, useSyncStatus } from './sync';
 import { installServerVoice } from './serverVoice';
 import { THEME_COLOR, chooseRate, player, startListeningMeter, useLook, usePlan, useRateSync, useSetting, type ThemeSetting } from './hooks';
@@ -55,6 +55,8 @@ export default function App() {
   const accountName = account?.user.name ?? account?.user.email?.split('@')[0] ?? 'Listener';
   const avatarUrl = account?.user.image ?? undefined;
   const [localOnly, setLocalOnly] = useState(() => localStorage.getItem('earshelf-local-only') === '1');
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem('earshelf-onboarded') === '1');
+  const [showSignIn, setShowSignIn] = useState(false);
   const sync = useSyncStatus();
   const plan = usePlan();
   const caps = useCapabilities(!!session);
@@ -361,7 +363,24 @@ export default function App() {
   };
 
   if (!ready) return <div className="splash wells-splash" role="status"><img className="splash-mark" src="/icons/icon-512.png" alt="" aria-hidden="true" /><strong>Finishora</strong><span>A private reading room that listens.</span></div>;
-  if (!session && !localOnly) return <SignIn onSkip={() => { localStorage.setItem('earshelf-local-only', '1'); setLocalOnly(true); }} />;
+  if (!session && !localOnly) {
+    const finishLocal = () => { localStorage.setItem('earshelf-onboarded', '1'); localStorage.setItem('earshelf-welcomed', '1'); localStorage.setItem('earshelf-local-only', '1'); setOnboarded(true); setLocalOnly(true); };
+    if (showSignIn || onboarded) return <SignIn onSkip={finishLocal} />;
+    return <FinishoraOnboarding
+      onSaves={(ids) => { void setSetting('readingInterests', ids); void ensureDefaultWells().then(async () => {
+        const map: Record<string, string[]> = { books: ['Fiction'], articles: ['Articles'], research: ['Research', 'Reference'], notes: ['Work'] };
+        const names = ids.flatMap((id) => map[id] ?? []);
+        const wells = await db.wells.toArray();
+        await setSetting('pinnedWells', wells.filter((w) => names.includes(w.name)).map((w) => w.id));
+      }); }}
+      onRhythm={(minutes, days) => { void setSetting('dailyMinutes', minutes); void setSetting('weeklyTarget', days); }}
+      onFirstListen={() => { player.prime(); finishLocal(); void import('./sample').then(({ ensureSampleDocument }) => ensureSampleDocument()).then((id) => requestStart(id)); }}
+      onImport={() => { finishLocal(); setImportMode('file'); setImporting(true); }}
+      onSync={() => setShowSignIn(true)}
+      onSignIn={() => setShowSignIn(true)}
+      onDone={finishLocal}
+    />;
+  }
 
   return (
     <AuthContext.Provider value={session}>

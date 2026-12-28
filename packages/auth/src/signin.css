@@ -244,3 +244,18 @@
   .auth-screen:not(#_) .auth-code { gap: 6px !important; }
   .auth-screen:not(#_) .auth-code-box { height: 54px !important; font-size: 1.25rem !important; }
 }
+
+/* Distinct ambience: WellGems shade / Finishora shelf+chair */
+.auth-screen:not(#_) .auth-art-shade { fill: var(--auth-deep); opacity: .18; }
+.auth-screen:not(#_) .auth-art-dapple { fill: var(--auth-accent); opacity: .5; }
+.auth-screen:not(#_) .auth-art-legs { fill: var(--auth-deep); opacity: .85; }
+.auth-screen:not(#_) .auth-art-shelf { fill: var(--auth-deep); opacity: .92; }
+.auth-screen:not(#_) .auth-art-shelf-line { stroke: var(--auth-accent); stroke-width: 4; }
+.auth-screen:not(#_) .auth-art-spine--a { fill: var(--auth-primary); }
+.auth-screen:not(#_) .auth-art-spine--b { fill: var(--auth-accent); }
+.auth-screen:not(#_) .auth-art-spine--c { fill: #ffffff; stroke: var(--auth-primary); stroke-width: 2; }
+.auth-screen:not(#_) .auth-art-chair { fill: var(--auth-primary); opacity: .9; }
+.auth-screen:not(#_) .auth-art-chair-arm { fill: var(--auth-deep); opacity: .9; }
+.auth-screen:not(#_) .auth-art-ring-track { fill: none; stroke: var(--auth-line); stroke-width: 7; }
+.auth-screen:not(#_) .auth-art-ring { fill: none; stroke: var(--auth-accent); stroke-width: 7; stroke-linecap: round; }
+.auth-screen:not(#_) .auth-art-check { fill: none; stroke: var(--auth-primary); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }

@@ -88,38 +88,88 @@ function WaveHeader() {
 }
 
 /**
- * Ambience illustration: a reader with headphones under a tree, sound
- * drifting up into the branches. Inline SVG in brand colours only.
+ * Distinct ambience per app (never the same scene recoloured):
+ * WellGems — figure seated in shade, back rested against the trunk,
+ * canopy overhead, dappled light, sound drifting into branches.
+ * Finishora — reader in an armchair beside a bookshelf/stack, headphones
+ * on, finish-line progress ring and completion check.
  */
-function AmbienceArt() {
+function AmbienceArt({ wellGems }: { wellGems: boolean }) {
+  if (wellGems) {
+    return (
+      <svg className="auth-art" viewBox="0 0 360 240" role="img" aria-label="A reader with headphones resting in the shade, back against a tree trunk" focusable="false">
+        <path className="auth-art-ground" d="M8 214 C90 196 150 226 224 212 C282 201 326 210 352 204 L352 240 L8 240 Z" />
+        {/* shade pool the figure sits inside */}
+        <ellipse className="auth-art-shade" cx="176" cy="216" rx="118" ry="17" />
+        {/* trunk directly behind the figure's back */}
+        <path className="auth-art-trunk" d="M150 218 C154 176 152 140 142 108 L166 102 C172 138 174 178 178 218 Z" />
+        <path className="auth-art-trunk" d="M156 128 C128 112 106 92 96 66 L110 60 C120 84 138 102 160 114 Z" />
+        <path className="auth-art-trunk" d="M162 120 C192 106 214 88 226 62 L212 56 C202 82 184 100 160 108 Z" />
+        {/* canopy overhead, covering figure — no exposed sun */}
+        <circle className="auth-art-leaf auth-art-leaf--deep" cx="104" cy="66" r="46" />
+        <circle className="auth-art-leaf" cx="164" cy="42" r="52" />
+        <circle className="auth-art-leaf auth-art-leaf--deep" cx="226" cy="66" r="44" />
+        <circle className="auth-art-leaf auth-art-leaf--accent" cx="132" cy="82" r="30" />
+        <circle className="auth-art-leaf" cx="198" cy="84" r="32" />
+        <circle className="auth-art-fruit" cx="112" cy="58" r="5" />
+        <circle className="auth-art-fruit" cx="176" cy="36" r="5" />
+        <circle className="auth-art-fruit" cx="228" cy="72" r="5" />
+        {/* dappled light through leaves */}
+        <circle className="auth-art-dapple" cx="120" cy="150" r="7" />
+        <circle className="auth-art-dapple" cx="238" cy="140" r="6" />
+        <circle className="auth-art-dapple" cx="206" cy="196" r="8" />
+        {/* sound drifting up into branches */}
+        <path className="auth-art-sound" d="M238 104 q14 14 0 30" />
+        <path className="auth-art-sound auth-art-sound--accent" d="M222 116 q10 10 0 20" />
+        {/* figure: back rested on trunk (x~164), legs stretched in shade */}
+        <circle className="auth-art-head" cx="182" cy="140" r="16" />
+        <path className="auth-art-body" d="M156 218 C156 188 164 162 182 158 C198 162 206 186 204 218 Z" />
+        <path className="auth-art-legs" d="M184 208 C214 210 238 214 256 220 L252 231 C228 226 204 224 182 222 Z" />
+        <path className="auth-art-book" d="M170 194 C182 187 193 187 200 194 C207 187 218 187 230 194 L230 212 C218 206 207 206 200 212 C193 206 182 206 170 212 Z" />
+        <path className="auth-art-book-spine" d="M200 194 L200 212" />
+        <path className="auth-art-phones" d="M165 140 a17 17 0 0 1 34 0" />
+        <rect className="auth-art-phone-cup" x="160" y="136" width="10" height="18" rx="5" />
+        <rect className="auth-art-phone-cup" x="194" y="136" width="10" height="18" rx="5" />
+      </svg>
+    );
+  }
   return (
-    <svg className="auth-art" viewBox="0 0 360 240" role="img" aria-label="A reader with headphones resting under a tree" focusable="false">
-      <circle className="auth-art-sun" cx="302" cy="46" r="24" />
-      <path className="auth-art-ground" d="M8 214 C90 196 150 226 224 212 C282 201 326 210 352 204 L352 240 L8 240 Z" />
-      {/* tree */}
-      <path className="auth-art-trunk" d="M96 214 C100 178 98 150 88 124 L104 118 C110 146 112 178 116 214 Z" />
-      <path className="auth-art-trunk" d="M100 140 C78 126 62 108 56 88 L68 82 C76 100 88 114 104 124 Z" />
-      <path className="auth-art-trunk" d="M104 132 C126 120 140 104 146 84 L134 78 C128 98 116 112 100 120 Z" />
-      <circle className="auth-art-leaf auth-art-leaf--deep" cx="72" cy="76" r="38" />
-      <circle className="auth-art-leaf" cx="118" cy="52" r="44" />
-      <circle className="auth-art-leaf auth-art-leaf--deep" cx="156" cy="84" r="34" />
-      <circle className="auth-art-leaf auth-art-leaf--accent" cx="96" cy="96" r="26" />
-      <circle className="auth-art-fruit" cx="76" cy="66" r="5" />
-      <circle className="auth-art-fruit" cx="128" cy="44" r="5" />
-      <circle className="auth-art-fruit" cx="150" cy="88" r="5" />
-      {/* sound drifting from reader to branches */}
-      <path className="auth-art-sound" d="M212 96 q14 14 0 30" />
-      <path className="auth-art-sound" d="M228 86 q20 24 0 50" />
-      <path className="auth-art-sound auth-art-sound--accent" d="M196 108 q10 10 0 20" />
-      {/* reader */}
-      <circle className="auth-art-head" cx="252" cy="134" r="17" />
-      <path className="auth-art-body" d="M224 214 C224 184 234 158 252 154 C270 158 280 184 280 214 Z" />
-      <path className="auth-art-book" d="M222 196 C236 188 248 188 256 196 C264 188 276 188 290 196 L290 216 C276 209 264 209 256 216 C248 209 236 209 222 216 Z" />
-      <path className="auth-art-book-spine" d="M256 196 L256 216" />
-      {/* headphones */}
-      <path className="auth-art-phones" d="M234 134 a18 18 0 0 1 36 0" />
-      <rect className="auth-art-phone-cup" x="229" y="130" width="10" height="18" rx="5" />
-      <rect className="auth-art-phone-cup" x="265" y="130" width="10" height="18" rx="5" />
+    <svg className="auth-art" viewBox="0 0 360 240" role="img" aria-label="A reader with headphones in an armchair beside a stack of finished books" focusable="false">
+      <path className="auth-art-ground" d="M8 220 L352 220 L352 240 L8 240 Z" />
+      {/* bookshelf */}
+      <rect className="auth-art-shelf" x="28" y="42" width="104" height="178" rx="8" />
+      <path className="auth-art-shelf-line" d="M28 102 L132 102 M28 162 L132 162" />
+      <rect className="auth-art-spine auth-art-spine--a" x="40" y="58" width="14" height="44" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--b" x="58" y="52" width="14" height="50" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--c" x="76" y="62" width="14" height="40" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--b" x="40" y="118" width="14" height="44" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--c" x="58" y="112" width="14" height="50" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--a" x="76" y="122" width="14" height="40" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--c" x="40" y="178" width="14" height="42" rx="3" />
+      <rect className="auth-art-spine auth-art-spine--a" x="58" y="172" width="14" height="48" rx="3" />
+      {/* progress ring + completion check: finish what you save */}
+      <circle className="auth-art-ring-track" cx="292" cy="62" r="30" />
+      <path className="auth-art-ring" d="M292 32 a30 30 0 1 1 -21 51" />
+      <path className="auth-art-check" d="M278 62 l10 10 l20 -22" />
+      {/* armchair */}
+      <path className="auth-art-chair" d="M176 220 L176 138 C176 118 192 106 214 106 L238 106 C260 106 274 118 274 138 L274 220 L252 220 L252 178 L198 178 L198 220 Z" />
+      <rect className="auth-art-chair-arm" x="164" y="156" width="30" height="52" rx="14" />
+      <rect className="auth-art-chair-arm" x="258" y="156" width="30" height="52" rx="14" />
+      {/* reader in chair */}
+      <circle className="auth-art-head" cx="226" cy="128" r="16" />
+      <path className="auth-art-body" d="M200 180 C200 154 210 140 226 140 C242 140 252 154 252 180 Z" />
+      <path className="auth-art-book" d="M196 168 C208 161 219 161 226 168 C233 161 244 161 256 168 L256 186 C244 180 233 180 226 186 C219 180 208 180 196 186 Z" />
+      <path className="auth-art-book-spine" d="M226 168 L226 186" />
+      <path className="auth-art-phones" d="M209 128 a17 17 0 0 1 34 0" />
+      <rect className="auth-art-phone-cup" x="204" y="124" width="10" height="18" rx="5" />
+      <rect className="auth-art-phone-cup" x="238" y="124" width="10" height="18" rx="5" />
+      {/* sound waves toward shelf */}
+      <path className="auth-art-sound" d="M176 104 q-14 14 0 30" />
+      <path className="auth-art-sound auth-art-sound--accent" d="M160 94 q-20 24 0 50" />
+      {/* finished stack */}
+      <rect className="auth-art-spine auth-art-spine--b" x="292" y="204" width="52" height="12" rx="4" />
+      <rect className="auth-art-spine auth-art-spine--a" x="298" y="190" width="44" height="12" rx="4" />
+      <rect className="auth-art-spine auth-art-spine--c" x="304" y="176" width="36" height="12" rx="4" />
     </svg>
   );
 }
@@ -318,7 +368,7 @@ export function SignIn({
 
         {step === "choice" && (
           <section className="auth-panel auth-choice" aria-label={`Sign in or create a ${appName} account`}>
-            <AmbienceArt />
+            <AmbienceArt wellGems={wellGems} />
             <h1 className="auth-title">{wellGems ? "A place to return to the text." : "Make room for listening."}</h1>
             <p className="auth-sub">{blurb}</p>
             {message}
