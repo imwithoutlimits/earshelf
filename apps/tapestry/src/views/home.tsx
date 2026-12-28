@@ -263,7 +263,7 @@ export function Home() {
       <div style={{ marginTop: 22, paddingBottom: 12 }}>
         <div className="sm tx" style={{ fontWeight: 500, marginBottom: 4 }}>Pinned wells</div>
         {pins.length === 0 && <p className="sm mut">Pin a well in the Wells tab and it will be here, one tap away.</p>}
-        {pins.map((w) => <button key={w.id} className="item" onClick={() => nav.go({ t: 'well', id: w.id })}><span className="no" aria-hidden><Icon n="pin" s={18} /></span><span className="t grow">{w.name}</span><span className="sm mut">{w.items.length} passages</span></button>)}
+        {pins.map((w) => <button key={w.id} className="item" onClick={() => nav.go({ t: 'well', id: w.id })}><span className="no" aria-hidden><Icon n="pin" s={18} /></span><span className="t grow">{w.name}</span><span className="sm mut" style={{ paddingRight: 14, flex: 'none' }}>{w.items.length} passages</span></button>)}
       </div>
     </div>
   );
