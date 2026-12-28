@@ -25,3 +25,8 @@
 .ob-pill--on{background:var(--ob-accent);border-color:var(--ob-accent);color:var(--ob-deep)}
 .ob-screen--finishora .ob-pill--on{background:var(--ob-primary);border-color:var(--ob-primary);color:#fff}
 .ob-toggle{display:flex;gap:10px;align-items:center;color:var(--ob-muted);font-weight:600}
+/* Full-bleed on mobile: no sheet frame, side margins or handle (both apps). */
+.sheet:has(.ob-screen):not(#_){width:100%!important;max-width:none!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;padding:0!important;border-radius:0!important;overflow-y:auto}
+.sheet:has(.ob-screen):not(#_) .sheet-handle{display:none!important}
+.ob-screen{width:100%}
+@media (max-width:640px){.sheet:has(.ob-screen):not(#_){width:100vw!important}}

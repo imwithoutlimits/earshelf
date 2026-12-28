@@ -78,6 +78,7 @@ function Onboarding({ onDone }: { onDone: () => void }) {
             unlockAudio();
             const w = await wellView(wellId); if (!w?.items[0]) return;
             const passage = await loadPassage(w.items[0].key);
+            if (!passage) return;
             player.play([{ key: passage.key, title: passage.title, text: passage.text, wellId: w.id, wellName: w.name, index: 0 }]);
           })();
         }}

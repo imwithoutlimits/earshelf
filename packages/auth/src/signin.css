@@ -5,7 +5,8 @@
  * (styles.css / modern.css, light or dark) can repaint auth — the old
  * WellGems login rendered full maroon and the tabs grey for that reason.
  */
-.sheet:has(.auth-screen):not(#_) { height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important; overflow-y: auto; padding: 0 !important; }
+.sheet:has(.auth-screen):not(#_) { width: 100% !important; max-width: none !important; height: 100dvh !important; max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important; overflow-y: auto; padding: 0 !important; }
+@media (max-width: 640px) { .sheet:has(.auth-screen):not(#_) { width: 100vw !important; } }
 .sheet:has(.auth-screen):not(#_) .sheet-handle { display: none !important; }
 
 .auth-screen:not(#_) {
