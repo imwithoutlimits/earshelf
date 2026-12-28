@@ -284,7 +284,7 @@ async function applyDocuments(rows: Row[], pending: Set<string>): Promise<string
     await setSetting(`sync:doc:${r.id}`, r.updated_at);
    } catch (error) {
      // One missing/corrupt payload must not block restoring the rest of the library.
-     failures.push(`document ${r.id}: ${error instanceof Error ? error.message : 'download failed'}`);
+     failures.push(`document ${remote.id}: ${error instanceof Error ? error.message : 'download failed'}`);
    }
   }
   return failures;
