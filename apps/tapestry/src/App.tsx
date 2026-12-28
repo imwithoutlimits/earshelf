@@ -17,21 +17,42 @@ import { startPrefsSync } from './sync';
 
 // Keep the application shell small on startup. Each tab and secondary screen is
 // loaded only when first opened, rather than parsing every feature before Home paints.
-const Home = lazy(() => import('./views/home').then((m) => ({ default: m.Home })));
-const Wells = lazy(() => import('./views/wells').then((m) => ({ default: m.Wells })));
-const WellDetail = lazy(() => import('./views/wells').then((m) => ({ default: m.WellDetail })));
-const SaveSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.SaveSheet })));
-const NewWellSheet = lazy(() => import('./views/wells').then((m) => ({ default: m.NewWellSheet })));
-const Activity = lazy(() => import('./views/activity').then((m) => ({ default: m.Activity })));
-const Search = lazy(() => import('./views/search').then((m) => ({ default: m.Search })));
-const PassageView = lazy(() => import('./views/passage').then((m) => ({ default: m.PassageView })));
-const Memorize = lazy(() => import('./views/passage').then((m) => ({ default: m.Memorize })));
-const MiniPlayer = lazy(() => import('./views/player').then((m) => ({ default: m.MiniPlayer })));
-const PlayerView = lazy(() => import('./views/player').then((m) => ({ default: m.PlayerView })));
-const Profile = lazy(() => import('./views/profile').then((m) => ({ default: m.Profile })));
-const JourneysScreen = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneysScreen })));
-const JourneyDetail = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDetail })));
-const JourneyDayView = lazy(() => import('./views/journeys').then((m) => ({ default: m.JourneyDayView })));
+
+// Chunk loads can fail transiently, or persistently when the service worker's
+// precache holds a poisoned entry (reloads then serve the same bad chunk).
+// Retry once; if it still fails, purge Cache Storage + unregister the SW and
+// cache-busted reload (guarded to once per 5 min) so fresh chunks load.
+async function purgeAndReload(): Promise<boolean> {
+  const k = 'wellgems-chunk-purge';
+  const last = Number(sessionStorage.getItem(k) || 0);
+  if (Date.now() - last < 5 * 60 * 1000) return false;
+  sessionStorage.setItem(k, String(Date.now()));
+  try { const keys = await caches.keys(); await Promise.all(keys.map((key) => caches.delete(key))); } catch { /* ignore */ }
+  try { const regs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((regs || []).map((r) => r.unregister())); } catch { /* ignore */ }
+  const url = new URL(location.href); url.searchParams.set('v', String(Date.now()));
+  location.replace(url.toString());
+  return true;
+}
+function lazyRetry<T>(load: () => Promise<T>): Promise<T> {
+  return load().catch(() => new Promise<T>((res, rej) =>
+    setTimeout(() => load().then(res, (e) => { void purgeAndReload().then((reloading) => { if (!reloading) rej(e); }); }), 600)));
+}
+window.addEventListener('vite:preloadError', (e) => { e.preventDefault(); void purgeAndReload(); });
+const Home = lazy(() => lazyRetry(() => import('./views/home').then((m) => ({ default: m.Home })))) ;
+const Wells = lazy(() => lazyRetry(() => import('./views/wells').then((m) => ({ default: m.Wells })))) ;
+const WellDetail = lazy(() => lazyRetry(() => import('./views/wells').then((m) => ({ default: m.WellDetail })))) ;
+const SaveSheet = lazy(() => lazyRetry(() => import('./views/wells').then((m) => ({ default: m.SaveSheet })))) ;
+const NewWellSheet = lazy(() => lazyRetry(() => import('./views/wells').then((m) => ({ default: m.NewWellSheet })))) ;
+const Activity = lazy(() => lazyRetry(() => import('./views/activity').then((m) => ({ default: m.Activity })))) ;
+const Search = lazy(() => lazyRetry(() => import('./views/search').then((m) => ({ default: m.Search })))) ;
+const PassageView = lazy(() => lazyRetry(() => import('./views/passage').then((m) => ({ default: m.PassageView })))) ;
+const Memorize = lazy(() => lazyRetry(() => import('./views/passage').then((m) => ({ default: m.Memorize })))) ;
+const MiniPlayer = lazy(() => lazyRetry(() => import('./views/player').then((m) => ({ default: m.MiniPlayer })))) ;
+const PlayerView = lazy(() => lazyRetry(() => import('./views/player').then((m) => ({ default: m.PlayerView })))) ;
+const Profile = lazy(() => lazyRetry(() => import('./views/profile').then((m) => ({ default: m.Profile })))) ;
+const JourneysScreen = lazy(() => lazyRetry(() => import('./views/journeys').then((m) => ({ default: m.JourneysScreen })))) ;
+const JourneyDetail = lazy(() => lazyRetry(() => import('./views/journeys').then((m) => ({ default: m.JourneyDetail })))) ;
+const JourneyDayView = lazy(() => lazyRetry(() => import('./views/journeys').then((m) => ({ default: m.JourneyDayView })))) ;
 const ViewFallback = () => <div className="wellsgem-view-loading" role="status" aria-label="Loading" />;
 import { CHIP_TO_WELL, TOPIC_CHIPS } from '@wells/scripture';
 
