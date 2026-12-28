@@ -40,7 +40,7 @@ export function PassageView({ k, wellId, reflectOnOpen = false }: { k: string; w
   const chapterHighlights = useLiveQuery(() => p && ref ? db.highlights.where('ref').anyOf(p.verses.map((v) => `${ref.book.code}.${ref.chapter}.${v.n}`)).toArray() : Promise.resolve([] as HighlightRow[]), [k, p], [] as HighlightRow[]);
   const [folder, setFolder] = useState('other');
   const [customHl, setCustomHl] = useState(''); const [pickingHl, setPickingHl] = useState(false);
-  const wellItem = useLiveQuery(() => wellId ? db.items.where('wellId').equals(wellId).filter((i) => i.key === k).first() : Promise.resolve(undefined), [wellId, k], undefined);
+  const wellItem = useLiveQuery(async () => wellId ? await db.items.where('wellId').equals(wellId).filter((i) => i.ref === k).first() : undefined, [wellId, k], undefined);
   const notes = useLiveQuery(() => db.notes.where('ref').equals(k).toArray(), [k], []);
   useEffect(() => { void loadPassage(k).then(setP); setSelectedVerses([]); setHighlightPicker(false); setStudyKey(k); }, [k]);
   useEffect(() => {
