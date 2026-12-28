@@ -30,3 +30,6 @@
 .sheet:has(.ob-screen):not(#_) .sheet-handle{display:none!important}
 .ob-screen{width:100%}
 @media (max-width:640px){.sheet:has(.ob-screen):not(#_){width:100vw!important}}
+.ob-next{align-self:flex-end;width:56px;height:56px;border:0;border-radius:50%;background:var(--ob-accent);color:var(--ob-deep);font-size:1.5rem;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.ob-screen--finishora .ob-next{background:var(--ob-primary);color:#fff}
+.ob-next:disabled{opacity:.5}

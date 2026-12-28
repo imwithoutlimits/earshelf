@@ -27,6 +27,10 @@ const FINISHORA_SAVES: WellChoice[] = [
   { id: "notes", name: "Notes & documents", blurb: "Your own writing, read back to you." },
 ];
 
+function NextArrow({ onNext, disabled }: { onNext: () => void; disabled?: boolean }) {
+  return <button type="button" className="ob-next" aria-label="Next slide" disabled={disabled} onClick={onNext}>→</button>;
+}
+
 function Dots({ step }: { step: number }) {
   return <div className="ob-dots" aria-label={`Step ${step + 1} of 4`}>{[0,1,2,3].map(i => <span key={i} className={i === step ? "ob-dot ob-dot--on" : "ob-dot"} />)}</div>;
 }
@@ -55,6 +59,7 @@ export function WellGemsOnboarding({ onPinWells, onRhythm, onFirstListen, onSync
         <p className="ob-sub">Curated Wells of passages for the season you are walking through today.</p>
         <button className="ob-cta" onClick={() => setStep(1)}>Choose your Wells</button>
         <button className="ob-link" onClick={onSignIn}>Already have a thread? Sign in</button>
+        <NextArrow onNext={() => setStep(1)} />
       </>}
       {step === 1 && <>
         <h1>Which Wells do you need right now?</h1>
@@ -65,6 +70,7 @@ export function WellGemsOnboarding({ onPinWells, onRhythm, onFirstListen, onSync
           </button>))}</div>
         <button className="ob-cta" disabled={picked.length < 1} onClick={() => { onPinWells(picked); setStep(2); }}>Pin {picked.length} Well{picked.length === 1 ? "" : "s"}</button>
         <button className="ob-link" onClick={() => setStep(2)}>Skip for now</button>
+        <NextArrow disabled={picked.length < 1} onNext={() => { onPinWells(picked); setStep(2); }} />
       </>}
       {step === 2 && <>
         <h1>Weave a gentle weekly thread.</h1>
@@ -73,6 +79,7 @@ export function WellGemsOnboarding({ onPinWells, onRhythm, onFirstListen, onSync
           <button key={d} role="radio" aria-checked={days === d} className={days === d ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setDays(d)}>{d} days</button>))}</div>
         <label className="ob-toggle"><input type="checkbox" checked={remind} onChange={e => setRemind(e.target.checked)} /> Remind me gently at 8:00 AM</label>
         <button className="ob-cta" onClick={() => { onRhythm(days, remind ? "08:00" : null); setStep(3); }}>Set {days}-day target</button>
+        <NextArrow onNext={() => { onRhythm(days, remind ? "08:00" : null); setStep(3); }} />
       </>}
       {step === 3 && <>
         <h1>Your first Well is ready.</h1>
@@ -109,6 +116,7 @@ export function FinishoraOnboarding({ onSaves, onRhythm, onFirstListen, onImport
         <p className="ob-sub">Books, articles and research you keep meaning to read — turned into listening you actually complete.</p>
         <button className="ob-cta" onClick={() => setStep(1)}>Build my shelf</button>
         <button className="ob-link" onClick={onSignIn}>Already have a shelf? Sign in</button>
+        <NextArrow onNext={() => setStep(1)} />
       </>}
       {step === 1 && <>
         <h1>What piles up unread?</h1>
@@ -119,6 +127,7 @@ export function FinishoraOnboarding({ onSaves, onRhythm, onFirstListen, onImport
           </button>))}</div>
         <button className="ob-cta" disabled={picked.length < 1} onClick={() => { onSaves(picked); setStep(2); }}>Continue</button>
         <button className="ob-link" onClick={() => setStep(2)}>Skip for now</button>
+        <NextArrow disabled={picked.length < 1} onNext={() => { onSaves(picked); setStep(2); }} />
       </>}
       {step === 2 && <>
         <h1>Small listening, finished books.</h1>
@@ -128,6 +137,7 @@ export function FinishoraOnboarding({ onSaves, onRhythm, onFirstListen, onImport
         <div className="ob-pills" aria-label="Days a week">{[3,4,5,6,7].map(d => (
           <button key={d} className={days === d ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setDays(d)}>{d} days</button>))}</div>
         <button className="ob-cta" onClick={() => { onRhythm(minutes, days); setStep(3); }}>Set my pace</button>
+        <NextArrow onNext={() => { onRhythm(minutes, days); setStep(3); }} />
       </>}
       {step === 3 && <>
         <h1>Your first finish starts now.</h1>
