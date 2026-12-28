@@ -273,3 +273,10 @@ body { font-size: var(--text-body); }
 .wellsgem-topbar{display:flex;align-items:center;justify-content:space-between;flex:none;padding:calc(env(safe-area-inset-top,0px) + 8px) 18px 6px;background:var(--bg);z-index:30}
 .wellsgem-topbar>span{font:600 1.5rem/1 var(--font-reading,serif);letter-spacing:-.03em;color:var(--ink)}
 .sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Buttons and the mini player stand out from the page in every theme. */
+.btn:not(.primary), .pill:not([aria-pressed="true"]), .mini { border: 1px solid color-mix(in srgb, var(--ink) 38%, transparent) !important; }
+.btn:not(.primary), .mini { background-color: color-mix(in srgb, var(--ink) 16%, var(--bg)) !important; }
+.mini { box-shadow: 0 8px 22px rgba(0,0,0,.35) !important; }
+/* A slim single-line notification in the theme's own colours. */
+.toast { left: 12px !important; right: 12px !important; max-width: 520px; margin-inline: auto; transform: none !important; translate: none !important; width: auto !important; border-radius: 10px !important; padding: 9px 14px !important; font-size: 13px !important; line-height: 1.3 !important; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surf) !important; color: var(--ink) !important; border: 1px solid color-mix(in srgb, var(--ink) 40%, transparent); animation: none !important; }

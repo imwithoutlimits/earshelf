@@ -3,7 +3,7 @@ import { AtSign } from 'lucide-react';
 import { askConfirm, askText } from '@wells/ui';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpen, ChevronRight, Copy, KeyRound, Lock, Share2, Trash2, Unlock as LockOpen } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Copy, KeyRound, Lock, Share2, Trash2, Unlock as LockOpen } from 'lucide-react';
 import { Sheet, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { formatReference, parseRefKey } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
@@ -41,12 +41,12 @@ function NotesVault({ onClose }: { onClose: () => void }) {
   const [open, setOpen] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [pin, setPin] = useState(''); const [setting, setSettingPin] = useState(false);
   const locked = !!lock && !open;
-  const folders = useFolders(); const [at, setAt] = useState('other'); const [painting, setPainting] = useState(false); const [menu, setMenu] = useState<string | null>(null); const [moving, setMoving] = useState(false);
+  const folders = useFolders(); const [at, setAt] = useState('other'); const [inside, setInside] = useState(false); const [painting, setPainting] = useState(false); const [menu, setMenu] = useState<string | null>(null); const [moving, setMoving] = useState(false);
   const here = allFolders(folders).find((x) => x.id === at);
   const inHere = notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === at);
-  const newFolder = async () => { const name = (await askText('Folder name'))?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); setAt(id); };
+  const newFolder = async () => { const name = (await askText('Folder name'))?.trim(); if (!name) return; const id = uid(); void saveFolders((f) => ({ ...f, list: [...f.list, { id, name }] })); };
   const rename = async () => { const name = (await askText('Rename folder', here?.name))?.trim(); if (name) void saveFolders((f) => ({ ...f, list: f.list.map((x) => (x.id === at ? { ...x, name } : x)) })); };
-  const removeFolder = async () => { if (!await askConfirm(`Delete “${here?.name}”? Its notes move to Other.`)) return; void saveFolders((f) => ({ ...f, list: f.list.filter((x) => x.id !== at) })); setAt('other'); };
+  const removeFolder = async () => { if (!await askConfirm(`Delete “${here?.name}”? Its notes move to Other.`)) return; void saveFolders((f) => ({ ...f, list: f.list.filter((x) => x.id !== at) })); setAt('other'); setInside(false); };
   const paint = (skin: string) => void saveFolders((f) => (at === 'other' ? { ...f, otherSkin: skin } : { ...f, list: f.list.map((x) => (x.id === at ? { ...x, skin } : x)) }));
   const valid = /^\d{4,6}$/.test(pin);
   const unlock = async () => { if ((await hash(pin)) === lock) { setOpen(true); setPin(''); } else nav.toast('Wrong PIN'); };
@@ -71,21 +71,26 @@ function NotesVault({ onClose }: { onClose: () => void }) {
             : action('add', 'Add lock', 'Add a PIN lock', <Lock size={22} />, () => setSettingPin((v) => !v)),
         ]} />
         {setting && !lock && <>{input}<ActionIconRow label="Save PIN" align="start" actions={[action('set', 'Set PIN', 'Save this PIN', <KeyRound size={22} />, () => void save(), !valid)]} /></>}
-        <div role="group" aria-label="Folders" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, margin: '14px 0 6px' }}>
+        {!inside && <><div role="group" aria-label="Folders" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 12, margin: '14px 0 6px' }}>
           {allFolders(folders).map((f) => { const skin = skinStyle(f.skin); const bg = (skin.background as string) ?? 'var(--soft)'; return (
-            <button key={f.id} type="button" aria-pressed={at === f.id} onClick={() => { setAt(f.id); setPainting(false); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', textAlign: 'center' }}>
+            <button key={f.id} type="button" aria-pressed={at === f.id} onClick={() => { setAt(f.id); setInside(true); setPainting(false); setShown(null); setMenu(null); }} style={{ all: 'unset', cursor: 'pointer', display: 'block', textAlign: 'center' }}>
               <span aria-hidden style={{ display: 'block', width: '45%', height: 10, borderRadius: '8px 10px 0 0', background: bg }} />
-              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 68, borderRadius: '0 12px 12px 12px', background: bg, color: skin.color ?? 'var(--ink)', fontWeight: 700, fontSize: 20, boxShadow: 'inset 0 6px 0 rgba(255,255,255,.18), 0 6px 14px rgba(0,0,0,.2)', outline: at === f.id ? '3px solid var(--acc)' : 'none' }}>{notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === f.id).length}</span>
-              <span className="sm" style={{ display: 'block', marginTop: 6, fontWeight: at === f.id ? 700 : 400 }}>{f.name}</span>
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 68, borderRadius: '0 12px 12px 12px', background: bg, color: skin.color ?? 'var(--ink)', fontWeight: 700, fontSize: 20, boxShadow: 'inset 0 6px 0 rgba(255,255,255,.18), 0 6px 14px rgba(0,0,0,.2)', outline: 'none' }}>{notes.filter((n) => (folders.list.some((x) => x.id === folders.of[n.id]) ? folders.of[n.id] : 'other') === f.id).length}</span>
+              <span className="sm" style={{ display: 'block', marginTop: 6, fontWeight: 600 }}>{f.name}</span>
             </button>); })}
         </div>
-        <ActionIconRow label="Folder actions" align="start" actions={[
-          action('new', 'New folder', 'Create a folder', <FolderPlus size={22} />, newFolder),
-          action('colour', 'Colour', 'Change folder colour', <Palette size={22} />, () => setPainting((v) => !v)),
-          ...(at !== 'other' ? [action('rename', 'Rename', 'Rename folder', <Pencil size={22} />, rename), action('drop', 'Delete', 'Delete folder', <Trash2 size={22} />, removeFolder)] : []),
-        ]} />
+        <ActionIconRow label="Folders" align="start" actions={[action('new', 'New folder', 'Create a folder', <FolderPlus size={22} />, newFolder)]} /></>}
+        {inside && <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <button type="button" className="icon-btn plain" aria-label="Back to folders" onClick={() => { setInside(false); setPainting(false); }}><ChevronLeft size={22} /></button>
+            <h3 style={{ margin: 0, padding: '6px 14px', ...skinStyle(here?.skin) }}>{here?.name}</h3>
+          </div>
+          <ActionIconRow label="Folder actions" align="start" actions={[
+            action('colour', 'Colour', 'Change folder colour', <Palette size={22} />, () => setPainting((v) => !v)),
+            ...(at !== 'other' ? [action('rename', 'Rename', 'Rename folder', <Pencil size={22} />, rename), action('drop', 'Delete', 'Delete folder', <Trash2 size={22} />, removeFolder)] : []),
+          ]} />
         {painting && <Swatches value={here?.skin} onPick={paint} />}
-        {inHere.length === 0 && <p className="sm mut">No notes in this folder yet.</p>}
+        {inHere.length === 0 && <p className="sm mut">Nothing in here yet.</p>}
         {inHere.map((n) => { const text = `${title(n.ref)}\n\n${n.body}`; const openNow = shown === n.id; return (
           <article key={n.id} style={{ border: '1px solid var(--line)', background: 'var(--surf)', borderRadius: 20, padding: 14, marginTop: 10 }}>
             <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
@@ -109,6 +114,7 @@ function NotesVault({ onClose }: { onClose: () => void }) {
               {moving && <FolderTags value={at} onChange={(id) => { void fileNote(n.id, id); setMenu(null); }} />}
             </>}
           </article>); })}
+        </>}
       </>}
     </Sheet>
   );
