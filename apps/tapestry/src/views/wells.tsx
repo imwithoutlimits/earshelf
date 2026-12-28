@@ -11,7 +11,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { api, currentSession } from '../api';
-import { addToWell, copyStarter, createWell, deleteWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
+import { addToWell, copyStarter, createWell, deleteWell, renameWell, deleteWells, duplicateWellGroups, mergeDuplicateWells, loadPassage, moveItemTo, removeItem, removeItems, wellView, estimateItemsMinutes, type Passage, type WellView } from '../data';
 import { usePlan } from '../billing';
 import { ShareWellSheet } from './together';
 import { useTranslation } from '../tr';
@@ -106,7 +106,7 @@ function DraftSheet({ onClose }: { onClose: () => void }) {
 }
 export function WellDetail({ id }: { id: string }) {
   const nav = useNav(); const pl = usePlayer(); const { isPinned, toggle } = usePinned(); const [w, setW] = useState<WellView | null>(null); const [guide, setGuide] = useState(false); const [share, setShare] = useState(false); const [add, setAdd] = useState(false);
-  const skins = useWellSkins(); const [look, setLook] = useState(false);
+  const skins = useWellSkins(); const [look, setLook] = useState(false); const [renaming, setRenaming] = useState<string | null>(null);
   const [pick, setPick] = useState<Set<string> | null>(null); useBackLayer(pick !== null, () => setPick(null));
   const stamp = useLiveQuery(() => db.items.where('wellId').equals(id).toArray(), [id], []);
   useEffect(() => { void wellView(id).then(setW); }, [id, stamp]);
@@ -151,7 +151,10 @@ export function WellDetail({ id }: { id: string }) {
   return (
     <div className="screen">
       <div className="row between"><button className="icon-btn plain" aria-label="Back" onClick={nav.back} style={{ marginLeft: -10 }}><Icon n="left" /></button><span><button className="icon-btn plain" aria-pressed={isPinned(id)} aria-label={isPinned(id) ? 'Unpin this well' : 'Pin this well'} onClick={() => toggle(id)} style={{ opacity: isPinned(id) ? 1 : 0.6 }}><Icon n="pin" fill={isPinned(id)} /></button>{!w.starter && <button className="btn" aria-label="Delete this well" onClick={async () => { if (await askConfirm(`Delete “${w.name}”? Its passages will be removed from this Well but remain in any other Wells that contain them.`)) { await deleteWell(id); nav.back(); } }}><Icon n="trash" s={18} />Delete well</button>}</span></div>
-      <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div><p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
+      <div style={{ marginTop: 6, ...skinStyle(skins[id]) }}><h1 className="h1" style={{ fontSize: 34 }}>{w.name}</h1></div>
+      {!w.starter && (renaming === null
+        ? <button className="btn" style={{ marginTop: 8 }} onClick={() => setRenaming(w.name)}>Rename well</button>
+        : <div className="row" style={{ marginTop: 8, gap: 8 }}><input className="text-input grow" aria-label="Well name" value={renaming} autoFocus maxLength={80} onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /><button className="btn primary" disabled={!renaming.trim()} onClick={async () => { const n = await renameWell(id, renaming); if (n) { setW({ ...w, name: n }); nav.toast(`Renamed to ${n}`); } setRenaming(null); }}>Save name</button><button className="btn" onClick={() => setRenaming(null)}>Cancel</button></div>)}<p className="mut" style={{ marginTop: 8 }}>{w.intro ?? w.description}</p>
       <p className="sm mut" style={{ marginTop: 6 }}>{w.items.length} passages · {w.minutes} min{w.starter ? ' · editorial draft, every passage can be reviewed' : ''}</p>
       <div>
         <button className="btn primary big" onClick={() => void listen()}>{playing ? <PauseGlyph /> : <PlayGlyph />}{playing ? 'Pause' : 'Listen to this well'}</button>      

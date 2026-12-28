@@ -455,7 +455,6 @@ export function Settings() {
       <SettingsSection title="Help & support">
         <p className="hint">Questions, billing help, or something not working? Email us — a human replies.</p>
         <a className="settings-pill-btn wells-pressable" style={{ textDecoration: 'none' }} href="mailto:support@finishora.app">support@finishora.app</a>
-        <p className="hint">General enquiries: <a href="mailto:hello@finishora.app">hello@finishora.app</a></p>
       </SettingsSection>
 
       {/* Tier 4B: Separate Standalone Sign Out Button */}

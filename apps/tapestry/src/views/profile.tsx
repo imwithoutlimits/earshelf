@@ -371,17 +371,6 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
           </div>
           <span className="sm mut">support@wellgems.app ›</span>
         </a>
-        <a
-          className="item"
-          style={{ padding: '14px 16px', textDecoration: 'none' }}
-          href="mailto:hello@wellgems.app"
-        >
-          <div className="grow">
-            <div className="t">Say hello</div>
-            <div className="sm mut">General enquiries</div>
-          </div>
-          <span className="sm mut">hello@wellgems.app ›</span>
-        </a>
       </div>
 
       {authClient && user && (

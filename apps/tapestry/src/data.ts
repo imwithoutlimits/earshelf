@@ -253,6 +253,14 @@ export async function moveItemTo(wellId: string, id: string, targetId: string): 
   });
   if (changed) await award('order_well', wellId);
 }
+export async function renameWell(id: string, name: string): Promise<string | null> {
+  const clean = name.trim().slice(0, 80); if (!clean) return null;
+  const w = await db.wells.get(id); if (!w || w.deleted) return null;
+  await db.wells.update(id, { name: clean, updatedAt: Date.now() });
+  const names = await getSetting<Record<string, string>>('wellNames', {});
+  await setSetting('wellNames', { ...names, [id]: clean }); // synced setting: name follows owner between devices
+  return clean;
+}
 export const deleteWell = async (id: string) => { await db.wells.update(id, { deleted: true, updatedAt: Date.now() }); await db.items.where('wellId').equals(id).delete(); };
 export const progressOf = async (wellId: string) => (await db.progress.get(wellId))?.index ?? 0;
 export const setProgress = (wellId: string, index: number) => db.progress.put({ wellId, index, updatedAt: Date.now() });

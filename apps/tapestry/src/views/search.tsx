@@ -50,17 +50,17 @@ export function Search() {
   const single = (key: string) => { const r = parseRefKey(key); return !!r && r.verseStart !== undefined && (r.verseEnd === undefined || r.verseEnd === r.verseStart); };
   const hits = (res?.hits ?? []).filter((h) => (!book || h.key.startsWith(`${book}.`)) && (!length || (length === 'one') === single(h.key)));
   return (
-    <div className="stack" style={{ height: '100%' }}>
+    <div className="stack" style={{ height: '100%', maxWidth: '100vw', overflowX: 'hidden', boxSizing: 'border-box', paddingTop: 'calc(env(safe-area-inset-top, 0px) + 58px)' }}>
       <div className="row" style={{ position: 'sticky', top: 0, zIndex: 3, background: 'var(--bg)', flex: 'none', padding: '10px 16px' }}>
         <div className="grow row" style={{ minHeight: 48, borderRadius: 99, border: '1.5px solid var(--ink)', padding: '0 14px' }}><span className="mut"><Icon n="search" s={20} /></span>
           <input ref={ref} className="grow" style={{ all: 'unset', flex: 1, minHeight: 44, fontSize: 16 }} aria-label="Search or ask in your own words" placeholder="Search or ask in your own words" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) setRes(null); }} onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} enterKeyHint="search" />
           {q && <button className="icon-btn plain" style={{ width: 32, height: 32, flex: 'none' }} aria-label="Clear" onClick={() => { setQ(''); setRes(null); ref.current?.focus(); }}><Icon n="x" s={20} /></button>}</div>
         <button className="btn" style={{ border: 0, padding: '0 6px', marginLeft: 6 }} onClick={nav.back}>Cancel</button></div>
-      <div className="screen" style={{ paddingTop: 0 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1.2fr 1.2fr', gap: 8, marginBottom: 12 }}>
-          <Select aria-label="Translation" value={tr.id} onChange={(e) => { void setSetting('translation', e.target.value).then(() => setRes((r) => (r ? { ...r } : r))); }}>{TRANSLATIONS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
-          <Select aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="">All books</option>{BOOKS.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</Select>
-          <Select aria-label="Length" value={length} onChange={(e) => setLength(e.target.value)}><option value="">Any length</option><option value="one">One verse</option><option value="more">Passages</option></Select>
+      <div className="screen" style={{ paddingTop: 0, overflowX: 'hidden', maxWidth: '100%' }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', paddingBottom: 4, WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
+          <div style={{ flex: '0 0 170px' }}><Select aria-label="Translation" value={tr.id} onChange={(e) => { void setSetting('translation', e.target.value).then(() => setRes((r) => (r ? { ...r } : r))); }}>{TRANSLATIONS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></div>
+          <div style={{ flex: '0 0 140px' }}><Select aria-label="Book" value={book} onChange={(e) => setBook(e.target.value)}><option value="">All books</option>{BOOKS.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</Select></div>
+          <div style={{ flex: '0 0 130px' }}><Select aria-label="Length" value={length} onChange={(e) => setLength(e.target.value)}><option value="">Any length</option><option value="one">One verse</option><option value="more">Passages</option></Select></div>
         </div>
         {!res && !busy && <>
           

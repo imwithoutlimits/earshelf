@@ -177,10 +177,6 @@ export function Activity() {
   return (
     <div className="screen">
       <h1 className="sr-only">Activity</h1>
-      <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
-        <span className="sm mut">{remote ? `Across your devices · synced ${syncedAt ? new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'just now'}` : 'Activity saved on this device'}</span>
-        <button className="pill" style={{ minHeight: 44 }} onClick={() => { setRemoteLoading(true); void (async () => { try { await syncPrefs(); await flush(); const pending = await db.settings.get('pendingTargetDays'); if (pending && Number.isInteger(pending.value) && Number(pending.value) >= 1 && Number(pending.value) <= 7) { await api.apiPost('/v1/tapestry/target', { days: Number(pending.value) }); await db.settings.delete('pendingTargetDays'); } const r = await api.apiGet<ActivitySnapshot>('/v1/tapestry/activity'); setRemote(r); setSyncedAt(Date.now()); setRemoteError(''); } catch (e) { setRemoteError(e instanceof Error ? e.message : 'Could not sync activity.'); } finally { setRemoteLoading(false); } })(); }} disabled={remoteLoading}>{remoteLoading ? 'Syncing…' : 'Sync activity'}</button>
-      </div>
       {localReadSlow && !local && !remote && <div className="sec" role="status"><p className="sm mut">Your activity is taking longer to read from this device. This view will update when the local data is ready.</p></div>}
       {remoteError && <div className="sec" role="status"><p className="sm mut">{remoteError}</p></div>}
       <div className="row" style={{ alignItems: 'flex-end', marginTop: 20 }}><div className="serif b" style={{ fontSize: 88, lineHeight: 0.85 }}>{s.thread.count}</div><div style={{ paddingBottom: 4 }}><div className="b" style={{ fontSize: 18 }}>day thread</div><div className="sm mut">Longest: {s.thread.longest} days</div></div></div>

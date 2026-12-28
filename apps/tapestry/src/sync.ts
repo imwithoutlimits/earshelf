@@ -10,7 +10,7 @@ import { syncNotes } from './notesSync';
  * rules, that Earshelf uses), so no new table is needed and "delete my content" already clears it.
  * Everything is best effort: offline, nothing is lost, it is simply tried again the next time the app opens, comes back online or is brought to the front.
  */
-export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs', 'noteFolders', 'wellSkins', 'playlistStarters', 'hiddenStarters', 'playlistOrder'] as const;
+export const SYNCED_SETTINGS = ['journeys', 'pinnedWells', 'reminderPrefs', 'noteFolders', 'wellSkins', 'playlistStarters', 'hiddenStarters', 'playlistOrder', 'wellNames'] as const;
 let running = false, timer: ReturnType<typeof setTimeout> | null = null;
 
 async function localPrefs(): Promise<Map<string, LocalPref>> {
@@ -29,6 +29,8 @@ export async function syncPrefs(): Promise<void> {
     const cloudPrefs = cloudPrefsRaw ?? null;
     // Take what is newer from the cloud (checked against the device right now, so a change made while loading is never undone).
     for (const a of prefsToApply(SYNCED_SETTINGS, await localPrefs(), cloudPrefs)) await db.settings.put({ key: a.key, value: a.value, updatedAt: a.updatedAt });
+    const names = (await db.settings.get('wellNames'))?.value as Record<string, string> | undefined;
+    if (names) for (const [id, name] of Object.entries(names)) { const w = await db.wells.get(id); if (w && !w.deleted && w.name !== name) await db.wells.update(id, { name, updatedAt: Date.now() }); }
     // Send what is newer on this device.
     const merged = mergePrefsForPush(SYNCED_SETTINGS, await localPrefs(), cloudPrefs);
     if (JSON.stringify(merged) !== JSON.stringify(cloudPrefs ?? {})) await dataApiPut('/v1/preferences', { prefs: merged });
