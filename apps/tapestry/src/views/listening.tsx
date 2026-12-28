@@ -20,7 +20,7 @@ interface VoiceInfo { id: string; name: string; lang?: string }
 export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
   const user = useUser(); const plan = usePlan(); const prefs = usePrefs(); const pl = usePlayer();
   const canDrama = hasFeature(plan, 'dramatized_audio');
-  const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState('');
+  const [voices, setVoices] = useState<VoiceInfo[] | null>(null); const [voiceErr, setVoiceErr] = useState(''); const [attempt, setAttempt] = useState(0);
   const [engines, setEngines] = useState<Array<{ id: string; label: string }>>([]);
   const [sample, setSample] = useState<'idle' | 'loading' | 'playing'>('idle'); const [sampleErr, setSampleErr] = useState('');
   const [paidDefaultsChecked, setPaidDefaultsChecked] = useState(false);
@@ -48,7 +48,9 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
     if (!user || prefs.mode !== 'natural') { setVoices(null); return; }
     let live = true;
     setVoiceErr('');
-    setVoices(null);
+    // Show the last list straight away, so a slow or failed request never leaves only "Automatic".
+    const cacheKey = `voices:${selectedProvider}`;
+    try { setVoices(JSON.parse(localStorage.getItem(cacheKey) ?? 'null')); } catch { setVoices(null); }
     // Load the provider registry first. Then ask that exact provider for its voices;
     // this avoids racing the two requests and accidentally clearing a real error.
     api.apiGet<{ engines: Array<{ id: string; label: string }> }>('/v1/capabilities')
@@ -64,18 +66,15 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
           setVoiceErr('No natural voice providers are available right now. You can still use your phone voice.');
           return;
         }
-        if (provider !== selectedProvider) {
-          // A saved provider may no longer be configured or may not be included in this plan.
-          await saveVoicePrefs({ engine: provider === 'kokoro' ? '' : provider, voice: '' });
-        }
         const list = await api.apiGet<VoiceInfo[]>(`/v1/voices?provider=${encodeURIComponent(provider)}`);
-        if (live) { setVoices(list); setVoiceErr(''); }
+        if (live && list.length) { setVoices(list); setVoiceErr(''); if (provider === selectedProvider) { try { localStorage.setItem(cacheKey, JSON.stringify(list)); } catch { /* storage full */ } } }
       })
       .catch((e) => {
+        if (live) { setTimeout(() => setAttempt((n) => Math.min(n + 1, 3)), 3000); }
         if (live) setVoiceErr(e instanceof Error ? 'Could not load voice providers or their voices: ' + e.message : 'Could not load voice providers. Please try again.');
       });
     return () => { live = false; };
-  }, [user?.user.id, prefs.mode, prefs.engine, plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.user.id, prefs.mode, prefs.engine, plan, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hear = async () => {
     if (sample === 'playing') { sharedAudio().pause(); setSample('idle'); return; }
