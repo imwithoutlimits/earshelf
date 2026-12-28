@@ -44,7 +44,7 @@ export function WellGemsOnboarding({ onPinWells, onRhythm, onFirstListen, onSync
   const [days, setDays] = useState(5);
   const [remind, setRemind] = useState(false);
   const toggle = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
-  const top = WELLGEM_WELLS.find(w => w.id === picked[0]) ?? WELLGEM_WELLS[0];
+  const top = WELLGEM_WELLS.find(w => w.id === picked[0]) ?? WELLGEM_WELLS[0]!;
   return (
     <div className="ob-screen ob-screen--wellgems">
       <Dots step={step} />
