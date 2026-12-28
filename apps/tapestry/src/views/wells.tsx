@@ -112,7 +112,7 @@ export function WellDetail({ id }: { id: string }) {
   if (!w) return <div className="screen"><button className="icon-btn plain" aria-label="Back" onClick={nav.back}><Icon n="left" /></button><p className="mut">This well was not found.</p></div>;
   const playing = pl.playing && pl.queue[0]?.wellId === id;
   const listen = async () => {
-    if (playing) { player.toggle(); return; }
+    if (playing || (pl.queue[0]?.wellId === id && pl.progress > 0 && pl.progress < 1)) { player.toggle(); return; }
     unlockAudio();
     try {
       const first = await loadPassage(w.items[0]?.key ?? '');

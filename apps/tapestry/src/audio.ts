@@ -121,6 +121,9 @@ export const SPEEDS = [0.8, 0.9, 1, 1.25, 1.5, 1.75, 2];
 class Player {
   s: PlayerState = { queue: [], index: 0, playing: false, waiting: false, ended: 0, elapsed: 0, total: 0, progress: 0, charPos: 0, rate: 0.9, silence: false, repeat: 'off', shuffle: false, sleepAt: null, voiceless: false, engine: 'device', loading: false, note: '' };
   private subs = new Set<() => void>(); private timer: ReturnType<typeof setInterval> | null = null; private gap: ReturnType<typeof setTimeout> | null = null;
+  private upNext: { it: QItem; n: Nat; part: NPart; voice: string } | null = null;
+  private resumeAt: { key: string; trId: string; i: number; t: number } | null = null;
+  private voiceKey() { return `${kokoroOnly}|${prefs.engine}|${prefs.voice}|${prefs.style}`; }
   private buffering = false; private bufferAgain = false; private pendingSec = 0; private startChar = 0; private token = 0; private sinceFlush = 0; private lastBoundary = 0; private nat: Nat | null = null; private resumeAdvance = false; private lastTick = 0;
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
   get = () => this.s;
@@ -221,18 +224,27 @@ class Player {
     this.set({ playing: true, waiting: false, total, elapsed: total * frac, charPos: fromChar, progress: frac, engine: natural ? 'natural' : 'device', loading: natural, note: natural ? this.s.note : '' });
     if (!natural) { this.startDevice(it, fromChar, my); return; }
     unlockAudio(); // inside the tap
-    void this.startNatural(it, my).catch((e) => {
+    void this.startNatural(it, my, fromChar).catch((e) => {
       if (my !== this.token) return;
+      if (this.held(e)) return;
       if (this.tryKokoro(e, fromChar)) return;
       el?.pause(); this.nat = null;
       this.set({ engine: 'device', loading: false, note: whyNot(e) });
       this.startDevice(it, 0, my);
     });
   }
+  /** The phone refused to start sound (usually with the screen off): keep the voice and place, and wait for a tap. */
+  private held(e: unknown): boolean {
+    const name = (e as { name?: string })?.name;
+    if (name !== 'NotAllowedError' && name !== 'AbortError') return false;
+    if (this.timer) clearInterval(this.timer);
+    this.set({ playing: false, loading: false, waiting: false, note: 'Tap play to continue.' });
+    return true;
+  }
   private tryKokoro(e: unknown, fromChar: number): boolean {
     const code = (e as { code?: string })?.code;
     // A lost connection says nothing about the chosen voice, whose saved parts must keep playing.
-    if (kokoroOnly || !prefs.engine || isConnectionError(e) || code === 'signed_out' || code === 'not_narratable') return false;
+    if (kokoroOnly || !prefs.engine || isConnectionError(e) || code === 'signed_out' || code === 'not_narratable' || code === 'audio') return false;
     kokoroOnly = true; prepared.clear(); el?.pause(); this.nat = null;
     this.start(fromChar);
     return true;
@@ -252,19 +264,27 @@ class Player {
 
   // ---- the natural voice ----
   /** Where each verse sits in the text (so the highlight follows the voice word by word) and a place to keep the audio parts as they arrive. */
-  private prepare(it: QItem): Promise<Nat> {
-    const key = `${it.key}|${prefs.style}|${kokoroOnly ? '' : prefs.engine}|${kokoroOnly ? '' : prefs.voice}|${it.text.length}`;
+  /** The passage in the translation chosen now. A queued passage keeps the words it was added with, so they are refreshed here. */
+  private async current(it: QItem): Promise<{ it: QItem; trId: string }> {
+    const trId = await getTranslation();
+    const ps = await loadPassage(it.key, trId).catch(() => null);
+    if (!ps || ps.text === it.text) return { it, trId };
+    const next = { ...it, title: ps.title, text: ps.text };
+    this.set({ queue: this.s.queue.map((x) => (x === it ? next : x)) });
+    return { it: next, trId };
+  }
+  private prepare(it: QItem, trId: string): Promise<Nat> {
+    const key = `${trId}|${it.key}|${prefs.style}|${kokoroOnly ? '' : prefs.engine}|${kokoroOnly ? '' : prefs.voice}|${it.text.length}`;
     let p = prepared.get(key);
     if (!p) {
-      p = this.build(it);
+      p = this.build(it, trId);
       prepared.set(key, p);
       p.catch(() => prepared.delete(key));
       while (prepared.size > PREPARED_MAX) { const old = prepared.keys().next().value as string; void prepared.get(old)?.then((n) => n.blobUrls?.forEach((u) => URL.revokeObjectURL(u))).catch(() => {}); prepared.delete(old); }
     }
     return p;
   }
-  private async build(it: QItem): Promise<Nat> {
-        const trId = await getTranslation();
+  private async build(it: QItem, trId: string): Promise<Nat> {
         if (!NARRATION_TRANSLATIONS.includes(trId)) throw fail('not_narratable');
         // loadPassage checks IndexedDB first; this repeat lookup normally stays local and supplies verse-to-text offsets.
         const ps = await loadPassage(it.key, trId).catch(() => null);
@@ -273,12 +293,15 @@ class Player {
         const verses = hasLocalText ? ps!.verses.map((v) => ({ n: v.n, text: v.text })) : [];
         return { my: 0, key: it.key, trId, style: prefs.engine && !kokoroOnly ? 'single' : prefs.style, voice: kokoroOnly ? '' : prefs.voice, engine: kokoroOnly ? '' : prefs.engine, text: it.text, verses, offsets, parts: new Map(), known: [], count: 1, i: 0, part: null } as Nat;
   }
-  private async startNatural(it: QItem, my: number) {
+  private async startNatural(queued: QItem, my: number, fromChar = 0) {
     // No sign-in check here: saved audio must start with no network. fetchRow() checks before asking the server.
-    const n = await this.prepare(it);
+    const { it, trId } = await this.current(queued);
+    const n = await this.prepare(it, trId);
     if (my !== this.token) return;
     n.my = my; n.i = 0; n.part = null; this.nat = n;
-    await this.playPart(0, my);
+    const r = fromChar > 0 && this.resumeAt?.key === it.key && this.resumeAt.trId === trId ? this.resumeAt : null;
+    this.resumeAt = null;
+    await this.playPart(r?.i ?? 0, my, r?.t);
   }
   /** A part from this device, or from the server and then kept on this device. */
   private async fetchRow(n: Nat, i: number): Promise<{ row: Omit<SavedPart, 'savedAt' | 'bytes'>; requestMs: number; downloadMs: number }> {
@@ -315,7 +338,8 @@ class Player {
     void navigator.storage?.persist?.().catch(() => {}); // ask the phone not to clear it when space runs low
     for (let k = 0; k < items.length; k++) {
       onProgress(k, items.length);
-      const n = await this.build(items[k]);
+      const now = await this.current(items[k]);
+      const n = await this.build(now.it, now.trId);
       for (let i = 0, count = 1; i < count; i++) {
         const { row } = await this.fetchRow(n, i);
         count = row.chunkCount;
@@ -345,16 +369,24 @@ class Player {
     for (let d = 1; d < queue.length && ready < BUFFER_PARTS; d++) {
       const it = index + d < queue.length ? queue[index + d] : repeat === 'all' ? queue[(index + d) % queue.length] : undefined;
       if (!it || stale()) break;
-      const next = await this.prepare(it);
-      for (let i = 0, count = 1; i < count && ready < BUFFER_PARTS; i++, ready++) { if (stale()) return; count = (await this.fetchPart(next, i)).chunkCount; }
+      const now = await this.current(it);
+      const next = await this.prepare(now.it, now.trId);
+      for (let i = 0, count = 1; i < count && ready < BUFFER_PARTS; i++, ready++) { if (stale()) return; const part = await this.fetchPart(next, i); count = part.chunkCount;
+        // Held ready so the next passage can start the instant this one ends.
+        if (d === 1 && i === 0) this.upNext = { it: now.it, n: next, part, voice: this.voiceKey() };
+      }
     }
     await saved.trim();
   }
-  private async playPart(i: number, my: number) {
+  private async playPart(i: number, my: number, at = 0) {
     const n = this.nat; if (!n) return;
     this.set({ loading: true });
     const part = await this.fetchPart(n, i);
     if (my !== this.token || this.nat !== n) return;
+    await this.begin(n, i, part, my, at);
+  }
+  /** Everything up to play() runs at once, so it can be called straight from the previous audio's end. */
+  private async begin(n: Nat, i: number, part: NPart, my: number, at = 0) {
     if (!part.url) throw fail('audio', 'The audio file could not be prepared.');
     n.i = i; n.part = part; n.count = part.chunkCount; n.known[i] = part.durationMs;
     const a = sharedAudio(); a.onended = null; a.onerror = null;
@@ -363,7 +395,7 @@ class Player {
     // and again once the part is ready. Without this a speed above 1x fell back to 1x at the start of each part.
     const rate = this.s.rate;
     a.defaultPlaybackRate = rate; a.src = part.url; a.playbackRate = rate;
-    a.addEventListener('loadedmetadata', () => { a.playbackRate = this.s.rate; }, { once: true });
+    a.addEventListener('loadedmetadata', () => { a.playbackRate = this.s.rate; if (at > 0) a.currentTime = at; }, { once: true });
     (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     a.onended = () => { if (my !== this.token) return; if (i + 1 < n.count) void this.playPart(i + 1, my).catch((e) => this.natFailed(e, my)); else this.finished(); };
     a.onerror = () => this.natFailed(fail('audio'), my);
@@ -378,6 +410,7 @@ class Player {
     if (my !== this.token) return;
     const it = this.item; if (!it) return;
     const at = this.nat?.part ? this.natPos()?.charPos ?? 0 : 0;
+    if (this.held(e)) return;
     if (this.tryKokoro(e, at)) return;
     el?.pause(); this.nat = null;
     this.set({ engine: 'device', loading: false, note: whyNot(e) });
@@ -423,7 +456,19 @@ class Player {
   private finished() {
     if (this.timer) clearInterval(this.timer); this.flushListen(); const it = this.item;
     if (it?.wellId && it.index !== undefined) void setProgress(it.wellId, it.index + 1);
-    el?.pause(); this.nat = null;
+    const nx = this.upNext; this.upNext = null;
+    const { queue, index, repeat, shuffle, silence, sleepAt } = this.s;
+    if (this.s.engine === 'natural' && !silence && !shuffle && repeat !== 'one' && !(sleepAt && Date.now() >= sleepAt) && nx && nx.it === queue[index + 1] && nx.voice === this.voiceKey() && nx.part.url) {
+      const my = ++this.token; nx.n.my = my; this.nat = nx.n; this.startChar = 0; this.resumeAdvance = false;
+      this.set({ index: index + 1, ended: this.s.ended + 1, elapsed: 0, progress: 0, charPos: 0, waiting: false });
+      void this.begin(nx.n, 0, nx.part, my)
+        .then(async () => { if ((await getTranslation()) !== nx.n.trId && my === this.token) this.start(0); })
+        .catch((e) => this.natFailed(e, my));
+      return;
+    }
+    this.nat = null;
+    if (!silence) { this.set({ ended: this.s.ended + 1 }); this.advance(1, true); return; }
+    el?.pause();
     const gapMs = passageGapMs(this.s.silence); // a brief breath, not a long loading-like pause
     this.set({ waiting: true, loading: false, ended: this.s.ended + 1 }); // (this used to sit inside the comment above, so the quiet was never marked)
     this.gap = setTimeout(() => this.advance(1, true), gapMs);
@@ -443,6 +488,7 @@ class Player {
     const natural = this.s.engine === 'natural' && !!this.nat?.part;
     if (this.timer) clearInterval(this.timer); if (this.gap) clearTimeout(this.gap);
     this.resumeAdvance = this.s.waiting;
+    if (natural && this.nat && el) this.resumeAt = { key: this.item?.key ?? '', trId: this.nat.trId, i: this.nat.i, t: el.currentTime };
     if (natural) el?.pause(); else { this.token++; if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }
     this.flushListen(); this.set({ playing: false, waiting: false, loading: false, sleepAt: force ? null : this.s.sleepAt }); this.startChar = this.s.charPos;
   }
@@ -453,7 +499,11 @@ class Player {
     if (!this.item) return;
     if (this.resumeAdvance) { this.resumeAdvance = false; this.advance(1); return; }
     if (this.s.engine === 'natural' && this.nat?.part && el && el.src && el.paused) {
-      void el.play().then(() => { this.set({ playing: true }); this.tickNatural(this.nat?.my ?? this.token); }).catch(() => this.start(0));
+      const n = this.nat, a = el;
+      void getTranslation().then((trId) => {
+        if (trId !== n.trId) { this.start(0); return; } // a new translation was chosen while paused
+        return a.play().then(() => { this.set({ playing: true, note: '' }); this.tickNatural(n.my); });
+      }).catch(() => this.start(this.startChar));
       return;
     }
     this.start(this.s.progress >= 1 ? 0 : this.startChar);
