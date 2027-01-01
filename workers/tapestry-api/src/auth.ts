@@ -20,6 +20,8 @@ export type AuthEnv = {
   GOOGLE_CLIENT_SECRET: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  /** Android spike preview only: trust the Capacitor WebView origin. Never set in prod. */
+  SPIKE_TRUST_LOCALHOST?: string;
 };
 
 
@@ -100,6 +102,9 @@ export function createAuth(env: AuthEnv) {
       "http://localhost:5174",
       "http://localhost:4174",
       "http://127.0.0.1:5174",
+      // Android spike preview only (docs/android-spike-wellgems/AUTH-MAP.md AUTH-P0):
+      // absent unless the preview Worker is deployed with SPIKE_TRUST_LOCALHOST=1.
+      ...(env.SPIKE_TRUST_LOCALHOST === "1" ? ["https://localhost"] : []),
     ],
     ...accountEmails(env, "WellGems", "https://wellgems.app"),
     emailAndPassword: {

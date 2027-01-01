@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup rules for API 26-30 (fullBackupContent; API 31+ uses
+  data_extraction_rules.xml). Auth material is excluded on EVERY version:
+  the Keystore-backed secure store and the whole WebView storage tree
+  (localStorage bearer token + IndexedDB Wells/notes/narration cache).
+  The library's guarantee is account sync (wells, passages, bookmarks,
+  highlights, memorisation, progress, notes), not device backup — a restored
+  device signs in again and re-syncs. See PERMISSIONS.md SP-AUTH-4.
+-->
+<full-backup-content>
+    <exclude domain="file" path="secure-store.json" />
+    <exclude domain="root" path="app_webview/" />
+    <exclude domain="file" path="app_webview/" />
+</full-backup-content>

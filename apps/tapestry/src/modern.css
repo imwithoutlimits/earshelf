@@ -280,3 +280,8 @@ body { font-size: var(--text-body); }
 .mini { box-shadow: 0 8px 22px rgba(0,0,0,.35) !important; }
 /* A slim single-line notification in the theme's own colours. */
 .toast { left: 12px !important; right: 12px !important; max-width: 520px; margin-inline: auto; transform: none !important; translate: none !important; width: auto !important; border-radius: 10px !important; padding: 9px 14px !important; font-size: 13px !important; line-height: 1.3 !important; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surf) !important; color: var(--ink) !important; border: 1px solid color-mix(in srgb, var(--ink) 40%, transparent); animation: none !important; }
+
+/* Android shell only (apps/tapestry/src/App.tsx): the first-launch PWA-migration notice. Never rendered on the web build. */
+.wellgems-native-welcome { display: flex; gap: 12px; align-items: flex-start; margin: 10px 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--ink) 6%, var(--bg)); font-size: 14px; line-height: 1.45; }
+.wellgems-native-welcome span { flex: 1; }
+.wellgems-native-welcome .btn { flex: none; white-space: nowrap; }

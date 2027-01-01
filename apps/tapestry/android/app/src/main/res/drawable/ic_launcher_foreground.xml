@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder spike glyph: the thread-and-gem mark reduced to a gold thread
+     (vertical line with round ends) through a faceted gem (diamond). Replaced by the
+     real generated icons post-spike. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The thread -->
+    <path
+        android:pathData="M54,26 L54,82"
+        android:strokeColor="#D8B46A"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,26 a6,6 0 1 0 0.01,0 Z M54,82 a6,6 0 1 0 0.01,0 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#D8B46A"
+        android:strokeWidth="3" />
+    <!-- The gem -->
+    <path
+        android:pathData="M54,38 L69,54 L54,70 L39,54 Z"
+        android:fillColor="#F3DFA6"
+        android:strokeColor="#B8903F"
+        android:strokeWidth="1.5" />
+    <path
+        android:pathData="M54,38 L54,70 M39,54 L69,54"
+        android:strokeColor="#B8903F"
+        android:strokeWidth="1.2" />
+</vector>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Sheet, VaultsPanel, openPlans, ActionIconRow, type ActionIcon, type VaultItemView, type VaultKindOption } from '@wells/ui';
 import { useUser } from '@wells/auth';
 import { formatReference, parseRefKey } from '@wells/scripture';
+import { consumptionOnly } from '../native/consumptionOnly';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { api } from '../api';
 import { createWell, type WellView } from '../data';
@@ -41,7 +42,7 @@ export function TogetherSheet({ onClose }: { onClose: () => void }) {
     <Sheet label="Together" onClose={onClose}>
       <h2>Together</h2>
       <p className="mut">Share wells with a partner, your family or a group. Only wells are shared: the passages and their names, plus short comments. Your private notes stay private.</p>
-      <VaultsPanel product="tapestry" api={vaultApi} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { onClose(); openPlans(); }}
+      <VaultsPanel product="tapestry" api={vaultApi} kinds={kinds} signedIn={!!user} displayName={displayName} onUpgrade={() => { if (consumptionOnly()) return; onClose(); openPlans(); }}
         renderItem={(it) => <WellItem item={it} onClose={onClose} />}
         renderAdd={() => <p className="sm mut">To share a well, open it and choose Share to a vault.</p>} />
     </Sheet>

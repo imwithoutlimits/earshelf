@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spike-only launcher label. Never shown publicly. -->
+    <string name="app_name">WellGems Spike</string>
+    <string name="playback_channel_name">Scripture playback</string>
+    <string name="playback_channel_description">Keeps the reading playing while the screen is off.</string>
+</resources>

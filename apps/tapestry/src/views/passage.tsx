@@ -9,6 +9,7 @@ import { hasFeature } from '@wells/billing/src/plans.ts';
 import { Sheet, openPlans, askConfirm, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { Trash2 } from 'lucide-react';
 import { removeItem } from '../data';
+import { consumptionOnly } from '../native/consumptionOnly';
 import { uid } from '@wells/offline';
 import { api, currentSession } from '../api';
 import { VoiceLine } from './narrate';
@@ -237,7 +238,7 @@ function OriginalSheet({ k, locked, onClose }: { k: string; locked: boolean; onC
       {locked ? (
         <>
           <p className="mut">See the Hebrew or Greek words behind each verse, with how they sound, a short meaning and the Strong's number. Included with Pro.</p>
-          <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>
+          {!consumptionOnly() && <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>}
         </>
       ) : err ? <p role="alert" className="up-error">{err}</p>
         : !data ? <p className="mut">Looking…</p>
@@ -297,7 +298,7 @@ function RelatedSheet({ k, locked, onClose }: { k: string; locked: boolean; onCl
       {locked ? (
         <>
           <p className="mut">See other passages that speak to this one. Included with Pro.</p>
-          <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>
+          {!consumptionOnly() && <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>}
         </>
       ) : err ? <p role="alert" className="up-error">{err}</p>
         : !data ? <p className="mut">Looking…</p>

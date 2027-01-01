@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DRAMATIZED_NOTE, NARRATION_TRANSLATIONS } from '@wells/scripture';
 import { hasFeature } from '@wells/billing/src/plans.ts';
 import { openPlans, Select } from '@wells/ui';
+import { consumptionOnly } from '../native/consumptionOnly';
 import { useUser } from '@wells/auth';
 import { api } from '../api';
 import { db } from '../db';
@@ -102,7 +103,7 @@ export function ListeningSettings({ onSignIn }: { onSignIn: () => void }) {
         <div className="label" style={{ margin: '14px 0 6px' }}>How it reads</div>
         <div className="pills" role="group" aria-label="How it reads">
           <button type="button" className="pill" aria-pressed={prefs.style === 'single'} onClick={() => void saveVoicePrefs({ style: 'single' })}>One voice</button>
-          <button type="button" className="pill" disabled={!!prefs.engine} aria-pressed={prefs.style === 'dramatized' && canDrama && !prefs.engine} onClick={() => { if (canDrama) void saveVoicePrefs({ style: 'dramatized' }); else openPlans(); }}>Dramatized{canDrama ? '' : ' (Pro)'}</button>
+          <button type="button" className="pill" disabled={!!prefs.engine} aria-pressed={prefs.style === 'dramatized' && canDrama && !prefs.engine} onClick={() => { if (canDrama) void saveVoicePrefs({ style: 'dramatized' }); else if (!consumptionOnly()) openPlans(); }}>Dramatized{canDrama ? '' : ' (Pro)'}</button>
         </div>
         {prefs.style === 'dramatized' && canDrama && <p className="sm mut" style={{ marginTop: 6 }}>{DRAMATIZED_NOTE}</p>}
         {!canDrama && <p className="sm mut" style={{ marginTop: 6 }}>Dramatized reading gives a narrator, God and Jesus, and other speakers their own voices. Included with Pro.</p>}
