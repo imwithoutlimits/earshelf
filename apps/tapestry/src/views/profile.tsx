@@ -11,6 +11,8 @@ import { downloadBible, enabledTranslations, infoOf } from '../data';
 import { useTranslation } from '../tr';
 import { Seg } from '../ui';
 import { openBillingPortal, usePlanDetails } from '../billing';
+import { consumptionOnly } from '../native/consumptionOnly';
+import { NativeDiagnostics } from '../native/Diagnostics';
 import { TogetherList, TogetherSheet } from './together';
 import { ListeningSettings } from './listening';
 import { RemindersCard } from './remindersCard';
@@ -386,29 +388,38 @@ export function Profile({ theme, setTheme }: { theme: string; setTheme: (t: stri
         </div>
       )}
 
+      <NativeDiagnostics />
+
       {/* Sheets */}
       {sheet === 'plan' && (
-        <Sheet label="Plan & billing" onClose={() => setSheet(null)}>
+        <Sheet label={consumptionOnly() ? 'Plan' : 'Plan & billing'} onClose={() => setSheet(null)}>
           <div className="stack">
-            <h2 className="sub">Plan &amp; billing</h2>
-            <PlanSummary
-              product="tapestry"
-              info={planInfo}
-              signedIn={!!user}
-              onSeePlans={() => {
-                setSheet(null);
-                openPlans();
-              }}
-              onManage={() =>
-                void openBillingPortal().catch((e) =>
-                  setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
-                )
-              }
-              onSignIn={() => {
-                setSheet(null);
-                setSignIn(true);
-              }}
-            />
+            <h2 className="sub">{consumptionOnly() ? 'Plan' : 'Plan & billing'}</h2>
+            {consumptionOnly() ? (
+              // D19: the Android shell is consumption-only — plan status, no checkout/portal/steering.
+              <p className="up-note sm">
+                You are on the {planInfo?.paidPlan ?? planInfo?.plan ?? 'free'} plan. Everything included with your plan works in this app.
+              </p>
+            ) : (
+              <PlanSummary
+                product="tapestry"
+                info={planInfo}
+                signedIn={!!user}
+                onSeePlans={() => {
+                  setSheet(null);
+                  openPlans();
+                }}
+                onManage={() =>
+                  void openBillingPortal().catch((e) =>
+                    setBillNote(e instanceof Error ? e.message : 'Could not open the billing page.'),
+                  )
+                }
+                onSignIn={() => {
+                  setSheet(null);
+                  setSignIn(true);
+                }}
+              />
+            )}
             {billNote && (
               <p role="alert" className="up-error sm">
                 {billNote}

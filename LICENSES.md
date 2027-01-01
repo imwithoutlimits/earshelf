@@ -172,3 +172,11 @@ All translation texts are downloaded at load time from eBible.org and are not co
 - Rule: Only references with votes >= 5 are shown. Implemented in `getWordStudy` in `packages/scripture/src/lexicon.ts` (`filter(c => c.votes >= 5)`).
 - Loader/table: `cross_references (from_ref, to_ref, votes)`. See `packages/scripture/src/crossrefs.ts` if present for the import parser.
 - Attribution: Cross-reference data from OpenBible.info, used under its stated terms. Votes are OpenBible community votes, not editorial endorsement.
+
+## Android spike — WellGems (branch `spike/android-wellgems-cap9`, draft only)
+
+| Component | License | Notes |
+|---|---|---|
+| Capacitor 9.2.0 (`@capacitor/cli`, `@capacitor/android`) | MIT | CI-only (`--no-save`); not a committed npm dependency. |
+| AndroidX Media3 1.8.0, AndroidX Core/AppCompat/Activity | Apache-2.0 | Native playback session + shell (`apps/tapestry/android`). |
+| JUnit 4.13.2 | EPL-1.0 | Test-only (`:app:testReleaseUnitTest`). |

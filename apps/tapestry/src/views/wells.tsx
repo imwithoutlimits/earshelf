@@ -8,6 +8,7 @@ import { Swatches, setWellSkin, skinStyle, useWellSkins } from '../skins';
 import { Palette } from 'lucide-react';
 import { Sheet, openPlans, useBackLayer, ActionIconRow, type ActionIcon } from '@wells/ui';
 import { hasFeature } from '@wells/billing/src/plans.ts';
+import { consumptionOnly } from '../native/consumptionOnly';
 import { STARTER_WELLS, LINK_LABEL, GUIDE_KINDS, MAX_GUIDE_PASSAGES, DRAFT_LABEL, draftToText, estimateMinutes, formatReference, guideToText, parseRefKey, wellsForText, type DraftLength, type DraftTone, type GuideKind, type SermonDraft, type StudyGuide } from '@wells/scripture';
 import { db, getSetting, setSetting } from '../db';
 import { api, currentSession } from '../api';
@@ -228,7 +229,7 @@ function GuideSheet({ well, onClose }: { well: WellView; onClose: () => void }) 
       {!pro ? (
         <>
           <p className="mut">Turn the passages in this well into a group study or a talk outline, with questions to think about. Included with Pro.</p>
-          <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>
+          {!consumptionOnly() && <button className="btn primary big" onClick={() => { onClose(); openPlans(); }}>See plans</button>}
         </>
       ) : !out ? (
         <>

@@ -10,10 +10,12 @@ export interface Env extends AuthEnv {
   API_ORIGIN?: string;
   INTERNAL_API_SECRET?: string;
   INTERNAL_PUBLIC_URL?: string;
+  /** Android spike preview only (see auth.ts); never set in prod. */
+  SPIKE_TRUST_LOCALHOST?: string;
 }
 
 
-function corsHeaders(origin: string | null): HeadersInit {
+function corsHeaders(origin: string | null, env?: Env): HeadersInit {
   const allowed = new Set([
     "https://wellgems.app",
     "https://www.wellgems.app",
@@ -25,6 +27,8 @@ function corsHeaders(origin: string | null): HeadersInit {
     "http://localhost:5174",
     "http://localhost:4174",
     "http://127.0.0.1:5174",
+    // Android spike preview only: the Capacitor WebView origin.
+    ...(env?.SPIKE_TRUST_LOCALHOST === "1" ? ["https://localhost"] : []),
   ]);
 
   let isAllowed = origin !== null && allowed.has(origin);
@@ -66,7 +70,7 @@ export default {
   ): Promise<Response> {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin");
-    const cors = corsHeaders(origin);
+    const cors = corsHeaders(origin, env);
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });

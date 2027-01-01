@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      WellGems Capacitor 9 feasibility spike - merged permission manifest.
+
+      Every permission below has exactly ONE owning feature. Keep this file in sync with
+      docs/android-spike-wellgems/PERMISSIONS.md. Deliberately absent (see that file):
+      every storage permission (WellGems imports no files; the only file chooser is the
+      profile avatar image input, which Capacitor's BridgeActivity serves natively),
+      RECORD_AUDIO (the Finishora spike's en-NG recognizer probe has no WellGems owner),
+      every location/contact/camera permission, and FCM.
+    -->
+
+    <!-- WebView + Capacitor runtime: reach the tapestry-api Worker (auth, sync, narration)
+         and the audio CDN the narration parts download from. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Media3 MediaSessionService media notification on Android 13+. Runtime-requested at the
+         first play command, never at install time. Without it the media controls still appear in
+         the system media output switcher, but the notification card does not. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- PlaybackService: keep the CPU awake during long device-TextToSpeech stretches while the
+         screen is off (30+ minute listening test). Normal permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- PlaybackService, the mediaPlayback foreground service type (Android 9+ / 14+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <application
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/AppTheme.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme.NoActionBar">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- App Links: OAuth and magic-link callbacks return here from Custom Tabs.
+                 Declared with autoVerify; actual verification is POST-GO work:
+                 /.well-known/assetlinks.json must be served from wellgems.app carrying the REAL
+                 Play upload key fingerprint (the spike keystore is throwaway by design, see
+                 docs/android-spike-wellgems/AUTH-MAP.md). WellGems is served at the host root,
+                 so every wellgems.app link is a candidate return path. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="wellgems.app" android:pathPrefix="/" />
+            </intent-filter>
+        </activity>
+
+        <!-- audio.PlaybackService (Media3 MediaSessionService): ONE lock-screen card, ONE media
+             notification and ONE audio-focus owner for both voice paths (server-rendered
+             natural-voice parts and device TextToSpeech). Started in the foreground ONLY by
+             playback commands (play); configuration commands queue without starting it.
+             Exported with the Media3 session intent-filter so system media controllers
+             (lock screen, Bluetooth, output switcher) can bind — the standard
+             MediaSessionService declaration. Design notes:
+             docs/android-spike-wellgems/MEDIA3-DESIGN.md. -->
+        <service
+            android:name=".audio.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.session.MediaButtonReceiver" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

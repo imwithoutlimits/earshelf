@@ -1,5 +1,6 @@
 import { openPlans } from '@wells/ui';
 import type { ReactNode } from 'react';
+import { consumptionOnly } from './native/consumptionOnly';
 const P: Record<string, ReactNode> = {
   search: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>, plus: <path d="M12 5v14M5 12h14" />, down: <path d="M6 9l6 6 6-6" />, left: <path d="M15 6l-6 6 6 6" />, right: <path d="M9 6l6 6-6 6" />, x: <path d="M6 6l12 12M18 6L6 18" />,
   book: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22zM4 5.5v16.5M8 7h8M8 11h8" />,
@@ -93,7 +94,7 @@ export const Seg = <T extends string>({ value, options, onChange, label }: { val
 );
 export const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-/** A locked-feature line with a way to fix it. */
+/** A locked-feature line with a way to fix it. In the Android shell (D19) the line stays, the steering to plans does not. */
 export function UpgradeNote({ children }: { children: ReactNode }) {
-  return <p className="sm mut up-note">{children} <button type="button" className="link-btn" onClick={openPlans}>See plans</button></p>;
+  return <p className="sm mut up-note">{children}{!consumptionOnly() && <> <button type="button" className="link-btn" onClick={openPlans}>See plans</button></>}</p>;
 }

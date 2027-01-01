@@ -1,11 +1,18 @@
 import { createAppAuthClient, geminiConsentHeader } from "@wells/auth";
 import { forceSignOut, getAuthBearerToken, resolveApiBaseUrl, resolveAuthBaseUrl } from "../../../packages/shared/src/authClient";
+import { mirrorBearerToken, clearMirroredToken, nativeBearerToken } from "./native/nativeAuth";
+import { isNativeShell } from "./native/capacitor";
 
 const DEFAULT_WELLSGEM_WORKER_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
+// Spike only: the native shell talks to a preview Worker that trusts https://localhost
+// (deployed with SPIKE_TRUST_LOCALHOST=1; see docs/android-spike-wellgems/AUTH-MAP.md).
+// The production Worker allowlist is unchanged; the web build keeps the production default.
+const SPIKE_PREVIEW_WORKER_URL = "https://tapestry-api-spike.buildingsaasapps.workers.dev";
+const SHELL_WORKER_URL = (import.meta as any).env?.VITE_SPIKE_WORKER_URL || SPIKE_PREVIEW_WORKER_URL;
 const DEFAULT_WELLSGEM_AUTH_URL = "https://tapestry-api.buildingsaasapps.workers.dev";
 
 export const API_BASE_URL: string = resolveApiBaseUrl(
-  (import.meta as any).env?.VITE_API_URL,
+  (import.meta as any).env?.VITE_API_URL || (isNativeShell() ? SHELL_WORKER_URL : undefined),
   DEFAULT_WELLSGEM_WORKER_URL
 );
 
@@ -65,8 +72,15 @@ async function rawApiFetch<T = any>(path: string, init: Record<string, any> = {}
     headers.set("X-AI-Gemini-Consent", geminiConsentHeader("tapestry", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
-    const token = await getAuthBearerToken(authClient);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+      // Bearer mirror (Android spike): copy the token this call just used into the
+      // Keystore-backed store, so the shell survives WebView storage loss and the token
+      // never depends on backup-exposed storage alone. No-op on the plain web build.
+      // Mapping details: docs/android-spike-wellgems/AUTH-MAP.md section 2.
+      void mirrorBearerToken(token);
+    }
   }
 
   const res = await fetch(url, {
@@ -200,8 +214,15 @@ export async function apiDownload(path: string, init: Record<string, any> = {}):
     headers.set("X-AI-Gemini-Consent", geminiConsentHeader("tapestry", await sessionUserId()));
   }
   if (!headers.has("Authorization")) {
-    const token = await getAuthBearerToken(authClient);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+      // Bearer mirror (Android spike): copy the token this call just used into the
+      // Keystore-backed store, so the shell survives WebView storage loss and the token
+      // never depends on backup-exposed storage alone. No-op on the plain web build.
+      // Mapping details: docs/android-spike-wellgems/AUTH-MAP.md section 2.
+      void mirrorBearerToken(token);
+    }
   }
 
   const res = await fetch(url, {
@@ -246,6 +267,9 @@ export const planStoreClient = {
 
 export async function signOutUser() {
   lastGoodSession = null;
+  // Drop the Keystore-backed mirror copy first (no-op on the plain web build), then the
+  // shared forceSignOut clears localStorage/session. See docs/android-spike-wellgems/AUTH-MAP.md.
+  await clearMirroredToken();
   await forceSignOut(authClient, "tapestry");
 }
 

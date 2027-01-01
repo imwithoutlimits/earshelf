@@ -14,6 +14,8 @@ import { Icon } from './ui';
 import { NavCtx, type Nav, type Overlay } from './nav';
 import { applyJourneyPreviewParam } from './journeys';
 import { startPrefsSync } from './sync';
+import { consumptionOnly } from './native/consumptionOnly';
+import { isNativeShell } from './native/capacitor';
 
 // Keep the application shell small on startup. Each tab and secondary screen is
 // loaded only when first opened, rather than parsing every feature before Home paints.
@@ -95,22 +97,39 @@ function BackLayer({ onClose }: { onClose: () => void }) { useBackLayer(true, ()
 export function App() {
   const { session } = useSession(authClient); const [tab, setTab] = useState<Tab>('home'); const [stack, setStack] = useState<Overlay[]>([]); const [saving, setSaving] = useState<string[] | null>(null); const [newWell, setNewWell] = useState(false); const [toast, setToastMsg] = useState('');
   const theme = useLiveQuery(() => getSetting('theme', 'light'), [], readThemeMirror()); const onboarded = useLiveQuery(() => getSetting<boolean | null>('onboarded', null), [], undefined); const pl = usePlayer();
+  // A first database read that never answers must not leave the splash up for ever
+  // (the Finishora spike hit a stuck splash on a real phone): after a few seconds
+  // the app renders with its defaults instead.
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setBootTimedOut(true), 8000); return () => clearTimeout(t); }, []);
+  // First launch in the Android shell: honest PWA-migration copy (the web app's Wells
+  // and notes live in the browser's storage and do not auto-migrate).
+  const [nativeWelcome, setNativeWelcome] = useState(() => isNativeShell() && localStorage.getItem('wellgems-native-welcomed') !== '1');
   const say = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); }, []);
   useEffect(() => { setToast(say); const f = () => void flush(); window.addEventListener('online', f); document.addEventListener('visibilitychange', f); void flush(); return () => { window.removeEventListener('online', f); document.removeEventListener('visibilitychange', f); }; }, [say, session]);
   useEffect(() => { const t = theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme; document.documentElement.dataset.theme = t; if (isThemeChoice(theme)) writeThemeMirror(theme); document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#F8F4EC' : t === 'field' ? '#6b1e3f' : '#1A1714'); }, [theme]);
   const nav: Nav = { go: (o) => withViewTransition(() => setStack((s) => [...s, o])), back: () => withViewTransition(() => setStack((s) => s.slice(0, -1))), save: setSaving, newWell: () => setNewWell(true), toast: say, tab: (t) => withViewTransition(() => { setStack([]); setTab(t); }) };
   useEffect(() => { applyJourneyPreviewParam(); return startPrefsSync(); }, []); // journeys and pinned wells follow the person between devices
+  // D19: in the shell PlanHost (plans/checkout/portal) is not mounted at all; the plan
+  // store still runs so entitlements earned elsewhere simply work.
+  useEffect(() => { if (consumptionOnly()) return planStore.start(); }, []);
   const top = stack[stack.length - 1];
   // The phone's Back button: closes the top overlay (a passage, a well, the player...), then returns Home from another tab. Only from Home with nothing open does it leave the app.
   useBackLayer(tab !== 'home', () => withViewTransition(() => setTab('home')));
-  if (onboarded === undefined) return <div className="wellsgem-splash" role="status"><img className="wellsgem-splash-mark" src="/icons/wellsgem-icon-512.png" alt="" aria-hidden="true" /><strong>WellGems</strong><span>A quiet place to return to scripture.</span></div>;
+  if (onboarded === undefined && !bootTimedOut) return <div className="wellsgem-splash" role="status"><img className="wellsgem-splash-mark" src="/icons/wellsgem-icon-512.png" alt="" aria-hidden="true" /><strong>WellGems</strong><span>A quiet place to return to scripture.</span></div>;
   return (
     <AuthContext.Provider value={session}><NavCtx.Provider value={nav}>
       <div className="app">
         <nav className="tabs" aria-label="Primary">{TABS.map(([id, label]) => <button key={id} aria-current={!top && tab === id ? 'page' : undefined} onClick={() => nav.tab(id)}><Icon n={label} />{label}</button>)}</nav>
         <div className="main" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' }}>
           <header className="wellsgem-topbar"><span>WellGems</span><NotificationBell /></header>
-          <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />
+          {!consumptionOnly() && <PlanHost product="tapestry" store={planStore} checkout={startCheckout} portal={openBillingPortal} />}
+          {nativeWelcome && (
+            <div className="wellgems-native-welcome" role="status">
+              <span>Welcome to the Android app. Your Wells, notes and thread sync when you sign in, but anything saved only in the web app on this phone doesn’t move over by itself. Nothing was deleted from the web app.</span>
+              <button type="button" className="btn" onClick={() => { localStorage.setItem('wellgems-native-welcomed', '1'); setNativeWelcome(false); }}>Got it</button>
+            </div>
+          )}
           <AmbientHost />
           <Suspense fallback={<ViewFallback />}>
             {tab === 'home' && <Home />}{tab === 'wells' && <Wells />}{tab === 'activity' && <Activity />}{tab === 'profile' && <Profile theme={theme} setTheme={(t) => void setSetting('theme', t)} />}

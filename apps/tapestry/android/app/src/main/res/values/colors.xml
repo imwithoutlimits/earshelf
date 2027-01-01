@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand maroon (the WellGems icon background) so the launcher icon, the
+         launch theme and the media notification all share one colour. -->
+    <color name="launch_background">#6B1E3F</color>
+    <color name="launcher_background">#6B1E3F</color>
+    <color name="launcher_foreground">#D8B46A</color>
+    <color name="wellgems_ink">#F8F4EC</color>
+</resources>

@@ -7,6 +7,7 @@ import { isConnectionError, narrationCache, partKey, withTimeLimit, type SavedPa
 import { getTranslation, loadPassage, setProgress } from './data';
 import { canStream, openStream, type Stream } from './stream';
 import { passageGapMs } from './playbackTiming';
+import { NativePlayer, bindNativePlayerHooks, nativeAudioAvailable } from './native/nativePlayer';
 
 export interface QItem { key: string; title: string; text: string; wellId?: string; wellName?: string; index?: number }
 export interface PlayerState {
@@ -567,6 +568,20 @@ class Player {
   setMode(p: Partial<Pick<PlayerState, 'silence' | 'repeat' | 'shuffle'>>) { this.set(p); }
   stop() { this.stopAll(); this.set({ queue: [], index: 0, playing: false, waiting: false, loading: false, progress: 0, elapsed: 0, note: '' }); }
 }
-export const player = new Player();
+/**
+ * The shared player: the SAME app-level API either way (docs/android-spike-wellgems/MEDIA3-DESIGN.md).
+ * Inside the WellGems Android shell playback runs through the native Media3 session service
+ * (window.Capacitor.Plugins.WellGemsAudio); the plain web build keeps the browser engines.
+ * Selection is zero-dependency: it only reads window.Capacitor, which the shell injects
+ * into the WebView. The native controller reads the voice choices and speed
+ * limits through these hooks rather than importing this module back.
+ */
+bindNativePlayerHooks({ voicePrefs, MIN_RATE, MAX_RATE });
+function createPlayer(): Player | NativePlayer {
+  return nativeAudioAvailable() ? new NativePlayer() : new Player();
+}
+export const player = createPlayer();
+/** The player surface every screen uses, whichever engine is running it. */
+export type WellGemsPlayer = typeof player;
 export const usePlayer = () => useSyncExternalStore(player.subscribe, player.get);
 void loadVoicePrefs().catch(() => {});

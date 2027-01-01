@@ -1,9 +1,13 @@
 import { getAuthBearerToken, resolveAuthBaseUrl } from '../../../packages/shared/src/authClient';
-import { ApiError, authClient } from './api';
+import { ApiError, API_BASE_URL, authClient } from './api';
+import { mirrorBearerToken, nativeBearerToken } from './native/nativeAuth';
+import { isNativeShell } from './native/capacitor';
 
 const DEFAULT_DATA_API_URL = 'https://tapestry-api.buildingsaasapps.workers.dev';
 export const DATA_API_BASE_URL = resolveAuthBaseUrl(
-  (import.meta as any).env?.VITE_DATA_API_URL || (import.meta as any).env?.VITE_AUTH_URL,
+  (import.meta as any).env?.VITE_DATA_API_URL || (import.meta as any).env?.VITE_AUTH_URL
+    // Android spike: inside the shell the data API is the same (preview) Worker api.ts resolved.
+    || (isNativeShell() ? API_BASE_URL : undefined),
   DEFAULT_DATA_API_URL,
 );
 
@@ -17,8 +21,12 @@ async function dataFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!headers.has('X-App-Source')) headers.set('X-App-Source', 'tapestry');
   if (!headers.has('Authorization')) {
-    const token = await getAuthBearerToken(authClient);
-    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+      // Bearer mirror (Android spike), data API path; no-op on the plain web build.
+      void mirrorBearerToken(token);
+    }
   }
   const response = await fetch(dataApiUrl(path), { ...init, headers, credentials: 'include' });
   const type = response.headers.get('content-type') || '';
@@ -48,8 +56,12 @@ export const dataApiUpload = (path: string, file: Blob | File | FormData, fieldN
 };
 export async function dataApiDownload(path: string): Promise<Blob> {
   const headers = new Headers({ 'X-App-Source': 'tapestry' });
-  const token = await getAuthBearerToken(authClient);
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const token = nativeBearerToken() ?? await getAuthBearerToken(authClient);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+    // Bearer mirror (Android spike), download path; no-op on the plain web build.
+    void mirrorBearerToken(token);
+  }
   const response = await fetch(dataApiUrl(path), { headers, credentials: 'include' });
   if (!response.ok) throw new ApiError(await response.text().catch(() => `Download failed (${response.status})`), response.status);
   return response.blob();
