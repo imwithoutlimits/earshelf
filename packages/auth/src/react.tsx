@@ -435,12 +435,14 @@ export function SignIn({
       <WaveHeader />
       <div className="auth-layout">
         <BrandMark brand={brand} />
+        {!wellGems && <p className="auth-tagline">Your personal reading, listening, and research library.</p>}
 
         {step === "choice" && (
           <section className="auth-panel auth-choice" aria-label={`Sign in or create a ${appName} account`}>
             <AmbienceArt wellGems={wellGems} />
-            <h1 className="auth-title">{wellGems ? "A place to return to the text." : "Make room for listening."}</h1>
+            <h1 className="auth-title">{wellGems ? "A place to return to the text." : "Read deeply. Listen anywhere."}</h1>
             <p className="auth-sub">{blurb}</p>
+            {!wellGems && <p className="auth-local-badge"><strong>Local library ready</strong> · Sign in to sync documents, flashcards, and research across devices</p>}
             {message}
             <div className="auth-choice-actions">
               <button type="button" className="auth-btn auth-btn--primary" onClick={() => go("form", "in")}>
@@ -456,7 +458,7 @@ export function SignIn({
               )}
               {onSkip && (
                 <button type="button" className="auth-link" onClick={onSkip}>
-                  Continue without an account
+                  {wellGems ? "Continue without an account" : "Continue locally on this device"}
                 </button>
               )}
             </div>
@@ -470,6 +472,7 @@ export function SignIn({
             </button>
             <h1 className="auth-title">{mode === "in" ? "Welcome back" : mode === "forgot" ? "Reset your password" : "Create your account"}</h1>
             <p className="auth-sub">{mode === "in" ? `Sign in to continue to ${appName}` : mode === "forgot" ? "We will email you a 6-digit code" : "Takes less than a minute"}</p>
+            {!wellGems && mode !== "forgot" && <p className="auth-local-badge"><strong>Local library ready</strong> · Sign in to sync documents, flashcards, and research across devices</p>}
 
             {google && auth && mode !== "forgot" && (
               <>
@@ -556,7 +559,7 @@ export function SignIn({
             )}
             {onSkip && (
               <button type="button" className="auth-link auth-skip" onClick={onSkip}>
-                Continue without an account
+                {wellGems ? "Continue without an account" : "Continue locally on this device"}
               </button>
             )}
           </form>
