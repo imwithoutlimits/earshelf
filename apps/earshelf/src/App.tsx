@@ -368,14 +368,14 @@ export default function App() {
     if (showSignIn || onboarded) return <SignIn onSkip={finishLocal} />;
     return <FinishoraOnboarding
       onSaves={(ids) => { void setSetting('readingInterests', ids); void ensureDefaultWells().then(async () => {
-        const map: Record<string, string[]> = { books: ['Fiction'], articles: ['Articles'], research: ['Research', 'Reference'], notes: ['Work'] };
+        const map: Record<string, string[]> = { 'long-form': ['Fiction', 'Saved for later'], retention: ['School', 'Personal development'], research: ['Research', 'Reference'], 'library-qa': ['Research', 'Work'] };
         const names = ids.flatMap((id) => map[id] ?? []);
         const wells = await db.wells.toArray();
         await setSetting('pinnedWells', wells.filter((w) => names.includes(w.name)).map((w) => w.id));
       }); }}
-      onRhythm={(minutes, days) => { void setSetting('dailyMinutes', minutes); void setSetting('weeklyTarget', days); }}
-      onFirstListen={() => { player.prime(); finishLocal(); void import('./sample').then(({ ensureSampleDocument }) => ensureSampleDocument()).then((id) => requestStart(id)); }}
+      onRhythm={(minutes, days, remindAt) => { void setSetting('dailyMinutes', minutes); void setSetting('weeklyTarget', days); void setSetting('readingReminderAt', remindAt); }}
       onImport={() => { finishLocal(); setImportMode('file'); setImporting(true); }}
+      onResearch={() => { finishLocal(); openResearch('web'); }}
       onSync={() => setShowSignIn(true)}
       onSignIn={() => setShowSignIn(true)}
       onDone={finishLocal}

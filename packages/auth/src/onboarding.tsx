@@ -20,11 +20,11 @@ export const WELLGEM_WELLS: WellChoice[] = [
   { id: "provision-and-contentment", name: "Provision and Contentment", blurb: "Passages on daily bread, gratitude, and peace with enough." },
 ];
 
-const FINISHORA_SAVES: WellChoice[] = [
-  { id: "books", name: "Books & PDFs", blurb: "The long reads waiting on your shelf." },
-  { id: "articles", name: "Articles & links", blurb: "Saved tabs you meant to get back to." },
-  { id: "research", name: "Research & papers", blurb: "Dense material, made listenable." },
-  { id: "notes", name: "Notes & documents", blurb: "Your own writing, read back to you." },
+const FINISHORA_FOCUS: WellChoice[] = [
+  { id: "long-form", name: "Books & Long-Form", blurb: "Finish books, PDFs, reports and the long reads waiting on your shelf." },
+  { id: "retention", name: "Study & Retention", blurb: "Summaries, flashcards and recall prompts that help ideas stick." },
+  { id: "research", name: "Web Research Workstation", blurb: "Turn a question into a cited brief from sources you can inspect." },
+  { id: "library-qa", name: "Library Q&A & Synthesis", blurb: "Ask across your documents and hear answers grounded in passages." },
 ];
 
 function NextArrow({ onNext, disabled }: { onNext: () => void; disabled?: boolean }) {
@@ -92,59 +92,71 @@ export function WellGemsOnboarding({ onPinWells, onRhythm, onFirstListen, onSync
   );
 }
 
-export function FinishoraOnboarding({ onSaves, onRhythm, onFirstListen, onImport, onSync, onSignIn, onDone }: {
+export function FinishoraOnboarding({ onSaves, onRhythm, onImport, onResearch, onSync, onSignIn, onDone }: {
   onSaves: (ids: string[]) => void;
-  onRhythm: (minutes: number, days: number) => void;
-  onFirstListen: () => void;
+  onRhythm: (minutes: number, days: number, remindAt: string | null) => void;
   onImport: () => void;
+  onResearch: () => void;
   onSync: () => void;
   onSignIn: () => void;
   onDone: () => void;
 }) {
   const [step, setStep] = useState(0);
-  const [picked, setPicked] = useState<string[]>(["books", "articles"]);
+  const [picked, setPicked] = useState<string[]>(["long-form", "retention"]);
   const [minutes, setMinutes] = useState(15);
   const [days, setDays] = useState(5);
+  const [remind, setRemind] = useState(false);
   const toggle = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
+  const saveFocus = () => { onSaves(picked); setStep(2); };
+  const saveRhythm = () => { onRhythm(minutes, days, remind ? "08:00" : null); setStep(3); };
   return (
     <div className="ob-screen ob-screen--finishora">
       <Dots step={step} />
       {step === 0 && <>
         <p className="ob-wordmark">Finishora</p>
-        <div className="ob-shelf" aria-hidden="true">▮▮▮ ✓</div>
-        <h1>Finish what you save.</h1>
-        <p className="ob-sub">Books, articles and research you keep meaning to read — turned into listening you actually complete.</p>
-        <button className="ob-cta" onClick={() => setStep(1)}>Build my shelf</button>
-        <button className="ob-link" onClick={onSignIn}>Already have a shelf? Sign in</button>
+        <div className="ob-preview" aria-label="Preview: a passage being narrated, cited and turned into a flashcard">
+          <div className="ob-preview-head"><span className="ob-preview-play" aria-hidden="true">▶</span><div><strong>Chapter 4 · Deep Work</strong><span>Narration · 12:40 left</span></div><em>✓</em></div>
+          <p>“Attention is the rarest and purest form of generosity.”</p>
+          <div className="ob-preview-meta"><span>Source passage · p. 84</span><span>Flashcard ready</span></div>
+          <div className="ob-preview-progress" aria-hidden="true"><span /></div>
+        </div>
+        <h1>Read deeply. Listen anywhere. Remember what matters.</h1>
+        <p className="ob-sub">Turn books, articles, reports and web research into an active library you can listen to, question and retain.</p>
+        <button className="ob-cta" onClick={() => setStep(1)}>Set up your library</button>
+        <button className="ob-link" onClick={onSignIn}>Already have a library? Sign in</button>
         <NextArrow onNext={() => setStep(1)} />
       </>}
       {step === 1 && <>
-        <h1>What piles up unread?</h1>
-        <p className="ob-sub">Pick what you save most. We’ll tune your shelf and voices around it.</p>
-        <div className="ob-cards">{FINISHORA_SAVES.map(w => (
+        <button className="ob-skip" onClick={() => setStep(2)}>Skip</button>
+        <h1>How will you use Finishora most?</h1>
+        <p className="ob-sub">Choose your focus. We’ll tune your shelves, study tools and first actions around it.</p>
+        <div className="ob-cards">{FINISHORA_FOCUS.map(w => (
           <button key={w.id} className={picked.includes(w.id) ? "ob-card ob-card--on" : "ob-card"} aria-pressed={picked.includes(w.id)} onClick={() => toggle(w.id)}>
-            <strong>{w.name}</strong><span>{w.blurb}</span><em>{picked.includes(w.id) ? "On my shelf" : "Add"}</em>
+            <strong>{w.name}</strong><span>{w.blurb}</span><em>{picked.includes(w.id) ? "Selected" : "Select"}</em>
           </button>))}</div>
-        <button className="ob-cta" disabled={picked.length < 1} onClick={() => { onSaves(picked); setStep(2); }}>Continue</button>
-        <button className="ob-link" onClick={() => setStep(2)}>Skip for now</button>
-        <NextArrow disabled={picked.length < 1} onNext={() => { onSaves(picked); setStep(2); }} />
+        <button className="ob-cta" disabled={picked.length < 1} onClick={saveFocus}>Continue</button>
+        <NextArrow disabled={picked.length < 1} onNext={saveFocus} />
       </>}
       {step === 2 && <>
-        <h1>Small listening, finished books.</h1>
-        <p className="ob-sub">Fifteen minutes on a walk beats a Sunday you never get. Set a pace you’ll keep.</p>
-        <div className="ob-pills" aria-label="Minutes a day">{[5,10,15,30].map(m => (
-          <button key={m} className={minutes === m ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setMinutes(m)}>{m} min</button>))}</div>
-        <div className="ob-pills" aria-label="Days a week">{[3,4,5,6,7].map(d => (
-          <button key={d} className={days === d ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setDays(d)}>{d} days</button>))}</div>
-        <button className="ob-cta" onClick={() => { onRhythm(minutes, days); setStep(3); }}>Set my pace</button>
-        <NextArrow onNext={() => { onRhythm(minutes, days); setStep(3); }} />
+        <h1>Build a steady reading &amp; recall rhythm.</h1>
+        <p className="ob-sub">A few focused minutes most days beats a perfect Sunday. Keep one rest day — your thread stays whole.</p>
+        <div className="ob-pills" role="radiogroup" aria-label="Minutes a day">{[5,10,15,30].map(m => (
+          <button key={m} role="radio" aria-checked={minutes === m} className={minutes === m ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setMinutes(m)}>{m} min</button>))}</div>
+        <div className="ob-pills" role="radiogroup" aria-label="Days a week">{[3,4,5,6,7].map(d => (
+          <button key={d} role="radio" aria-checked={days === d} className={days === d ? "ob-pill ob-pill--on" : "ob-pill"} onClick={() => setDays(d)}>{d} days</button>))}</div>
+        <label className="ob-toggle"><input type="checkbox" checked={remind} onChange={e => setRemind(e.target.checked)} /> Remind me gently at 8:00 AM</label>
+        <button className="ob-cta" onClick={saveRhythm}>Set my rhythm</button>
+        <NextArrow onNext={saveRhythm} />
       </>}
       {step === 3 && <>
-        <h1>Your first finish starts now.</h1>
-        <p className="ob-sub">Import something you’ve been meaning to read, or hear a one-minute sample first.</p>
-        <button className="ob-cta" onClick={() => { onImport(); onDone(); }}>Import my first read</button>
-        <button className="ob-link" onClick={() => { onFirstListen(); onDone(); }}>▶ Hear a 1-minute sample</button>
-        <button className="ob-link" onClick={onSync}>Back up my shelf with Google or Email</button>
+        <div className="ob-shelf" aria-hidden="true">▮▮▮ ✓</div>
+        <h1>Your library is ready on this device.</h1>
+        <p className="ob-sub">Start with one document or one research question. Sign in whenever you want everything to sync.</p>
+        <button className="ob-cta" onClick={onImport}>Import your first document</button>
+        <button className="ob-link" onClick={onResearch}>Start a quick web research brief</button>
+        <button className="ob-link" onClick={onSync}>Sign in to sync</button>
+        <button className="ob-link" onClick={onDone}>Explore locally first</button>
+        <p className="ob-trust">Your documents stay yours — AI answers always cite your source passages.</p>
       </>}
     </div>
   );
